@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 import dev.minigames.ui.BattleshipScreen;
+import dev.minigames.ui.BattleshipTeamScreen;
 import dev.minigames.ui.ChessScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
@@ -44,8 +45,11 @@ public final class Games {
 			"Battleship",
 			"Hide your fleet, sink theirs",
 			0xFF3DDC97,
-			BattleshipSession::new,
-			session -> new BattleshipScreen((BattleshipSession) session)));
+			// a group lobby of four plays 2v2; everything else is the classic 1-on-1
+			info -> info.players().size() > 2 ? new BattleshipTeamSession(info) : new BattleshipSession(info),
+			session -> session instanceof BattleshipTeamSession team
+					? new BattleshipTeamScreen(team)
+					: new BattleshipScreen((BattleshipSession) session)));
 
 	public static final MiniGame CHESS = register(new MiniGame(
 			"chess",

@@ -109,6 +109,31 @@ Inviting just one player is a normal 1-on-1 game, as before.
 plan your next move. The words are checked and scored live, but nothing is sent and Play stays off
 until it's your turn. If someone plays on a square you planned on, that tile flies back to your rack.
 
+## Battleship 2v2 (1.12.0)
+
+Uses the same group lobby as Wordweave, so the relay from 1.7.0 or newer works unchanged. All four
+players need mod 1.12.0.
+
+- Pick **Battleship**, switch the small **1v1 | 2v2** toggle to 2v2, **Add** exactly 3 players and
+  click **Invite 3 players**. **Start** unlocks once all 3 have joined. 1v1 works exactly as before.
+- **Teams:** click Team A (cyan) or Team B (pink) to join, then press **Ready**. You can switch until
+  you're ready; the game moves on when all four are ready. If three people grab the same team at
+  once, the last-seated one is moved to the other team.
+- **Placing:** each team shares one 14x14 board. Each player places their own 5 ships; you see your
+  teammate's ships live (tinted, hover for whose they are) and can't overlap them. **Random** only
+  moves your own ships.
+- **Battle:** teams take turns; the first-seated player's team starts and starts alternate after
+  rematches. In your team's turn you and your teammate each fire one shot, in either order; you see
+  their crosshair live, and each shot shows a small tick in the color of whoever fired it. If your
+  teammate leaves, you fire both shots and their ships stay in play.
+- **Fair play:** as in 1v1, everyone commits to a hash of their layout and reveals it at the end;
+  every client checks all layouts and every hit/miss/sunk answer. If anything doesn't match you see
+  "A board didn't verify" and nothing is recorded. What only your teammate may see (your live ships,
+  your final layout, your aim) is encrypted between the two of you (X25519 + AES-GCM), because the
+  relay passes every message to all four players.
+- **Scoreboard:** a win or loss against each player on the other team (never your teammate), under
+  Battleship. A team whose players both leave loses, but that isn't recorded.
+
 ## Wordweave word list
 
 Wordweave checks words against the ENABLE word list (`enable1.txt`, about 173,000 English words),

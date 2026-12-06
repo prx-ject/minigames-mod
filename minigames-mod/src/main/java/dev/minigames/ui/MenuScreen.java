@@ -41,6 +41,9 @@ public final class MenuScreen extends UiScreen {
 	private final Set<String> picked = new LinkedHashSet<>();
 	/** Small tooltip drawn at the mouse this frame, or null. */
 	private String hoverHint;
+	/** Battleship mode picked in the 1v1 | 2v2 toggle. */
+	private boolean battleship2v2;
+	private float modeAnim;
 
 	// panel layout, computed in init()
 	private int px, py, pw, ph;
@@ -267,9 +270,37 @@ public final class MenuScreen extends UiScreen {
 
 	// ----- group invites (Wordweave) -----
 
-	/** Games that can be played by up to 4 people. */
+	/** Games that can be played by up to 4 people (Battleship only in its 2v2 mode). */
 	private boolean isGroupGame() {
-		return selectedGame == Games.WORDWEAVE;
+		return selectedGame == Games.WORDWEAVE || isTeamBattleship();
+	}
+
+	/** 2v2 Battleship: always exactly 3 invitees. */
+	private boolean isTeamBattleship() {
+		return selectedGame == Games.BATTLESHIP && battleship2v2;
+	}
+
+	/** Small "1v1 | 2v2" segmented toggle for Battleship. */
+	private void drawModeToggle(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+		String[] labels = {"1v1", "2v2"};
+		modeAnim = Theme.approach(modeAnim, battleship2v2 ? 1 : 0, dt, 16f);
+		int half = (w - 4) / 2;
+		Theme.card(g, x, y, w, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		float[] hv = new float[2];
+		for (int i = 0; i < 2; i++) {
+			int sx = x + 2 + i * half;
+			hv[i] = hoverAnim("mode:" + i, isHovered(sx, y, half, h));
+			if ((i == 1) != battleship2v2 && hv[i] > 0.01f) Theme.roundRect(g, sx, y + 2, half, h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv[i]));
+		}
+		int pillX = Math.round(x + 2 + half * modeAnim);
+		Theme.roundRect(g, pillX, y + 2, half, h - 4, (h - 4) / 2, Theme.lerp(Games.BATTLESHIP.accent(), 0xFF000000, 0.35f));
+		for (int i = 0; i < 2; i++) {
+			int sx = x + 2 + i * half;
+			float near = Theme.clamp(1 - Math.abs(modeAnim - i));
+			Theme.textCentered(g, font, labels[i], sx + half / 2, y + (h - 8) / 2, Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), 0xFFFFFFFF, near));
+			final boolean team = i == 1;
+			clickable(sx, y, half, h, () -> battleship2v2 = team);
+		}
 	}
 
 	private boolean isPicked(String name) {
@@ -291,13 +322,16 @@ public final class MenuScreen extends UiScreen {
 			Theme.text(g, font, Theme.fit(font, "Your lobby is open on the right", w), x + 2, y + 5, Theme.TEXT_FAINT);
 			return;
 		}
+		boolean team = isTeamBattleship();
 		if (n == 0) {
-			Theme.text(g, font, Theme.fit(font, "Add up to 3 players to play together", w), x + 2, y + 5, Theme.TEXT_FAINT);
+			String tip = team ? "Add 3 players: 2v2 needs four" : "Add up to 3 players to play together";
+			Theme.text(g, font, Theme.fit(font, tip, w), x + 2, y + 5, Theme.TEXT_FAINT);
 			return;
 		}
-		String label = "Invite " + n + (n == 1 ? " player" : " players");
+		String label = team ? "Invite 3 players" : "Invite " + n + (n == 1 ? " player" : " players");
 		int bw = Math.min(w, font.width(label) + 28);
-		button(g, "groupinvite", label, x, y, bw, 18, UiScreen.Style.PRIMARY, true, () -> {
+		if (team && n < 3 && isHovered(x, y, bw, 18)) hoverHint = "2v2 needs exactly 3 more players (" + n + "/3)";
+		button(g, "groupinvite", label, x, y, bw, 18, UiScreen.Style.PRIMARY, !team || n == 3, () -> {
 			state.inviteGroup(new ArrayList<>(picked), selectedGame);
 			picked.clear();
 		});
@@ -345,8 +379,13 @@ public final class MenuScreen extends UiScreen {
 		int bw = (w - 20) / 2;
 		if (l.mine()) {
 			int n = l.accepted() + 1;
-			button(g, "lobbystart:" + l.id(), n >= 2 ? "Start (" + n + ")" : "Start", x + 8, by, bw, 16, UiScreen.Style.SUCCESS, n >= 2,
+			// 2v2 Battleship starts only with all four; Wordweave with anyone who joined
+			boolean team = l.game() == Games.BATTLESHIP;
+			int need = team ? MinigamesState.MAX_GROUP : 2;
+			String startLabel = team ? "Start (" + n + "/4)" : n >= 2 ? "Start (" + n + ")" : "Start";
+			button(g, "lobbystart:" + l.id(), startLabel, x + 8, by, bw, 16, UiScreen.Style.SUCCESS, n >= need,
 					() -> state.startLobby(l));
+			if (team && n < need && isHovered(x + 8, by, bw, 16)) hoverHint = "2v2 starts when all 3 have joined";
 			button(g, "lobbycancel:" + l.id(), "Cancel", x + 12 + bw, by, bw, 16, UiScreen.Style.DANGER, true, () -> state.cancelLobby(l));
 		} else {
 			String dots = ".".repeat((int) ((MinigamesClient.now() / 400) % 4));
@@ -387,8 +426,16 @@ public final class MenuScreen extends UiScreen {
 		}
 		y += ((games.size() + perRow - 1) / perRow) * (tileH + tileGap) + 2;
 		String shown = hoverName != null ? hoverName : selectedGame.name();
-		Theme.text(g, font, Theme.fit(font, shown, w), x + 1, y, hoverName != null ? Theme.TEXT_DIM : Theme.TEXT);
-		Theme.text(g, font, Theme.fit(font, selectedGame.tagline(), w), x + 1, y + 11, Theme.TEXT_FAINT);
+		int textW = w;
+		String tagline = selectedGame.tagline();
+		if (selectedGame == Games.BATTLESHIP) {
+			int tw = 62;
+			textW = w - tw - 6;
+			drawModeToggle(g, x + w - tw, y + 2, tw, 16);
+			if (battleship2v2) tagline = "Two teams of two, 14x14 boards";
+		}
+		Theme.text(g, font, Theme.fit(font, shown, textW), x + 1, y, hoverName != null ? Theme.TEXT_DIM : Theme.TEXT);
+		Theme.text(g, font, Theme.fit(font, tagline, textW), x + 1, y + 11, Theme.TEXT_FAINT);
 		hoverName = null;
 		y += 22;
 
@@ -397,7 +444,8 @@ public final class MenuScreen extends UiScreen {
 			int h = 8 + l.members().size() * 11 + 4 + 16 + 6;
 			if (y + 18 + h > py + ph - 8) break;
 			y += 4;
-			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + l.game().name().toUpperCase() : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
+			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
+			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
 			y += 14;
 			y += drawLobby(g, l, x, y, w) + 4;
 		}
@@ -415,7 +463,9 @@ public final class MenuScreen extends UiScreen {
 				Theme.card(g, x, y, w, 42, 8, Theme.SURFACE, Theme.lerp(Theme.SURFACE_EDGE, inv.game().accent(), glow));
 				String from = Theme.fit(font, inv.from(), w - 16);
 				Theme.text(g, font, from, x + 8, y + 6, Theme.TEXT);
-				String what = inv.group() ? inv.players().size() + "-player " + inv.game().name() : inv.game().name();
+				String what = !inv.group() ? inv.game().name()
+						: inv.game() == Games.BATTLESHIP ? "2v2 " + inv.game().name()
+						: inv.players().size() + "-player " + inv.game().name();
 				Theme.text(g, font, Theme.fit(font, what, Math.max(0, w - 20 - font.width(from))), x + 8 + font.width(from) + 4, y + 6, Theme.TEXT_FAINT);
 				if (inv.group() && isHovered(x, y, w, 42)) {
 					List<String> others = new ArrayList<>();
