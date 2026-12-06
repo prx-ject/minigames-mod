@@ -1,8 +1,10 @@
 name: Release
 
-# Push a tag like v1.10.1 to build the mod and publish a GitHub release with the jar.
+# Builds the mod and publishes a GitHub release with the jar, tagged v<version from gradle.properties>.
+# Start it from the Actions tab ("Run workflow"), or by pushing a tag like v1.10.1.
 # The mod's built-in updater picks up the newest non-prerelease release.
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
@@ -20,12 +22,18 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      - name: Check tag matches mod version
+      - name: Read mod version
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep '^version=' minigames-mod/gradle.properties | cut -d= -f2 | tr -d '[:space:]')
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
             echo "Tag $GITHUB_REF_NAME doesn't match version=$VERSION in gradle.properties" >&2
+            exit 1
+          fi
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists. Bump version= in gradle.properties first." >&2
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -42,8 +50,9 @@ jobs:
         run: |
           JAR="minigames-mod/build/libs/minigames-${{ steps.ver.outputs.version }}.jar"
           test -f "$JAR"
-          gh release create "$GITHUB_REF_NAME" "$JAR" \
+          gh release create "v${{ steps.ver.outputs.version }}" "$JAR" \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "Minigames ${{ steps.ver.outputs.version }}" \
             --notes "Put the jar and Fabric API in your mods folder. Installed copies update themselves when Minecraft closes." \
             --latest
