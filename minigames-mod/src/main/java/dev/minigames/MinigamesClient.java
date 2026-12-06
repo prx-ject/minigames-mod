@@ -64,6 +64,7 @@ public final class MinigamesClient implements ClientModInitializer {
 			STATE.tick();
 			BackgroundInput.tick(client);
 			dev.minigames.ui.Overlay.tick(client);
+			Updater.tick(client);
 			while (openKey.consumeClick()) {
 				if (client.gui.screen() == null) client.gui.setScreen(new MenuScreen());
 			}

@@ -9,6 +9,7 @@ import dev.minigames.MinigamesClient;
 import dev.minigames.MinigamesConfig;
 import dev.minigames.MinigamesState;
 import dev.minigames.Stats;
+import dev.minigames.Updater;
 import dev.minigames.game.ChessPosition;
 import dev.minigames.game.GameSession;
 import dev.minigames.game.Games;
@@ -733,14 +734,34 @@ public final class MenuScreen extends UiScreen {
 
 		// updates
 		int uy = py + 172;
-		uy += drawToggle(g, "updates", "Check for updates at launch", "Gets new versions from GitHub and installs them when Minecraft closes.",
+		uy += drawToggle(g, "updates", "Check for updates at launch", "Looks for new versions on GitHub and asks before installing one.",
 				cfg.checkUpdates, fx, uy, fw, 1, true, () -> cfg.checkUpdates = !cfg.checkUpdates);
-		String st = "v" + dev.minigames.Updater.currentVersion() + ": " + dev.minigames.Updater.status();
-		int cbw = font.width("Check now") + 12;
+		String st = "v" + Updater.currentVersion() + ": " + Updater.status();
+		// one button: Restart now once downloaded, Update while one is available, otherwise Check now
+		Updater.Phase phase = Updater.phase();
+		String bl;
+		UiScreen.Style bs;
+		Runnable act;
+		if (phase == Updater.Phase.READY) {
+			bl = "Restart now";
+			bs = UiScreen.Style.SUCCESS;
+			act = Updater::restartNow;
+		} else if (phase != Updater.Phase.NONE) {
+			bl = "Update";
+			bs = UiScreen.Style.PRIMARY;
+			act = () -> minecraft.gui.setScreen(new UpdatePromptScreen(this));
+		} else {
+			bl = "Check now";
+			bs = UiScreen.Style.SECONDARY;
+			act = Updater::checkNow;
+		}
+		int cbw = font.width(bl) + 12;
 		Theme.text(g, font, Theme.fit(font, st, fw - cbw - 6), fx, uy + 3, Theme.TEXT_FAINT);
 		if (font.width(st) > fw - cbw - 6 && isHovered(fx, uy, fw - cbw - 6, 14)) hoverHint = st;
-		button(g, "checknow", "Check now", fx + fw - cbw, uy, cbw, 14, UiScreen.Style.SECONDARY,
-				dev.minigames.Updater.pendingVersion() == null, dev.minigames.Updater::checkNow);
+		button(g, "checknow", bl, fx + fw - cbw, uy, cbw, 14, bs, true, act);
+		if (phase == Updater.Phase.READY && isHovered(fx + fw - cbw, uy, cbw, 14)) {
+			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
+		}
 		uy += 20;
 		if (dev.minigames.TweakerooCompat.PRESENT) {
 			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",

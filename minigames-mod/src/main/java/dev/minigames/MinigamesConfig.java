@@ -32,8 +32,10 @@ public final class MinigamesConfig {
 	public boolean clearBackdrop = false;
 	/** Closing a game screen keeps the match pinned as a small live view over the world. */
 	public boolean pinnedOverlay = false;
-	/** Look for a newer release on GitHub when the game starts, and install it when Minecraft closes. */
+	/** Look for a newer release on GitHub when the game starts, and ask whether to install it. */
 	public boolean checkUpdates = true;
+	/** "Skip this version" on the update prompt: no prompt at launch for exactly this version. */
+	public String skippedVersion = "";
 	/** With pinning on, the board minimizes to the pinned view by itself after each of your moves. */
 	public boolean autoMinimize = true;
 	/** Where the pinned view sits: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */

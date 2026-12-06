@@ -121,6 +121,32 @@ ENABLE dates from around 2000, so it misses words added to the official Scrabble
 (QI, ZA, KI, OI, DA, GI, PO, TE, EW, OK, ZEN and some plurals). Since 1.9.1 those are added from
 `minigames-mod/src/main/resources/assets/minigames/wordweave/extra.txt`, a plain list you can add to.
 
+## Updates (1.11.0)
+
+When Minecraft starts, the mod asks GitHub in the background for the latest release of
+`prx-ject/minigames-mod` (Settings > "Check for updates at launch", on by default). Nothing is
+downloaded until you say so. If there's a newer version, a prompt opens over the title screen:
+"Minigames x.y.z is available", your installed version and the start of the release notes.
+
+- **Update now** downloads it with a progress bar, checks it (checksum, and that the jar really is
+  Minigames x.y.z) and keeps it in your mods folder as `minigames-x.y.z.jar.pending`. The prompt
+  then says "Update downloaded" and offers **Restart now**, which closes Minecraft normally; the
+  new jar is swapped in as it closes. Open Minecraft again from your launcher to finish (the mod
+  can't reopen the launcher for you). If you pick **Later**, it installs the next time you close
+  the game; Settings shows "Downloaded x.y.z, restart to install" with a Restart now button.
+- **Later** (or Esc) closes the prompt; you're asked again on the next launch.
+- **Skip this version** stops the launch prompt for that one version (stored in
+  `config/minigames.json` as `skippedVersion`); a newer version still asks.
+
+If you're already in a world when the check finishes, the prompt doesn't cover your game: a
+notice says "Minigames x.y.z is available, open the Minigames menu to update", and Settings shows an
+**Update** button that opens the prompt. "Check now" in Settings checks right away and opens the
+prompt when it finds something. If a download fails, the prompt shows why, with Try again / Close.
+
+To publish an update: set `version` in `minigames-mod/gradle.properties` and push, then on GitHub go
+to **Actions > Release > Run workflow**, which builds and publishes `v<version>` as a release with
+the jar attached.
+
 ## Good to know
 
 - Players are identified by their Minecraft username. The relay doesn't verify accounts, so use the
