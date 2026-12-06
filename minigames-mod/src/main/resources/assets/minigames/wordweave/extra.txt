@@ -1,0 +1,19 @@
+# Words that are legal in today's North American Scrabble lists but newer than ENABLE (about 2000).
+# One word per line; lines starting with # are ignored. Every player needs the same list.
+qi
+qis
+za
+zas
+ki
+kis
+oi
+da
+gi
+gis
+po
+pos
+te
+tes
+ew
+ok
+zen

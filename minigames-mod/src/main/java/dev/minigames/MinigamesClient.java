@@ -1,0 +1,130 @@
+package dev.minigames;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.mojang.blaze3d.platform.InputConstants;
+
+import dev.minigames.net.RelayConnection;
+import dev.minigames.ui.MenuScreen;
+import dev.minigames.ui.NoticeHud;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+
+/** Client entry point. The mod never talks to the Minecraft server, only to the relay. */
+public final class MinigamesClient implements ClientModInitializer {
+	public static final String MOD_ID = "minigames";
+	public static final Logger LOGGER = LoggerFactory.getLogger("Minigames");
+
+	private static MinigamesConfig config;
+	private static final RelayConnection CONNECTION = new RelayConnection();
+	private static final MinigamesState STATE = new MinigamesState();
+	private static KeyMapping openKey;
+	private static KeyMapping focusKey;
+
+	public static Identifier id(String path) {
+		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+	}
+
+	@Override
+	public void onInitializeClient() {
+		config = MinigamesConfig.load();
+		Stats.load();
+		dev.minigames.game.WordweaveDictionary.preload();
+
+		KeyMapping.Category category = KeyMapping.Category.register(id("main"));
+		openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.open", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category));
+		focusKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.focus", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, category));
+
+		HudElementRegistry.addLast(id("pinned"), dev.minigames.ui.Overlay::render);
+		HudElementRegistry.addLast(id("notices"), NoticeHud::render);
+
+		ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+			reconnect();
+			Updater.onStarted();
+		});
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CONNECTION.stop());
+
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			CONNECTION.drain();
+			STATE.tick();
+			BackgroundInput.tick(client);
+			dev.minigames.ui.Overlay.tick(client);
+			while (openKey.consumeClick()) {
+				if (client.gui.screen() == null) client.gui.setScreen(new MenuScreen());
+			}
+			while (focusKey.consumeClick()) {
+				if (client.gui.screen() == null) dev.minigames.ui.Overlay.focus();
+			}
+		});
+	}
+
+	/** Connects (or reconnects) using the current config. */
+	public static void reconnect() {
+		User user = Minecraft.getInstance().getUser();
+		CONNECTION.start(config.host(), config.port(), config.key, user.getName(), String.valueOf(user.getProfileId()));
+	}
+
+	public static MinigamesConfig config() {
+		return config;
+	}
+
+	public static RelayConnection connection() {
+		return CONNECTION;
+	}
+
+	public static MinigamesState state() {
+		return STATE;
+	}
+
+	/** Milliseconds from a steady clock, for animations and timeouts. */
+	public static long now() {
+		return System.nanoTime() / 1_000_000L;
+	}
+
+	public static String openKeyName() {
+		return openKey == null ? "G" : openKey.getTranslatedKeyMessage().getString();
+	}
+
+	public static KeyMapping focusKey() {
+		return focusKey;
+	}
+
+	public static String focusKeyName() {
+		return focusKey == null ? "Left Alt" : focusKey.getTranslatedKeyMessage().getString();
+	}
+
+	public static void chat(String text) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return;
+		Component prefix = Component.literal("[Minigames] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
+		mc.gui.hud.getChat().addClientSystemMessage(Component.empty().append(prefix).append(Component.literal(text)));
+	}
+
+	public static void playSound(boolean important) {
+		Minecraft mc = Minecraft.getInstance();
+		if (important) {
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4F));
+		} else {
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.6F, 0.4F));
+		}
+	}
+
+	public static void click() {
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+	}
+}

@@ -1,0 +1,128 @@
+# Minigames mod (Fabric 26.3)
+
+Challenge a friend to live Tic Tac Toe from an in-game menu. The mod is **client-side only**: the
+Minecraft server you play on doesn't need it. Moves go through a tiny relay server that you host
+(for example on bloom.host). You can play while on any server, in single player, or even from the
+title screen.
+
+```
+minigames-mod/     the Fabric mod (build it to get the .jar)
+minigames-relay/   the relay server (Node.js, no dependencies)
+```
+
+## 1. Put the relay on bloom.host
+
+The relay needs a Node.js server (an "egg") with one open port. A Minecraft server slot can't run
+it at the same time as Minecraft, so use a separate Node.js / bot-hosting server. If your panel has
+no Node.js option, ask Bloom support to set one up.
+
+1. In the Pterodactyl panel, create or open your Node.js server.
+2. Open **Files** and upload `server.js`, `package.json` and `config.json` from `minigames-relay`.
+3. Open **Startup** and set the main file (often called `MAIN_FILE`, `JS_FILE` or "Bot JS file") to
+   `server.js`. Node.js 18 or newer is fine.
+4. Start the server. The console should say
+   `Minigames relay listening on 0.0.0.0:<port>`.
+5. Note the address and port shown at the top of the panel (for example
+   `node1.bloom.host:25590`). That's your **relay address**.
+
+The relay uses the port the panel gives it automatically (`SERVER_PORT`), so you don't have to
+change anything in the code.
+
+**Optional password:** to keep strangers off your relay, open `config.json` on the panel and set
+`"key": "something-secret"`, then restart. Everyone then has to type the same key in the mod.
+
+## 2. Install the mod
+
+Both you and your friend:
+
+1. Install Fabric Loader for Minecraft 26.3 and put **Fabric API** in your `mods` folder.
+2. Put `minigames-1.0.0.jar` in your `mods` folder.
+3. Start Minecraft and press **G** (you can change it in Options > Controls > Key Binds > Minigames).
+4. The first time, the menu opens on **Settings**. Type the relay address (and key if you set one),
+   then click **Save and connect**. The dot at the top turns green when you're connected.
+
+The settings are saved in `.minecraft/config/minigames.json`.
+
+## 3. Play
+
+- Press **G**. Everyone online with the mod (on the same relay) is listed on the left.
+- Click **Invite** next to your friend. They get a pop-up and a chat message, press **G** and click
+  **Accept**.
+- The board opens for both of you. The relay picks who starts at random, and the starter plays X.
+  After a game, both click **Rematch** to play again (starts alternate).
+- Press **Esc** to hide the board without leaving. The match stays under **Your matches** in the menu,
+  and you get a pop-up when your friend moves. Click **Leave** to quit the match.
+
+## Build the jar yourself
+
+Needs Java 25. In `minigames-mod`, run `gradlew build` (Windows: `gradlew.bat build`). The jar is in
+`build/libs/minigames-1.0.0.jar`.
+
+## Adding more games later
+
+Each game is a `GameSession` subclass (rules and state) plus a screen, registered in
+`dev/minigames/game/Games.java`. The relay just forwards game messages, so new games need no relay
+changes.
+
+## Settings tab
+
+The menu has three tabs: **Play**, **Scoreboard** and **Settings**. Settings holds the relay address
+and key, plus three switches (all off by default) for while a game is open:
+
+- **Move while playing**: walk, jump, sneak and sprint. The camera stays still, because the mouse
+  is free to click the game.
+- **Attack and use outside the board**: left-click outside the game panel to swing or mine (hold to
+  keep mining); right-click to use your held item.
+- **See the world clearly**: a much lighter backdrop behind the game screens.
+
+Some servers' anti-cheat may flag moving with a menu open.
+
+### Pinned game and Tweakeroo (1.9.0)
+
+- **Pin the game over the world** (Settings, off by default): pressing Esc in a running match leaves it
+  as a small live panel in a corner of the screen (choose the corner and size under the switch). No menu
+  is open, so you can look around, fight and mine normally, and Tweakeroo's periodic attack/use and
+  hold attack/use keep working. Press **Left Alt** (Options > Controls > Key Binds > Minigames) to open
+  the match full size; after your move it goes back to the corner by itself, or press Left Alt or Esc.
+  Turn off **Minimize after my move** (under the pin switch) to keep the board open until you press
+  Left Alt or Esc yourself. When it's your turn, a "Your turn" badge pulses under the panel. A finished match stays pinned for
+  10 seconds.
+- **Tweakeroo while playing** (only shown if Tweakeroo is installed, off by default): Tweakeroo's
+  periodic attack/use (and the hold versions) also keep running while the full game screen is open.
+  Tweakeroo's clicks go straight to the world, never to the board.
+
+## Group games (Wordweave, 2-4 players)
+
+Needs the relay from version 1.7.0 or newer: upload the new `server.js` to your host and restart it.
+
+- Pick **Wordweave**, click **Add** next to up to 3 players, then **Invite N players**.
+- Your lobby shows who joined, who's still deciding and who declined. Click **Start** once at least
+  one person has joined; anyone who hasn't answered is left out. Lobbies close after 2 minutes.
+- The relay picks a random seat order. If someone leaves, their tiles leave the game and the rest play
+  on. Resigning in a game of 3 or 4 drops you out with a loss against everyone still playing.
+- The scoreboard records a group game against each other player: a win against those you outscored,
+  a loss against those who outscored you.
+
+Inviting just one player is a normal 1-on-1 game, as before.
+
+**Planning (1.9.4):** while someone else is playing, you can still drag your tiles onto the board to
+plan your next move. The words are checked and scored live, but nothing is sent and Play stays off
+until it's your turn. If someone plays on a square you planned on, that tile flies back to your rack.
+
+## Wordweave word list
+
+Wordweave checks words against the ENABLE word list (`enable1.txt`, about 173,000 English words),
+which is in the public domain. It's bundled gzipped at
+`minigames-mod/src/main/resources/assets/minigames/wordweave/words.txt.gz` (source:
+github.com/dolph/dictionary). To use another list, replace that file with a gzipped text file of one
+word per line, then rebuild. Both players need the same list, or moves may fail to verify.
+
+ENABLE dates from around 2000, so it misses words added to the official Scrabble lists since then
+(QI, ZA, KI, OI, DA, GI, PO, TE, EW, OK, ZEN and some plurals). Since 1.9.1 those are added from
+`minigames-mod/src/main/resources/assets/minigames/wordweave/extra.txt`, a plain list you can add to.
+
+## Good to know
+
+- Players are identified by their Minecraft username. The relay doesn't verify accounts, so use the
+  optional key if you don't want others joining your relay.
+- Traffic between the mod and the relay isn't encrypted. Only game moves and usernames are sent.

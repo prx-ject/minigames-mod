@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "minigames",
+	"version": "${version}",
+	"name": "Minigames",
+	"description": "Challenge friends who also have this mod to live mini games like Tic Tac Toe from an in-game menu. Client-side only: the Minecraft server doesn't need it.",
+	"authors": ["Hades"],
+	"license": "MIT",
+	"environment": "client",
+	"mixins": ["minigames.mixins.json", "minigames.compat.mixins.json"],
+	"entrypoints": {
+		"client": ["dev.minigames.MinigamesClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

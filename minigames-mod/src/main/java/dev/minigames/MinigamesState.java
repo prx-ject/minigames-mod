@@ -1,0 +1,446 @@
+package dev.minigames;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import dev.minigames.game.GameSession;
+import dev.minigames.game.Games;
+import dev.minigames.game.MiniGame;
+import dev.minigames.net.RelayConnection;
+import dev.minigames.ui.GameScreenBase;
+import dev.minigames.ui.MenuScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+
+/** Everything the menu shows: who's online, invites, lobbies and running matches. Game thread only. */
+public final class MinigamesState implements RelayConnection.Handler {
+	/** Most players in a group match, the host included. */
+	public static final int MAX_GROUP = 4;
+
+	public record Player(String name, String uuid) {
+	}
+
+	/**
+	 * An invite to me. For a group invite, players lists everyone invited (host first); it's empty
+	 * for a 1-on-1 challenge.
+	 */
+	public record Invite(String id, String from, MiniGame game, long receivedAt, List<String> players) {
+		public boolean group() {
+			return !players.isEmpty();
+		}
+	}
+
+	public record Outgoing(String id, String to, MiniGame game, long sentAt) {
+	}
+
+	public record Notice(String title, String body, int accent, long createdAt) {
+	}
+
+	/** One person in a group lobby; state is host, waiting, accepted or declined. */
+	public record Member(String name, String state) {
+	}
+
+	/** A group lobby I host or was invited to. */
+	public record Lobby(String id, MiniGame game, String host, List<Member> members, long createdAt) {
+		public boolean mine() {
+			return host.equalsIgnoreCase(myName());
+		}
+
+		public String stateOf(String name) {
+			for (Member m : members) {
+				if (m.name().equalsIgnoreCase(name)) return m.state();
+			}
+			return "";
+		}
+
+		public int accepted() {
+			int n = 0;
+			for (Member m : members) {
+				if (m.state().equals("accepted")) n++;
+			}
+			return n;
+		}
+	}
+
+	private final List<Player> online = new ArrayList<>();
+	private final List<Invite> invites = new ArrayList<>();
+	private final Map<String, Outgoing> outgoing = new LinkedHashMap<>();
+	private final Map<String, Lobby> lobbies = new LinkedHashMap<>();
+	private final Map<String, GameSession> sessions = new LinkedHashMap<>();
+	private final List<Notice> notices = new ArrayList<>();
+	private String lastServerError = "";
+	private long lastServerErrorAt;
+
+	// ----- read by the UI -----
+
+	public List<Player> online() {
+		String me = myName();
+		List<Player> others = new ArrayList<>();
+		for (Player p : online) {
+			if (!p.name().equalsIgnoreCase(me)) others.add(p);
+		}
+		return others;
+	}
+
+	public List<Invite> invites() {
+		return invites;
+	}
+
+	public Outgoing outgoingTo(String name) {
+		for (Outgoing o : outgoing.values()) {
+			if (o.to().equalsIgnoreCase(name)) return o;
+		}
+		return null;
+	}
+
+	/** The lobby I host, or null. */
+	public Lobby myLobby() {
+		for (Lobby l : lobbies.values()) {
+			if (l.mine()) return l;
+		}
+		return null;
+	}
+
+	/** Lobbies I host or have accepted, for the menu's lobby cards. */
+	public List<Lobby> joinedLobbies() {
+		List<Lobby> out = new ArrayList<>();
+		for (Lobby l : lobbies.values()) {
+			if (l.mine() || l.stateOf(myName()).equals("accepted")) out.add(l);
+		}
+		return out;
+	}
+
+	public List<GameSession> sessions() {
+		return new ArrayList<>(sessions.values());
+	}
+
+	public List<Notice> notices() {
+		long now = MinigamesClient.now();
+		notices.removeIf(n -> now - n.createdAt() > 7000);
+		return notices;
+	}
+
+	/** A recent error from the relay (for example "Bob isn't online"), or empty. */
+	public String recentError() {
+		return MinigamesClient.now() - lastServerErrorAt < 5000 ? lastServerError : "";
+	}
+
+	public static String myName() {
+		return Minecraft.getInstance().getUser().getName();
+	}
+
+	// ----- actions from the UI -----
+
+	public void invite(String name, MiniGame game) {
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "invite");
+		m.addProperty("to", name);
+		m.addProperty("game", game.id());
+		MinigamesClient.connection().send(m);
+	}
+
+	/** Invites several players into a group lobby (one name sends a normal 1-on-1 invite). */
+	public void inviteGroup(List<String> names, MiniGame game) {
+		if (names.isEmpty()) return;
+		if (names.size() == 1) {
+			invite(names.get(0), game);
+			return;
+		}
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "group_invite");
+		JsonArray to = new JsonArray();
+		for (String n : names) to.add(n);
+		m.add("to", to);
+		m.addProperty("game", game.id());
+		MinigamesClient.connection().send(m);
+	}
+
+	public void startLobby(Lobby l) {
+		send("group_start", l.id());
+	}
+
+	/** Host: closes the lobby. Invitee: leaves it. */
+	public void cancelLobby(Lobby l) {
+		lobbies.remove(l.id());
+		send(l.mine() ? "group_cancel" : "group_decline", l.id());
+	}
+
+	public void cancelInvite(Outgoing o) {
+		outgoing.remove(o.id());
+		send("cancel", o.id());
+	}
+
+	public void accept(Invite inv) {
+		invites.remove(inv);
+		send(inv.group() ? "group_accept" : "accept", inv.id());
+	}
+
+	public void decline(Invite inv) {
+		invites.remove(inv);
+		if (inv.group()) lobbies.remove(inv.id());
+		send(inv.group() ? "group_decline" : "decline", inv.id());
+	}
+
+	public void leave(GameSession s) {
+		sessions.remove(s.id());
+		if (!s.isEnded()) {
+			send("leave", s.id());
+			s.markEnded("You left");
+		}
+	}
+
+	/** Ends a match because something went wrong (for example a move that didn't verify), keeping it on screen. */
+	public void abort(GameSession s, String reason) {
+		if (s.isEnded()) return;
+		send("leave", s.id());
+		s.markEnded(reason);
+		if (!isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
+	}
+
+	/** Removes a finished match from the list without telling anyone. */
+	public void forget(GameSession s) {
+		sessions.remove(s.id());
+	}
+
+	private static void send(String type, String id) {
+		JsonObject m = new JsonObject();
+		m.addProperty("t", type);
+		m.addProperty("id", id);
+		MinigamesClient.connection().send(m);
+	}
+
+	// ----- relay events -----
+
+	@Override
+	public void onConnected() {
+		online.clear();
+		invites.clear();
+		outgoing.clear();
+		lobbies.clear();
+	}
+
+	@Override
+	public void onDisconnected() {
+		online.clear();
+		invites.clear();
+		outgoing.clear();
+		lobbies.clear();
+		for (GameSession s : sessions.values()) {
+			if (!s.isEnded()) s.markEnded("Lost connection to the relay");
+		}
+	}
+
+	@Override
+	public void onMessage(JsonObject msg) {
+		String t = str(msg, "t");
+		switch (t) {
+			case "online" -> {
+				online.clear();
+				for (JsonElement e : msg.getAsJsonArray("players")) {
+					JsonObject p = e.getAsJsonObject();
+					online.add(new Player(str(p, "name"), str(p, "uuid")));
+				}
+			}
+			case "invite" -> {
+				MiniGame game = Games.byId(str(msg, "game"));
+				if (game == null) return; // a game this version doesn't have
+				String from = str(msg, "from");
+				invites.removeIf(i -> !i.group() && i.from().equalsIgnoreCase(from));
+				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), List.of()));
+				notify(from + " challenged you", game.name() + "  ·  press " + MinigamesClient.openKeyName() + " to answer", game.accent());
+				MinigamesClient.chat(from + " challenged you to " + game.name() + ". Press " + MinigamesClient.openKeyName() + " to answer.");
+				MinigamesClient.playSound(true);
+			}
+			case "group_invite" -> {
+				MiniGame game = Games.byId(str(msg, "game"));
+				if (game == null) return;
+				String from = str(msg, "from");
+				List<String> players = names(msg.get("players"));
+				if (players.size() < 2) return;
+				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), players));
+				String body = players.size() + "-player " + game.name() + "  ·  press " + MinigamesClient.openKeyName();
+				notify(from + " invited you to a group game", body, game.accent());
+				MinigamesClient.chat(from + " invited you to a " + players.size() + "-player game of " + game.name()
+						+ " with " + String.join(", ", players) + ". Press " + MinigamesClient.openKeyName() + " to answer.");
+				MinigamesClient.playSound(true);
+			}
+			case "lobby" -> {
+				MiniGame game = Games.byId(str(msg, "game"));
+				if (game == null) return;
+				List<Member> members = new ArrayList<>();
+				if (msg.has("players") && msg.get("players").isJsonArray()) {
+					for (JsonElement e : msg.getAsJsonArray("players")) {
+						JsonObject p = e.getAsJsonObject();
+						members.add(new Member(str(p, "name"), str(p, "state")));
+					}
+				}
+				String id = str(msg, "id");
+				Lobby old = lobbies.get(id);
+				Lobby now = new Lobby(id, game, str(msg, "host"), members, old == null ? MinigamesClient.now() : old.createdAt());
+				lobbies.put(id, now);
+				if (now.mine() && old != null) {
+					for (Member m : members) {
+						String before = old.stateOf(m.name());
+						if (m.state().equals("accepted") && !before.equals("accepted")) notify(m.name() + " joined your lobby", game.name(), game.accent());
+						if (m.state().equals("declined") && !before.equals("declined")) notify(m.name() + " declined", game.name(), 0xFFFF5C5C);
+					}
+				}
+			}
+			case "lobby_gone" -> {
+				String id = str(msg, "id");
+				invites.removeIf(i -> i.id().equals(id));
+				Lobby l = lobbies.remove(id);
+				if (l == null) return;
+				String reason = str(msg, "reason");
+				if (l.mine()) {
+					if (reason.equals("declined")) notify("Nobody's left in your lobby", l.game().name(), 0xFFFF5C5C);
+					else if (reason.equals("expired")) notify("Your lobby expired", l.game().name(), 0xFFFF5C5C);
+				} else if (l.stateOf(myName()).equals("accepted")) {
+					if (reason.equals("cancelled")) notify(l.host() + " closed the lobby", l.game().name(), 0xFFFF5C5C);
+					else if (reason.equals("offline")) notify(l.host() + " went offline", l.game().name(), 0xFFFF5C5C);
+					else if (reason.equals("expired")) notify("The lobby expired", l.game().name(), 0xFFFF5C5C);
+				}
+			}
+			case "invite_sent" -> {
+				MiniGame game = Games.byId(str(msg, "game"));
+				if (game == null) return;
+				outgoing.put(str(msg, "id"), new Outgoing(str(msg, "id"), str(msg, "to"), game, MinigamesClient.now()));
+			}
+			case "invite_gone" -> {
+				String id = str(msg, "id");
+				invites.removeIf(i -> i.id().equals(id));
+				Outgoing o = outgoing.remove(id);
+				if (o != null && str(msg, "reason").equals("declined")) {
+					notify(o.to() + " declined", o.game().name(), 0xFFFF5C5C);
+				}
+			}
+			case "start" -> {
+				MiniGame game = Games.byId(str(msg, "game"));
+				if (game == null) return;
+				String lobbyId = str(msg, "lobby");
+				if (!lobbyId.isEmpty()) {
+					lobbies.remove(lobbyId);
+					invites.removeIf(i -> i.id().equals(lobbyId));
+				}
+				List<String> players = names(msg.get("players"));
+				GameSession.Info info;
+				if (players.size() >= 2) {
+					info = GameSession.Info.group(game, str(msg, "id"), myName(), players);
+				} else {
+					String opponent = str(msg, "opponent");
+					outgoing.values().removeIf(o -> o.to().equalsIgnoreCase(opponent));
+					info = new GameSession.Info(game, str(msg, "id"), myName(), opponent, str(msg, "first").equalsIgnoreCase(myName()));
+				}
+				GameSession session = game.sessions().apply(info);
+				sessions.put(session.id(), session);
+				MinigamesClient.playSound(true);
+				Minecraft mc = Minecraft.getInstance();
+				if (mc.gui.screen() == null || mc.gui.screen() instanceof MenuScreen) {
+					mc.gui.setScreen(game.screens().apply(session));
+				} else {
+					notify(game.name() + " vs " + info.opponent(), "Match started  ·  press " + MinigamesClient.openKeyName(), game.accent());
+				}
+			}
+			case "game" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null && msg.has("data") && msg.get("data").isJsonObject()) {
+					String from = str(msg, "from");
+					s.onData(from.isEmpty() ? s.opponent() : from, msg.getAsJsonObject("data"));
+				}
+			}
+			case "member_left" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null && !s.isEnded()) {
+					String name = str(msg, "name");
+					s.onMemberLeft(name);
+					String text = name + (str(msg, "reason").equals("disconnected") ? " disconnected" : " left");
+					if (!isShowing(s)) notify(s.game().name(), text, 0xFFFF5C5C);
+				}
+			}
+			case "ended" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null && !s.isEnded()) {
+					String who = str(msg, "name");
+					if (who.isEmpty()) who = s.opponent();
+					String reason = str(msg, "reason").equals("disconnected") ? who + " disconnected" : who + " left the game";
+					s.markEnded(reason);
+					if (!isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
+				}
+			}
+			case "error" -> {
+				lastServerError = str(msg, "msg");
+				lastServerErrorAt = MinigamesClient.now();
+			}
+			default -> {
+			}
+		}
+	}
+
+	// ----- hooks from games -----
+
+	public void onOpponentMoved(GameSession s) {
+		onOpponentMoved(s, s.opponent());
+	}
+
+	public void onOpponentMoved(GameSession s, String who) {
+		if (!isShowing(s)) {
+			notify(who + " moved", s.game().name() + "  ·  " + s.statusLine(), s.game().accent());
+		}
+		MinigamesClient.playSound(false);
+	}
+
+	public void onRematchRequested(GameSession s) {
+		onRematchRequested(s, s.opponent());
+	}
+
+	public void onRematchRequested(GameSession s, String who) {
+		if (!isShowing(s)) notify(who + " wants a rematch", s.game().name(), s.game().accent());
+	}
+
+	private static boolean isShowing(GameSession s) {
+		Screen screen = Minecraft.getInstance().gui.screen();
+		return screen instanceof GameScreenBase g && g.session() == s;
+	}
+
+	/** Shows a pop-up notice (call on the client thread). */
+	public void notice(String title, String body, int accent) {
+		notify(title, body, accent);
+	}
+
+	private void notify(String title, String body, int accent) {
+		notices.add(new Notice(title, body, accent, MinigamesClient.now()));
+		if (notices.size() > 3) notices.remove(0);
+	}
+
+	/** Drops invites and lobbies the relay forgot about (it expires them after one and two minutes). */
+	public void tick() {
+		long now = MinigamesClient.now();
+		invites.removeIf(i -> now - i.receivedAt() > (i.group() ? 125_000 : 65_000));
+		lobbies.values().removeIf(l -> now - l.createdAt() > 125_000);
+		Iterator<Outgoing> it = outgoing.values().iterator();
+		while (it.hasNext()) {
+			if (now - it.next().sentAt() > 65_000) it.remove();
+		}
+	}
+
+	private static List<String> names(JsonElement e) {
+		List<String> out = new ArrayList<>();
+		if (e == null || !e.isJsonArray()) return out;
+		for (JsonElement n : e.getAsJsonArray()) {
+			if (n.isJsonPrimitive()) out.add(n.getAsString());
+		}
+		return out;
+	}
+
+	private static String str(JsonObject o, String key) {
+		JsonElement e = o.get(key);
+		return e == null || e.isJsonNull() ? "" : e.getAsString();
+	}
+}

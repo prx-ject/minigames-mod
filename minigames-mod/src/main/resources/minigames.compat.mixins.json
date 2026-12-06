@@ -1,0 +1,13 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "dev.minigames.compatmixin",
+	"plugin": "dev.minigames.TweakerooMixinPlugin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"TweakerooPeriodicClicksMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

@@ -1,0 +1,107 @@
+package dev.minigames;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
+import net.fabricmc.loader.api.FabricLoader;
+
+/** Settings stored in config/minigames.json. */
+public final class MinigamesConfig {
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("minigames.json");
+
+	/** The shared relay everyone connects to unless they set another one in Settings. */
+	public static final String DEFAULT_RELAY = "208.92.232.224:25566";
+
+	/** Relay address as host:port, for example play.example.com:25590. Blank falls back to DEFAULT_RELAY. */
+	public String relay = DEFAULT_RELAY;
+	/** Optional password, must match the relay's key. */
+	public String key = "";
+
+	// "While a game is open" toggles, all off by default.
+	/** Movement keys (walk, jump, sneak, sprint) keep working while a Minigames screen is open. */
+	public boolean moveWhilePlaying = false;
+	/** Left/right click outside the panel attacks / uses the held item. */
+	public boolean attackOutside = false;
+	/** Lighter backdrop behind Minigames screens. */
+	public boolean clearBackdrop = false;
+	/** Closing a game screen keeps the match pinned as a small live view over the world. */
+	public boolean pinnedOverlay = false;
+	/** Look for a newer release on GitHub when the game starts, and install it when Minecraft closes. */
+	public boolean checkUpdates = true;
+	/** With pinning on, the board minimizes to the pinned view by itself after each of your moves. */
+	public boolean autoMinimize = true;
+	/** Where the pinned view sits: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
+	public int pinCorner = 1;
+	/** Pinned view size: 0 small, 1 medium, 2 large. */
+	public int pinSize = 1;
+	/** Tweakeroo's periodic/hold attack and use keep running while a game screen is open (needs Tweakeroo). */
+	public boolean tweakerooCompat = false;
+
+	public static MinigamesConfig load() {
+		try {
+			if (Files.exists(FILE)) {
+				MinigamesConfig cfg = GSON.fromJson(Files.readString(FILE, StandardCharsets.UTF_8), MinigamesConfig.class);
+				if (cfg != null) {
+					if (cfg.key == null) cfg.key = "";
+					if (cfg.relay == null || cfg.relay.isBlank()) {
+						cfg.relay = DEFAULT_RELAY;
+						cfg.save();
+					}
+					return cfg;
+				}
+			}
+		} catch (Exception e) {
+			MinigamesClient.LOGGER.warn("Could not read {}, using defaults", FILE, e);
+		}
+		MinigamesConfig cfg = new MinigamesConfig();
+		cfg.save();
+		return cfg;
+	}
+
+	public void save() {
+		try {
+			Files.createDirectories(FILE.getParent());
+			Files.writeString(FILE, GSON.toJson(this), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			MinigamesClient.LOGGER.warn("Could not save {}", FILE, e);
+		}
+	}
+
+	public boolean isConfigured() {
+		return !relay.isBlank();
+	}
+
+	/** The relay address without a pasted scheme (ws://, tcp://, http://...), path or trailing slash. */
+	private String cleanRelay() {
+		String r = relay.trim();
+		int scheme = r.indexOf("://");
+		if (scheme >= 0) r = r.substring(scheme + 3);
+		int slash = r.indexOf('/');
+		if (slash >= 0) r = r.substring(0, slash);
+		return r.trim();
+	}
+
+	public String host() {
+		String r = cleanRelay();
+		int colon = r.lastIndexOf(':');
+		return colon > 0 ? r.substring(0, colon) : r;
+	}
+
+	public int port() {
+		String r = cleanRelay();
+		int colon = r.lastIndexOf(':');
+		if (colon > 0) {
+			try {
+				return Integer.parseInt(r.substring(colon + 1).trim());
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		return 25590;
+	}
+}

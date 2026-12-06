@@ -1,0 +1,84 @@
+package dev.minigames.game;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import dev.minigames.ui.BattleshipScreen;
+import dev.minigames.ui.ChessScreen;
+import dev.minigames.ui.Connect4Screen;
+import dev.minigames.ui.RpsScreen;
+import dev.minigames.ui.TicTacToeScreen;
+import dev.minigames.ui.WordweaveScreen;
+
+/** All mini games the mod knows. Add new ones here. */
+public final class Games {
+	private static final List<MiniGame> ALL = new ArrayList<>();
+
+	public static final MiniGame TIC_TAC_TOE = register(new MiniGame(
+			"tictactoe",
+			"Tic Tac Toe",
+			"Three in a row wins",
+			0xFF7C5CFF,
+			TicTacToeSession::new,
+			session -> new TicTacToeScreen((TicTacToeSession) session)));
+
+	public static final MiniGame CONNECT_4 = register(new MiniGame(
+			"connect4",
+			"Connect 4",
+			"Drop discs, four in a row",
+			0xFF4FC3F7,
+			Connect4Session::new,
+			session -> new Connect4Screen((Connect4Session) session)));
+
+	public static final MiniGame ROCK_PAPER_SCISSORS = register(new MiniGame(
+			"rps",
+			"Rock Paper Scissors",
+			"Best of 3, fair reveal",
+			0xFFFF6B9A,
+			RpsSession::new,
+			session -> new RpsScreen((RpsSession) session)));
+
+	public static final MiniGame BATTLESHIP = register(new MiniGame(
+			"battleship",
+			"Battleship",
+			"Hide your fleet, sink theirs",
+			0xFF3DDC97,
+			BattleshipSession::new,
+			session -> new BattleshipScreen((BattleshipSession) session)));
+
+	public static final MiniGame CHESS = register(new MiniGame(
+			"chess",
+			"Chess",
+			"Full rules, checkmate wins",
+			0xFFFFB547,
+			ChessSession::new,
+			session -> new ChessScreen((ChessSession) session)));
+
+	public static final MiniGame WORDWEAVE = register(new MiniGame(
+			"wordweave",
+			"Wordweave",
+			"Weave words on a shared board",
+			0xFFE9C46A,
+			WordweaveSession::new,
+			session -> new WordweaveScreen((WordweaveSession) session)));
+
+	private Games() {
+	}
+
+	public static MiniGame register(MiniGame game) {
+		ALL.add(game);
+		return game;
+	}
+
+	public static List<MiniGame> all() {
+		return Collections.unmodifiableList(ALL);
+	}
+
+	public static MiniGame byId(String id) {
+		for (MiniGame g : ALL) {
+			if (g.id().equals(id)) return g;
+		}
+		return null;
+	}
+}

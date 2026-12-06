@@ -1,0 +1,407 @@
+// Minigames relay server.
+// Passes invites and game moves between players who have the Minigames mod.
+// It knows nothing about the games themselves, so new games need no relay changes.
+// Matches are 1-on-1 (invite/accept), or 2-4 players through a group lobby
+// (group_invite/group_accept/group_start), used by Wordweave.
+//
+// Protocol: one JSON object per line over plain TCP.
+// No dependencies: needs only Node.js 18 or newer.
+
+'use strict';
+
+const net = require('net');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+// ---------- settings ----------
+// Order of priority: environment variable, then config.json next to this file, then default.
+let fileConfig = {};
+try {
+  fileConfig = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+} catch (_) { /* no config.json is fine */ }
+
+const PORT = parseInt(process.env.SERVER_PORT || process.env.PORT || fileConfig.port || 25590, 10);
+const HOST = process.env.HOST || fileConfig.host || '0.0.0.0';
+// Optional password. When set, players must put the same key in their mod config.
+const RELAY_KEY = (process.env.RELAY_KEY ?? fileConfig.key ?? '').toString();
+
+const PROTOCOL_VERSION = 1;
+const MAX_LINE = 16 * 1024;          // drop clients that send absurdly long lines
+const HELLO_TIMEOUT_MS = 10_000;     // must identify within 10 seconds
+const IDLE_TIMEOUT_MS = 90_000;      // clients ping every 20 seconds
+const INVITE_TTL_MS = 60_000;        // invites expire after a minute
+const LOBBY_TTL_MS = 120_000;        // group lobbies expire after two minutes
+const MAX_GROUP = 4;                 // players in a group match, host included
+const MAX_MSGS_PER_SEC = 40;
+const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
+const GAME_RE = /^[a-z0-9_]{1,32}$/;
+
+// ---------- state ----------
+/** name (lower case) -> client */
+const players = new Map();
+/** inviteId -> {id, from, to, game, created} */
+const invites = new Map();
+/** sessionId -> {id, game, group, players: [client, ...]} (2 players, or 2-4 when group) */
+const sessions = new Map();
+/** lobbyId -> {id, host, game, created, members: Map<client, 'host'|'waiting'|'accepted'|'declined'>} */
+const lobbies = new Map();
+
+function log(...args) {
+  console.log(new Date().toISOString(), ...args);
+}
+
+function newId() {
+  return crypto.randomBytes(6).toString('hex');
+}
+
+function send(client, obj) {
+  if (!client || client.socket.destroyed) return;
+  client.socket.write(JSON.stringify(obj) + '\n');
+}
+
+function onlineList() {
+  return [...players.values()].map(c => ({ name: c.name, uuid: c.uuid }));
+}
+
+function broadcastOnline() {
+  const msg = { t: 'online', players: onlineList() };
+  for (const c of players.values()) send(c, msg);
+}
+
+function findPlayer(name) {
+  return typeof name === 'string' ? players.get(name.toLowerCase()) : undefined;
+}
+
+function endSession(session, reason, leaver) {
+  if (!sessions.delete(session.id)) return;
+  for (const p of session.players) {
+    p.sessions.delete(session.id);
+    if (p !== leaver) send(p, { t: 'ended', id: session.id, reason, name: leaver ? leaver.name : undefined });
+  }
+  if (leaver) leaver.sessions.delete(session.id);
+  log(`session ${session.id} (${session.game}) ended: ${reason}`);
+}
+
+/** A player leaves a session: group matches go on while 2 or more remain. */
+function leaveSession(session, client, reason) {
+  if (session.group && session.players.length > 2) {
+    session.players = session.players.filter(p => p !== client);
+    client.sessions.delete(session.id);
+    for (const p of session.players) send(p, { t: 'member_left', id: session.id, name: client.name, reason });
+    log(`session ${session.id}: ${client.name} ${reason}, ${session.players.length} remain`);
+  } else {
+    endSession(session, reason, client);
+  }
+}
+
+// ---------- group lobbies ----------
+function lobbyView(lobby) {
+  return {
+    t: 'lobby', id: lobby.id, game: lobby.game, host: lobby.host.name,
+    players: [...lobby.members].map(([c, state]) => ({ name: c.name, state })),
+  };
+}
+
+/** Sends the lobby's state to the host and to every invitee still in it. */
+function sendLobby(lobby) {
+  const view = lobbyView(lobby);
+  for (const [c, state] of lobby.members) {
+    if (state !== 'declined') send(c, view);
+  }
+}
+
+function closeLobby(lobby, reason) {
+  if (!lobbies.delete(lobby.id)) return;
+  for (const [c, state] of lobby.members) {
+    if (state !== 'declined') send(c, { t: 'lobby_gone', id: lobby.id, reason });
+  }
+  log(`lobby ${lobby.id} closed: ${reason}`);
+}
+
+/** Marks an invitee as out; closes the lobby when nobody is left to play with the host. */
+function dropFromLobby(lobby, client) {
+  lobby.members.set(client, 'declined');
+  const open = [...lobby.members.values()].some(s => s === 'waiting' || s === 'accepted');
+  if (!open) closeLobby(lobby, 'declined');
+  else sendLobby(lobby);
+}
+
+function hostedLobby(client) {
+  for (const l of lobbies.values()) if (l.host === client) return l;
+  return undefined;
+}
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function dropInvitesFor(client) {
+  for (const inv of invites.values()) {
+    if (inv.from === client || inv.to === client) {
+      invites.delete(inv.id);
+      const other = inv.from === client ? inv.to : inv.from;
+      send(other, { t: 'invite_gone', id: inv.id, reason: 'offline' });
+    }
+  }
+  for (const lobby of [...lobbies.values()]) {
+    if (lobby.host === client) closeLobby(lobby, 'offline');
+    else if (lobby.members.has(client) && lobby.members.get(client) !== 'declined') dropFromLobby(lobby, client);
+  }
+}
+
+// ---------- message handling ----------
+function handle(client, msg) {
+  if (!client.name) {
+    if (msg.t !== 'hello') return fail(client, 'Say hello first', true);
+    if (msg.ver !== PROTOCOL_VERSION) {
+      return fail(client, `Relay speaks protocol ${PROTOCOL_VERSION}, mod sent ${msg.ver}. Update the mod or relay.`, true);
+    }
+    if (RELAY_KEY && msg.key !== RELAY_KEY) return fail(client, 'Wrong relay key. Check config/minigames.json.', true);
+    if (typeof msg.name !== 'string' || !NAME_RE.test(msg.name)) return fail(client, 'Bad player name', true);
+    const existing = findPlayer(msg.name);
+    if (existing) {
+      // Same player reconnecting (e.g. relaunch): replace the old connection.
+      send(existing, { t: 'error', msg: 'Signed in from another place', fatal: true });
+      existing.socket.destroy();
+      cleanup(existing);
+    }
+    clearTimeout(client.helloTimer);
+    client.name = msg.name;
+    client.uuid = typeof msg.uuid === 'string' ? msg.uuid.slice(0, 40) : '';
+    players.set(client.name.toLowerCase(), client);
+    log(`+ ${client.name} (${client.socket.remoteAddress}) - ${players.size} online`);
+    send(client, { t: 'welcome', name: client.name, ver: PROTOCOL_VERSION });
+    broadcastOnline();
+    return;
+  }
+
+  switch (msg.t) {
+    case 'ping':
+      send(client, { t: 'pong' });
+      break;
+
+    case 'list':
+      send(client, { t: 'online', players: onlineList() });
+      break;
+
+    case 'invite': {
+      const target = findPlayer(msg.to);
+      if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Unknown game');
+      if (!target) return fail(client, `${msg.to} isn't online with the mod`);
+      if (target === client) return fail(client, "You can't invite yourself");
+      for (const inv of invites.values()) {
+        if (inv.from === client && inv.to === target) return fail(client, `You already invited ${target.name}`);
+      }
+      const inv = { id: newId(), from: client, to: target, game: msg.game, created: Date.now() };
+      invites.set(inv.id, inv);
+      send(target, { t: 'invite', id: inv.id, from: client.name, game: inv.game });
+      send(client, { t: 'invite_sent', id: inv.id, to: target.name, game: inv.game });
+      log(`invite ${inv.id}: ${client.name} -> ${target.name} (${inv.game})`);
+      break;
+    }
+
+    case 'accept': {
+      const inv = invites.get(msg.id);
+      if (!inv || inv.to !== client) return fail(client, 'That invite has expired');
+      invites.delete(inv.id);
+      const id = newId();
+      const pair = [inv.from, inv.to];
+      const session = { id, game: inv.game, players: pair };
+      sessions.set(id, session);
+      pair.forEach(p => p.sessions.add(id));
+      // Random first player, decided by the relay so both sides agree.
+      const first = pair[crypto.randomInt(2)].name;
+      for (const p of pair) {
+        const opp = p === pair[0] ? pair[1] : pair[0];
+        send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first });
+      }
+      log(`session ${id} (${inv.game}) started: ${pair[0].name} vs ${pair[1].name}`);
+      break;
+    }
+
+    case 'decline':
+    case 'cancel': {
+      const inv = invites.get(msg.id);
+      if (!inv || (inv.to !== client && inv.from !== client)) return;
+      invites.delete(inv.id);
+      const other = inv.from === client ? inv.to : inv.from;
+      send(other, { t: 'invite_gone', id: inv.id, reason: msg.t === 'decline' ? 'declined' : 'cancelled', by: client.name });
+      break;
+    }
+
+    case 'group_invite': {
+      // Wordweave-style group match: the host invites 1-3 players into a lobby.
+      if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Unknown game');
+      if (!Array.isArray(msg.to) || msg.to.length < 1 || msg.to.length > MAX_GROUP - 1) {
+        return fail(client, `Invite 1 to ${MAX_GROUP - 1} players`);
+      }
+      if (hostedLobby(client)) return fail(client, 'Cancel your open lobby first');
+      const targets = [];
+      for (const name of msg.to) {
+        const target = findPlayer(name);
+        if (!target) return fail(client, `${name} isn't online with the mod`);
+        if (target === client) return fail(client, "You can't invite yourself");
+        if (targets.includes(target)) continue;
+        targets.push(target);
+      }
+      const lobby = { id: newId(), host: client, game: msg.game, created: Date.now(), members: new Map([[client, 'host']]) };
+      targets.forEach(t => lobby.members.set(t, 'waiting'));
+      lobbies.set(lobby.id, lobby);
+      const names = [client.name, ...targets.map(t => t.name)];
+      for (const t of targets) send(t, { t: 'group_invite', id: lobby.id, from: client.name, game: lobby.game, players: names });
+      sendLobby(lobby);
+      log(`lobby ${lobby.id}: ${names.join(', ')} (${lobby.game})`);
+      break;
+    }
+
+    case 'group_accept': {
+      const lobby = lobbies.get(msg.id);
+      if (!lobby || lobby.members.get(client) !== 'waiting') return fail(client, 'That invite has expired');
+      lobby.members.set(client, 'accepted');
+      sendLobby(lobby);
+      break;
+    }
+
+    case 'group_decline': {
+      const lobby = lobbies.get(msg.id);
+      if (!lobby || lobby.host === client || !lobby.members.has(client) || lobby.members.get(client) === 'declined') return;
+      send(client, { t: 'lobby_gone', id: lobby.id, reason: 'you_left' });
+      dropFromLobby(lobby, client);
+      break;
+    }
+
+    case 'group_cancel': {
+      const lobby = lobbies.get(msg.id);
+      if (lobby && lobby.host === client) closeLobby(lobby, 'cancelled');
+      break;
+    }
+
+    case 'group_start': {
+      const lobby = lobbies.get(msg.id);
+      if (!lobby || lobby.host !== client) return fail(client, 'That lobby has closed');
+      const joined = [...lobby.members].filter(([, s]) => s === 'accepted').map(([c]) => c);
+      if (joined.length < 1) return fail(client, 'Nobody has accepted yet');
+      lobbies.delete(lobby.id);
+      for (const [c, s] of lobby.members) {
+        if (s === 'waiting') send(c, { t: 'lobby_gone', id: lobby.id, reason: 'started' });
+      }
+      // Random seat order, decided by the relay so everyone agrees on it.
+      const seated = shuffle([client, ...joined]);
+      const id = newId();
+      const session = { id, game: lobby.game, group: true, players: seated };
+      sessions.set(id, session);
+      const names = seated.map(p => p.name);
+      for (const p of seated) {
+        p.sessions.add(id);
+        send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id });
+      }
+      log(`session ${id} (${lobby.game}) started: ${names.join(', ')}`);
+      break;
+    }
+
+    case 'game': {
+      // Opaque game data: forwarded to everyone else in the session, saying who sent it.
+      const session = sessions.get(msg.id);
+      if (!session || !session.players.includes(client)) return;
+      for (const p of session.players) {
+        if (p !== client) send(p, { t: 'game', id: session.id, from: client.name, data: msg.data });
+      }
+      break;
+    }
+
+    case 'leave': {
+      const session = sessions.get(msg.id);
+      if (session && session.players.includes(client)) leaveSession(session, client, 'left');
+      break;
+    }
+
+    default:
+      // Ignore unknown types so newer mods can talk to older relays.
+      break;
+  }
+}
+
+function fail(client, text, fatal = false) {
+  send(client, { t: 'error', msg: text, fatal });
+  if (fatal) client.socket.end();
+}
+
+function cleanup(client) {
+  if (client.cleaned) return;
+  client.cleaned = true;
+  clearTimeout(client.helloTimer);
+  if (client.name && players.get(client.name.toLowerCase()) === client) {
+    players.delete(client.name.toLowerCase());
+    log(`- ${client.name} - ${players.size} online`);
+    broadcastOnline();
+  }
+  dropInvitesFor(client);
+  for (const id of [...client.sessions]) {
+    const s = sessions.get(id);
+    if (s) leaveSession(s, client, 'disconnected');
+  }
+}
+
+// ---------- server ----------
+const server = net.createServer(socket => {
+  socket.setEncoding('utf8');
+  socket.setNoDelay(true);
+  socket.setTimeout(IDLE_TIMEOUT_MS);
+
+  const client = {
+    socket, name: null, uuid: '', sessions: new Set(), buf: '',
+    windowStart: Date.now(), count: 0, cleaned: false,
+  };
+  client.helloTimer = setTimeout(() => socket.destroy(), HELLO_TIMEOUT_MS);
+
+  socket.on('data', chunk => {
+    client.buf += chunk;
+    if (client.buf.length > MAX_LINE * 4) return socket.destroy();
+    let nl;
+    while ((nl = client.buf.indexOf('\n')) >= 0) {
+      const line = client.buf.slice(0, nl).trim();
+      client.buf = client.buf.slice(nl + 1);
+      if (!line) continue;
+      if (line.length > MAX_LINE) return socket.destroy();
+
+      const now = Date.now();
+      if (now - client.windowStart > 1000) { client.windowStart = now; client.count = 0; }
+      if (++client.count > MAX_MSGS_PER_SEC) return socket.destroy();
+
+      let msg;
+      try { msg = JSON.parse(line); } catch (_) { continue; }
+      if (msg && typeof msg === 'object') {
+        try { handle(client, msg); } catch (e) { log('handler error', e); }
+      }
+    }
+  });
+  socket.on('timeout', () => socket.destroy());
+  socket.on('error', () => {});
+  socket.on('close', () => cleanup(client));
+});
+
+// Expire old invites.
+setInterval(() => {
+  const now = Date.now();
+  for (const inv of invites.values()) {
+    if (now - inv.created > INVITE_TTL_MS) {
+      invites.delete(inv.id);
+      send(inv.from, { t: 'invite_gone', id: inv.id, reason: 'expired' });
+      send(inv.to, { t: 'invite_gone', id: inv.id, reason: 'expired' });
+    }
+  }
+  for (const lobby of [...lobbies.values()]) {
+    if (now - lobby.created > LOBBY_TTL_MS) closeLobby(lobby, 'expired');
+  }
+}, 5_000).unref();
+
+server.listen(PORT, HOST, () => {
+  log(`Minigames relay listening on ${HOST}:${PORT}${RELAY_KEY ? ' (key required)' : ''}`);
+});
+
+module.exports = { server };
