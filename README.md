@@ -197,7 +197,8 @@ on the scoreboard.
 
 A switch in **Settings**, off by default. For a laugh: the world turns upside down (the HUD stays
 upright) and your controls work as normal. **James Mode but WORSE** (1.13.2) also makes the mouse
-feel inverted on screen and swaps forward/back and left/right. Only one of the two can be on. Turn it off and
+feel inverted on screen and swaps forward/back and left/right. Only one of the two can be on. Both can also be bound to a key in
+Options > Controls > Key Binds, under **James Mode** (unbound by default). Turn it off and
 everything is back to normal at once. Your controls and video settings are never changed.
 
 ## Wordweave word list

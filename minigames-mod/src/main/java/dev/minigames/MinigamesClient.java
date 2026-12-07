@@ -33,6 +33,8 @@ public final class MinigamesClient implements ClientModInitializer {
 	private static final MinigamesState STATE = new MinigamesState();
 	private static KeyMapping openKey;
 	private static KeyMapping focusKey;
+	private static KeyMapping jamesKey;
+	private static KeyMapping jamesWorseKey;
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(MOD_ID, path);
@@ -49,6 +51,12 @@ public final class MinigamesClient implements ClientModInitializer {
 				"key.minigames.open", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category));
 		focusKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.minigames.focus", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, category));
+		// James Mode toggles get their own section in Controls, unbound until the player picks a key (-1 = none)
+		KeyMapping.Category james = KeyMapping.Category.register(id("james"));
+		jamesKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.james", InputConstants.Type.KEYBOARD, -1, james));
+		jamesWorseKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.james_worse", InputConstants.Type.KEYBOARD, -1, james));
 
 		HudElementRegistry.addLast(id("pinned"), dev.minigames.ui.Overlay::render);
 		HudElementRegistry.addLast(id("notices"), NoticeHud::render);
@@ -73,6 +81,8 @@ public final class MinigamesClient implements ClientModInitializer {
 			while (focusKey.consumeClick()) {
 				if (client.gui.screen() == null) dev.minigames.ui.Overlay.focus();
 			}
+			while (jamesKey.consumeClick()) toggleJames(false);
+			while (jamesWorseKey.consumeClick()) toggleJames(true);
 		});
 	}
 
@@ -149,6 +159,23 @@ public final class MinigamesClient implements ClientModInitializer {
 
 	public static String focusKeyName() {
 		return focusKey == null ? "Left Alt" : focusKey.getTranslatedKeyMessage().getString();
+	}
+
+	/** Key bind toggle for James Mode or James Mode but WORSE. The two are either/or, as in Settings. */
+	private static void toggleJames(boolean worse) {
+		if (config == null) return;
+		boolean on;
+		if (worse) {
+			config.jamesWorse = !config.jamesWorse;
+			if (config.jamesWorse) config.jamesMode = false;
+			on = config.jamesWorse;
+		} else {
+			config.jamesMode = !config.jamesMode;
+			if (config.jamesMode) config.jamesWorse = false;
+			on = config.jamesMode;
+		}
+		config.save();
+		chat((worse ? "James Mode but WORSE " : "James Mode ") + (on ? "on" : "off"));
 	}
 
 	public static void chat(String text) {
