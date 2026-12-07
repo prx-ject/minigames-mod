@@ -11,14 +11,25 @@ import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.Vec2;
 
-/** James Mode but WORSE: forward walks back, left walks right, and the other way round. Key bindings are untouched. */
+/**
+ * With the camera rolled upside down, raw strafing looks mirrored on screen (A seems to go right).
+ * James Mode swaps A/D back so it feels normal. James Mode but WORSE leaves A/D raw (feels swapped)
+ * and swaps W/S on top. Key bindings are untouched.
+ */
 @Mixin(KeyboardInput.class)
 public abstract class KeyboardInputMixin extends ClientInput {
 	@Inject(method = "tick()V", at = @At("TAIL"))
 	private void minigames$jamesMove(CallbackInfo ci) {
-		if (!MinigamesConfig.jamesControls()) return;
+		boolean fixStrafe = MinigamesConfig.jamesMouseFix();
+		boolean swapForward = MinigamesConfig.jamesControls();
+		if (!fixStrafe && !swapForward) return;
 		Input k = this.keyPresses;
-		this.keyPresses = new Input(k.backward(), k.forward(), k.right(), k.left(), k.jump(), k.shift(), k.sprint());
-		this.moveVector = new Vec2(-this.moveVector.x, -this.moveVector.y);
+		this.keyPresses = new Input(
+				swapForward ? k.backward() : k.forward(), swapForward ? k.forward() : k.backward(),
+				fixStrafe ? k.right() : k.left(), fixStrafe ? k.left() : k.right(),
+				k.jump(), k.shift(), k.sprint());
+		// moveVector is (strafe, forward)
+		this.moveVector = new Vec2(fixStrafe ? -this.moveVector.x : this.moveVector.x,
+				swapForward ? -this.moveVector.y : this.moveVector.y);
 	}
 }
