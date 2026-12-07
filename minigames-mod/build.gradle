@@ -51,6 +51,19 @@ tasks.register('colorburstTest', JavaExec) {
 	mainClass = 'dev.minigames.game.ColorburstRulesTest'
 }
 
+// Headless check of the chat's emoji parser, GIF compositor and the relay's long-line reader: gradlew chatTest
+tasks.register('relayLineTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.net.LineReaderTest'
+}
+
+tasks.register('chatTest', JavaExec) {
+	dependsOn 'testClasses', 'relayLineTest'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.chat.ChatParsingTest'
+}
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25

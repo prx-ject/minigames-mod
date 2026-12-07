@@ -35,6 +35,7 @@ public final class MinigamesClient implements ClientModInitializer {
 	private static KeyMapping focusKey;
 	private static KeyMapping jamesKey;
 	private static KeyMapping jamesWorseKey;
+	private static KeyMapping chatKey;
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(MOD_ID, path);
@@ -51,6 +52,9 @@ public final class MinigamesClient implements ClientModInitializer {
 				"key.minigames.open", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category));
 		focusKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.minigames.focus", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, category));
+		// "Open Minigames chat": unbound until the player picks a key (InputConstants.UNKNOWN, never -1)
+		chatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.chat", InputConstants.UNKNOWN.getType(), InputConstants.UNKNOWN.getValue(), category));
 		// James Mode toggles get their own section in Controls, unbound until the player picks a key.
 		// Unbound must be InputConstants.UNKNOWN: a raw -1 crashes 26.3 on world join (KeyMapping.setAll
 		// reads the key-state buffer at index -1).
@@ -91,6 +95,9 @@ public final class MinigamesClient implements ClientModInitializer {
 			Updater.tick(client);
 			while (openKey.consumeClick()) {
 				if (client.gui.screen() == null) client.gui.setScreen(new MenuScreen());
+			}
+			while (chatKey.consumeClick()) {
+				if (client.gui.screen() == null) client.gui.setScreen(MenuScreen.chat());
 			}
 			while (focusKey.consumeClick()) {
 				if (client.gui.screen() == null) dev.minigames.ui.Overlay.focus();
@@ -167,6 +174,12 @@ public final class MinigamesClient implements ClientModInitializer {
 		return openKey == null ? "G" : openKey.getTranslatedKeyMessage().getString();
 	}
 
+	/** "press K" for the chat key when it's bound, otherwise the menu key. */
+	public static String chatKeyHint() {
+		if (chatKey != null && !chatKey.isUnbound()) return "press " + chatKey.getTranslatedKeyMessage().getString();
+		return "press " + openKeyName();
+	}
+
 	public static KeyMapping focusKey() {
 		return focusKey;
 	}
@@ -197,6 +210,15 @@ public final class MinigamesClient implements ClientModInitializer {
 		if (mc.player == null) return;
 		Component prefix = Component.literal("[Minigames] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
 		mc.gui.hud.getChat().addClientSystemMessage(Component.empty().append(prefix).append(Component.literal(text)));
+	}
+
+	/** A relay chat line in Minecraft's chat: "[Minigames] Name: text". */
+	public static void chatFrom(String name, String text) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return;
+		Component prefix = Component.literal("[Minigames] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
+		Component who = Component.literal(name + ": ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(dev.minigames.chat.ChatState.nameColor(name) & 0xFFFFFF)));
+		mc.gui.hud.getChat().addClientSystemMessage(Component.empty().append(prefix).append(who).append(Component.literal(text)));
 	}
 
 	public static void playSound(boolean important) {

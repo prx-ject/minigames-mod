@@ -62,6 +62,12 @@ public final class MinigamesConfig {
 	public long jamesSeconds = 0;
 	/** James Mode seconds the relay hasn't been sent yet (offline play, or more than it takes at once). */
 	public long jamesUnsent = 0;
+	/** Chat: relay chat messages also appear in Minecraft's chat, as "[Minigames] Name: text". */
+	public boolean chatInMinecraft = false;
+	/** Chat: a pop-up and a sound when a message arrives while the Chat tab isn't open. */
+	public boolean chatNotifications = true;
+	/** Chat: GIFs animate (off shows their first frame). */
+	public boolean playGifs = true;
 	/** Board picked in the Scoreboard tab's Leaderboard dropdown, such as wins_all or james_time. */
 	public String leaderboard = "wins_all";
 

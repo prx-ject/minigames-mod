@@ -55,6 +55,12 @@ public final class MenuScreen extends UiScreen {
 	/** Battleship mode picked in the 1v1 | 2v2 toggle. */
 	private boolean battleship2v2;
 	private float modeAnim;
+	/** The Chat tab (Settings is its own flag). */
+	private boolean chatTab;
+	private final ChatPanel chatPanel = new ChatPanel(this);
+	/** The Settings tab's right column scrolls (it has the chat options under the game ones). */
+	private float settingsScroll, settingsScrollTarget;
+	private int settingsClipTop = Integer.MIN_VALUE, settingsClipBottom = Integer.MAX_VALUE;
 
 	// panel layout, computed in init()
 	private int px, py, pw, ph;
@@ -62,7 +68,22 @@ public final class MenuScreen extends UiScreen {
 	public MenuScreen() {
 		super("Minigames");
 		settings = !MinigamesClient.config().isConfigured();
-		tabAnim = settings ? 3 : 0;
+		tabAnim = settings ? 4 : 0;
+	}
+
+	/** The menu opened on the Chat tab (the "Open Minigames chat" key). */
+	public static MenuScreen chat() {
+		MenuScreen s = new MenuScreen();
+		if (!s.settings) {
+			s.chatTab = true;
+			s.tabAnim = 3;
+		}
+		return s;
+	}
+
+	/** A small tooltip at the mouse this frame (for the chat panel). */
+	void hint(String text) {
+		hoverHint = text;
 	}
 
 	@Override
@@ -88,7 +109,16 @@ public final class MenuScreen extends UiScreen {
 		keyBox.setHint(Component.literal("Leave empty if your relay has no key"));
 		addRenderableWidget(relayBox);
 		addRenderableWidget(keyBox);
+		for (EditBox box : chatPanel.init(px + 16, py + 48, pw - 32, ph - 48 - 12)) addRenderableWidget(box);
 		updateWidgets();
+		if (chatTab && !settings) chatPanel.focusInput();
+	}
+
+	@Override
+	public void removed() {
+		super.removed();
+		// GIF textures are freed when the menu closes (they download again next time)
+		dev.minigames.chat.GifCache.clear();
 	}
 
 	private void updateWidgets() {
@@ -102,6 +132,7 @@ public final class MenuScreen extends UiScreen {
 			keyBox.setFocused(false);
 			setFocused(null);
 		}
+		chatPanel.setVisible(chatTab && !settings);
 	}
 
 	private void setSettings(boolean on) {
@@ -130,7 +161,9 @@ public final class MenuScreen extends UiScreen {
 			return;
 		}
 		RelayConnection.Status status = MinigamesClient.connection().status();
-		if (scoreboard) {
+		if (chatTab) {
+			chatPanel.draw(g);
+		} else if (scoreboard) {
 			drawScoreboard(g);
 		} else if (watch) {
 			if (status == RelayConnection.Status.ONLINE) drawWatch(g);
@@ -147,8 +180,9 @@ public final class MenuScreen extends UiScreen {
 		String err = MinigamesClient.state().recentError();
 		if (!err.isEmpty()) {
 			int w = font.width(err) + 20;
-			Theme.card(g, px + (pw - w) / 2, py + ph - 26, w, 18, 9, 0xFF3A1A1F, 0xFF6B2A32);
-			Theme.textCentered(g, font, err, px + pw / 2, py + ph - 21, 0xFFFFB3B3);
+			int ey = chatTab ? py + 54 : py + ph - 26; // in Chat, clear of the input box
+			Theme.card(g, px + (pw - w) / 2, ey, w, 18, 9, 0xFF3A1A1F, 0xFF6B2A32);
+			Theme.textCentered(g, font, err, px + pw / 2, ey + 5, 0xFFFFB3B3);
 		}
 
 		if (hoverHint != null) {
@@ -747,24 +781,30 @@ public final class MenuScreen extends UiScreen {
 		String err = MinigamesClient.connection().lastError();
 		Theme.textCentered(g, font, Theme.fit(font, err.isEmpty() ? "Retrying shortly" : err, pw - 40), cx, cy + 12, Theme.TEXT_DIM);
 		button(g, "retry", "Retry now", cx - 66, cy + 30, 62, 18, UiScreen.Style.PRIMARY, true, MinigamesClient::reconnect);
-		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(3));
+		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(4));
 	}
 
 	// ----- header tabs -----
 
 	/** Draws the Play / Scoreboard / Settings segmented control and returns its width. */
-	private static final String[] TABS = {"Play", "Watch", "Scoreboard", "Settings"};
+	private static final String[] TABS = {"Play", "Watch", "Scoreboard", "Chat", "Settings"};
+	private static final int CHAT_TAB = 3;
 
 	private int currentTab() {
-		return settings ? 3 : scoreboard ? 2 : watch ? 1 : 0;
+		return settings ? 4 : chatTab ? CHAT_TAB : scoreboard ? 2 : watch ? 1 : 0;
 	}
 
 	private int drawTabs(GuiGraphicsExtractor g, int x, int y) {
 		int h = 16;
 		int[] w = new int[TABS.length], sx = new int[TABS.length];
 		int total = 4;
+		// tighten the tabs when the panel is narrow: leave room for a short status pill on the right
+		int textSum = 0;
+		for (String s : TABS) textSum += font.width(s);
+		int room = px + pw - 6 - (font.width("Connecting") + 24) - 8 - x;
+		int pad = Math.max(6, Math.min(16, (room - 4 - textSum) / TABS.length));
 		for (int i = 0; i < TABS.length; i++) {
-			w[i] = font.width(TABS[i]) + 16;
+			w[i] = font.width(TABS[i]) + pad;
 			sx[i] = x + 2 + (total - 4);
 			total += w[i];
 		}
@@ -795,13 +835,24 @@ public final class MenuScreen extends UiScreen {
 			final int tab = i;
 			clickable(sx[i], y, w[i], h, () -> openTab(tab));
 		}
+		// unread chat messages: a small badge on the Chat tab
+		int unread = MinigamesClient.state().chat().unread();
+		if (unread > 0 && open != CHAT_TAB) {
+			String n = unread > 99 ? "99+" : String.valueOf(unread);
+			int bw = Math.max(9, font.width(n) + 5);
+			int bx = sx[CHAT_TAB] + w[CHAT_TAB] - bw + 3, by = y - 4;
+			Theme.card(g, bx, by, bw, 9, 4, Theme.RED, 0xFF14161B);
+			Theme.textCentered(g, font, n, bx + bw / 2 + 1, by + 1, 0xFFFFFFFF);
+		}
 		return total;
 	}
 
 	private void openTab(int tab) {
 		watch = tab == 1;
 		scoreboard = tab == 2;
-		setSettings(tab == 3);
+		chatTab = tab == CHAT_TAB;
+		setSettings(tab == 4);
+		if (chatTab) chatPanel.focusInput();
 		if (watch && MinigamesClient.connection().status() == RelayConnection.Status.ONLINE) MinigamesClient.state().requestGames();
 	}
 
@@ -1054,8 +1105,13 @@ public final class MenuScreen extends UiScreen {
 		// right column: while a game is open
 		int rx = dx + 7, rw = px + pw - 16 - rx;
 		Theme.text(g, font, "WHILE A GAME IS OPEN", rx, py + 52, Theme.TEXT_FAINT);
-		// one-line descriptions here (the full text shows on hover) so everything fits
-		int y = py + 66;
+		// one-line descriptions here (the full text shows on hover); the column scrolls, with the chat
+		// options below the game ones
+		int top = py + 66, bottom = py + ph - 10;
+		settingsClipTop = top - 4;
+		settingsClipBottom = bottom;
+		g.enableScissor(rx - 6, top - 4, rx + rw + 6, bottom);
+		int y = top - Math.round(settingsScroll);
 		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
 				cfg.moveWhilePlaying, rx, y, rw, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
 		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
@@ -1070,18 +1126,44 @@ public final class MenuScreen extends UiScreen {
 		int half = (rw - 4) / 2;
 		String corner = Overlay.CORNERS[Math.floorMod(cfg.pinCorner, Overlay.CORNERS.length)];
 		String size = Overlay.SIZES[Math.floorMod(cfg.pinSize, Overlay.SIZES.length)];
-		button(g, "pincorner", Theme.fit(font, corner, half - 10), rx, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay, () -> {
+		boolean pinRowShown = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
+		button(g, "pincorner", Theme.fit(font, corner, half - 10), rx, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
 			cfg.pinCorner = Math.floorMod(cfg.pinCorner + 1, Overlay.CORNERS.length);
 			cfg.save();
 		});
-		button(g, "pinsize", Theme.fit(font, size, half - 10), rx + rw - half, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay, () -> {
+		button(g, "pinsize", Theme.fit(font, size, half - 10), rx + rw - half, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
 			cfg.pinSize = Math.floorMod(cfg.pinSize + 1, Overlay.SIZES.length);
 			cfg.save();
 		});
 		y += 22;
 		if (dev.minigames.TweakerooCompat.PRESENT) {
-			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
+			y += drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
 					cfg.tweakerooCompat, rx, y, rw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
+		}
+
+		y += 6;
+		Theme.text(g, font, "CHAT", rx, y, Theme.TEXT_FAINT);
+		y += 14;
+		y += drawToggle(g, "chatmc", "Show chat messages in Minecraft chat", "Relay chat lines also appear in your Minecraft chat, as [Minigames] Name: text.",
+				cfg.chatInMinecraft, rx, y, rw, 1, true, () -> cfg.chatInMinecraft = !cfg.chatInMinecraft);
+		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
+				cfg.chatNotifications, rx, y, rw, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
+		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
+				cfg.playGifs, rx, y, rw, 1, true, () -> cfg.playGifs = !cfg.playGifs);
+		g.disableScissor();
+		settingsClipTop = Integer.MIN_VALUE;
+		settingsClipBottom = Integer.MAX_VALUE;
+
+		// scroll range and a slim scrollbar
+		int contentH = y + Math.round(settingsScroll) - top;
+		float maxScroll = Math.max(0, contentH - (bottom - top));
+		settingsScrollTarget = Math.max(0, Math.min(maxScroll, settingsScrollTarget));
+		settingsScroll = Theme.approach(settingsScroll, settingsScrollTarget, dt, 20f);
+		if (maxScroll > 0) {
+			int viewH = bottom - top;
+			int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) contentH)));
+			int thumbY = top + Math.round((viewH - thumbH) * (settingsScroll / maxScroll));
+			Theme.roundRect(g, px + pw - 9, thumbY, 2, thumbH, 1, Theme.SURFACE_EDGE);
 		}
 	}
 
@@ -1092,7 +1174,7 @@ public final class MenuScreen extends UiScreen {
 		int textW = w - sw - 8;
 		List<String> lines = Theme.wrap(font, desc, textW, maxLines);
 		int h = 12 + lines.size() * 10 + 6;
-		boolean hov = enabled && isHovered(x - 4, y - 3, w + 8, h);
+		boolean hov = enabled && isHovered(x - 4, y - 3, w + 8, h) && mouseY >= settingsClipTop && mouseY < settingsClipBottom;
 		float hv = hoverAnim("toghov:" + key, hov);
 		float a = Theme.easeOut(hoverAnim("tog:" + key, on && enabled));
 		// shortened description: show the whole thing as a tooltip
@@ -1117,7 +1199,8 @@ public final class MenuScreen extends UiScreen {
 		Theme.dot(g, kx, ty + sh / 2, kr, Theme.lerp(0xFFB8BECC, 0xFFFFFFFF, a));
 		Theme.endBatch(g);
 
-		if (enabled) clickable(x - 4, y - 3, w + 8, h, () -> {
+		int cy0 = Math.max(y - 3, settingsClipTop), cy1 = Math.min(y - 3 + h, settingsClipBottom);
+		if (enabled && cy1 > cy0) clickable(x - 4, cy0, w + 8, cy1 - cy0, () -> {
 			flip.run();
 			MinigamesClient.config().save();
 		});
@@ -1145,17 +1228,32 @@ public final class MenuScreen extends UiScreen {
 	protected void drawExtras(GuiGraphicsExtractor g) {
 		// the leaderboard dropdown's list goes over everything else (it forgets itself on other tabs)
 		leaderboardView.drawMenu(g, font);
+		if (chatTab && !settings) chatPanel.drawPopups(g);
 	}
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.key() == InputConstants.KEY_ESCAPE && leaderboardView.close()) return true;
+		if (chatTab && !settings) {
+			if (event.key() == InputConstants.KEY_ESCAPE && chatPanel.closePopup()) return true;
+			boolean enter = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
+			if (enter && chatPanel.inputFocused()) {
+				chatPanel.submit();
+				return true;
+			}
+			if (enter && chatPanel.searchFocused()) {
+				chatPanel.searchNow();
+				return true;
+			}
+		}
 		return super.keyPressed(event);
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (scoreboard) boardScrollTarget -= (float) scrollY * 20;
+		if (settings) settingsScrollTarget -= (float) scrollY * 20;
+		else if (chatTab) chatPanel.scrolled(mouseX, mouseY, scrollY);
+		else if (scoreboard) boardScrollTarget -= (float) scrollY * 20;
 		else if (watch) watchScrollTarget -= (float) scrollY * 20;
 		else playerScrollTarget -= (float) scrollY * 20;
 		return true;

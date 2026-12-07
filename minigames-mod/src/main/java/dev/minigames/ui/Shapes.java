@@ -124,7 +124,7 @@ public final class Shapes {
 		SCISSOR_PEEK = peek;
 	}
 
-	private static GuiRenderState renderState(GuiGraphicsExtractor g) {
+	static GuiRenderState renderState(GuiGraphicsExtractor g) {
 		if (RENDER_STATE == null) return null;
 		try {
 			return (GuiRenderState) RENDER_STATE.invoke(g);
@@ -133,7 +133,7 @@ public final class Shapes {
 		}
 	}
 
-	private static ScreenRectangle scissor(GuiGraphicsExtractor g) {
+	static ScreenRectangle scissor(GuiGraphicsExtractor g) {
 		try {
 			return (ScreenRectangle) SCISSOR_PEEK.invoke(SCISSOR_STACK.invoke(g));
 		} catch (Throwable t) {

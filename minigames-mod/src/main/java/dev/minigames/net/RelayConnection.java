@@ -1,8 +1,8 @@
 package dev.minigames.net;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -150,7 +150,7 @@ public final class RelayConnection {
 				hello.addProperty("key", key);
 				writeNow(hello);
 
-				BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+				LineReader in = new LineReader(s.getInputStream());
 				String line;
 				while (running && (line = in.readLine()) != null) {
 					if (line.isBlank()) continue;
@@ -167,7 +167,11 @@ public final class RelayConnection {
 						status = Status.ONLINE;
 						lastError = "";
 						MinigamesClient.LOGGER.info("Minigames: relay accepted us, online");
-						inbox.add(() -> handler().onConnected());
+						// the handler sees welcome too (it says whether GIFs are on)
+						inbox.add(() -> {
+							handler().onConnected();
+							handler().onMessage(msg);
+						});
 						continue;
 					}
 					if (type.equals("error") && msg.has("fatal") && msg.get("fatal").getAsBoolean()) {
@@ -198,6 +202,65 @@ public final class RelayConnection {
 				break;
 			}
 			backoff = Math.min(backoff * 2, 30_000);
+		}
+	}
+
+	/**
+	 * Reads newline-separated UTF-8 lines of up to MAX_LINE bytes (chat history with GIFs can be
+	 * tens of KB on one line). A longer line is skipped rather than kept in memory.
+	 */
+	static final class LineReader {
+		static final int MAX_LINE = 4 * 1024 * 1024;
+		private final InputStream in;
+		private final byte[] buf = new byte[64 * 1024];
+		private int pos, end;
+		private final ByteArrayOutputStream line = new ByteArrayOutputStream(8 * 1024);
+
+		LineReader(InputStream in) {
+			this.in = in;
+		}
+
+		/** The next line without its line break, or null at the end of the stream. */
+		String readLine() throws IOException {
+			line.reset();
+			boolean tooLong = false;
+			while (true) {
+				if (pos >= end) {
+					end = in.read(buf);
+					pos = 0;
+					if (end <= 0) {
+						end = 0;
+						return line.size() > 0 && !tooLong ? decode() : null;
+					}
+				}
+				int start = pos;
+				while (pos < end && buf[pos] != '\n') pos++;
+				if (!tooLong) {
+					if (line.size() + (pos - start) > MAX_LINE) {
+						tooLong = true;
+						line.reset();
+					} else {
+						line.write(buf, start, pos - start);
+					}
+				}
+				if (pos < end) {
+					pos++; // the '\n'
+					if (tooLong) {
+						MinigamesClient.LOGGER.warn("Minigames: skipped a relay message over {} bytes", MAX_LINE);
+						tooLong = false;
+						line.reset();
+						continue;
+					}
+					return decode();
+				}
+			}
+		}
+
+		private String decode() {
+			int n = line.size();
+			byte[] b = line.toByteArray();
+			if (n > 0 && b[n - 1] == '\r') n--;
+			return new String(b, 0, n, StandardCharsets.UTF_8);
 		}
 	}
 

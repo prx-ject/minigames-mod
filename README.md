@@ -320,6 +320,64 @@ and click **Play** (it opens straight away, also offline).
 the game, on the game-over card and on the **Scoreboard** tab (**Leaderboard**, then **Snake high
 score**). A new top-10 personal best pops up for everyone else, like Updraft's.
 
+## Chat, emojis and GIFs (1.17.0)
+
+Everyone online on your relay shares one chat room, whatever Minecraft server (or single player world)
+each of you is on. Open it from the **Chat** tab in the menu (Play | Watch | Scoreboard | Chat |
+Settings), or bind **Open Minigames chat** in Options > Controls > Key Binds > Minigames (unbound by
+default).
+
+**Relay update needed:** re-upload `server.js` and `config.json` from `minigames-relay` to the panel
+(Files), then restart the relay. Older relays don't know about chat.
+
+- Type and press **Enter** to send (up to 256 characters; a counter shows near the limit). The
+  last 100 messages of the shared room are kept and shown to everyone who comes online.
+- **Direct messages:** `/msg Name text` or `/w Name text`. Click a name in the chat or in the
+  players-online column to fill that in. DMs show a "→ Name" label, only the two of you see them, and
+  they aren't kept in the history.
+- Each player's name has its own colour, your own messages are tinted, and the time shows when you
+  hover a message. A message with **@yourname** in it is highlighted and plays a soft ding.
+- The list scrolls with the mouse wheel and sticks to the newest message; if you've scrolled up, a
+  **New messages** pill takes you back down. The Chat tab shows a red badge with the number of
+  unread messages.
+- If the relay is offline, what you typed stays in the box (with an "Offline" hint) until you can
+  send it, even if you close the menu.
+- Relay errors about chat (for example "You're sending messages too fast") show in the chat itself.
+
+**Emojis:** Minecraft's font can't draw colour emoji, so the mod has its own set of 37 small pixel
+emoji (smile, joy, wink, heart, thumbs up/down, fire, cry, sob, angry, skull, party, eyes, 100, clap,
+thinking, cool, sweat, poop, star, check, cross, gg, trophy, crown, ...). Click the smiley next to the
+box to pick one (hover for its name), type a shortcode such as `:fire:`, `:+1:` or `:<3:`, or paste
+common Unicode emoji. Messages travel as plain text with the `:shortcode:` (or the Unicode emoji), so
+older versions of the mod still see readable text.
+
+**GIFs (KLIPY):** the **GIF** button opens a picker with trending GIFs and a search box; scroll down
+for more and click one to send it (to the person in `/msg Name` if you're typing a DM). GIFs play in
+the chat up to about 160 px wide; click one to see it larger. "Powered by KLIPY" is shown in the
+picker as KLIPY asks. The mod only downloads GIFs from https links on klipy.com that the relay hands
+out, with size limits, in the background.
+
+To turn GIFs on, the relay needs a KLIPY API key:
+
+1. Create a free API key at **klipy.com/developers**.
+2. Put it in the relay's `config.json` as `"klipyKey": "your-key"` (or set the `KLIPY_KEY` environment
+   variable on bloom.host, under Startup), then restart the relay. The console then says
+   "GIFs on". **Never commit the key** to GitHub or share the filled-in `config.json`.
+3. Optional: `"klipyFilter"` sets KLIPY's content filter: `off`, `low`, `medium` or `high` (default
+   `medium`).
+
+Without a key the GIF button is greyed out ("GIFs are off on this relay"); text and emoji still work.
+
+Chat history lives in `chat.json` next to `server.js` on the relay (delete it to clear the room).
+
+**Settings** (Settings tab, under **CHAT**; the right column scrolls):
+
+- **Show chat messages in Minecraft chat** (off by default): relay chat lines also appear in your
+  Minecraft chat as `[Minigames] Name: text`. Only you see them; nothing is sent to the server.
+- **Chat notifications** (on by default): a pop-up and a sound when a message arrives while the Chat
+  tab isn't open.
+- **Play GIFs** (on by default): off shows each GIF's first frame only.
+
 ## Wordweave word list
 
 Wordweave checks words against the ENABLE word list (`enable1.txt`, about 173,000 English words),

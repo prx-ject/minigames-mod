@@ -76,6 +76,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Map<String, GameSession> sessions = new LinkedHashMap<>();
 	private final List<Notice> notices = new ArrayList<>();
 	private final Leaderboards leaderboards = new Leaderboards();
+	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
 	/** Who hosted the lobby each group match started from (session id -> name). */
 	private final Map<String, String> lobbyHosts = new LinkedHashMap<>();
 	private String lastServerError = "";
@@ -122,6 +123,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public List<GameSession> sessions() {
 		return new ArrayList<>(sessions.values());
+	}
+
+	/** The relay chat (Chat tab). */
+	public dev.minigames.chat.ChatState chat() {
+		return chat;
 	}
 
 	/** High score tables for solo games such as Updraft. */
@@ -339,6 +345,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		watchList.clear();
 		watchListAt = -1;
 		leaderboards.onDisconnected();
+		chat.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
 		}
@@ -527,7 +534,13 @@ public final class MinigamesState implements RelayConnection.Handler {
 					if (!s.spectating() && !isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
 				}
 			}
+			case "welcome" -> chat.onWelcome(msg);
+			case "chat_history" -> chat.onHistory(msg);
+			case "chat" -> chat.onChat(msg);
+			case "gif_results" -> chat.onGifResults(msg);
 			case "error" -> {
+				// chat errors (too fast, GIF expired, not online for a DM) go in the chat panel
+				if (!msg.has("fatal") && chat.takeError(str(msg, "msg"))) return;
 				lastServerError = str(msg, "msg");
 				lastServerErrorAt = MinigamesClient.now();
 			}
