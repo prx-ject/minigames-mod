@@ -42,8 +42,7 @@ public final class BattleshipScreen extends GameScreenBase {
 	protected void drawContents(GuiGraphicsExtractor g) {
 		long now = MinigamesClient.now();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		header(g, "Battleship", px, py, pw);
 		drawPlayers(g);
 		if (game.phase() == Phase.PLACING && !spectating()) drawPlacement(g, now);
@@ -172,7 +171,7 @@ public final class BattleshipScreen extends GameScreenBase {
 			boolean carried = carrying == i;
 			boolean hov = !locked && isHovered(lx, ly, lw, 18);
 			float hv = hoverAnim("row" + i, hov);
-			int edge = carried ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv);
+			int edge = carried ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
 			Theme.card(g, lx, ly, lw, 18, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
 			Theme.text(g, font, Theme.fit(font, BattleshipSession.SHIP_NAMES[i], lw - 50), lx + 8, ly + 5, placed ? Theme.TEXT : Theme.TEXT_DIM);
 			int size = BattleshipSession.SHIP_SIZES[i];

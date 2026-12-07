@@ -370,7 +370,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), List.of()));
 				notify(from + " challenged you", game.name() + "  ·  press " + MinigamesClient.openKeyName() + " to answer", game.accent());
 				MinigamesClient.chat(from + " challenged you to " + game.name() + ". Press " + MinigamesClient.openKeyName() + " to answer.");
-				MinigamesClient.playSound(true);
+				dev.minigames.Sounds.invite();
 			}
 			case "group_invite" -> {
 				MiniGame game = matchGame(str(msg, "game"));
@@ -383,7 +383,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				notify(from + " invited you to a group game", body, game.accent());
 				MinigamesClient.chat(from + " invited you to a " + players.size() + "-player game of " + game.name()
 						+ " with " + String.join(", ", players) + ". Press " + MinigamesClient.openKeyName() + " to answer.");
-				MinigamesClient.playSound(true);
+				dev.minigames.Sounds.invite();
 			}
 			case "lobby" -> {
 				MiniGame game = matchGame(str(msg, "game"));
@@ -456,7 +456,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				}
 				GameSession session = game.sessions().apply(info);
 				sessions.put(session.id(), session);
-				MinigamesClient.playSound(true);
+				dev.minigames.Sounds.invite();
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.gui.screen() == null || mc.gui.screen() instanceof MenuScreen) {
 					mc.gui.setScreen(game.screens().apply(session));
@@ -592,7 +592,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		if (!isShowing(s)) {
 			notify(who + " moved", s.game().name() + "  ·  " + s.statusLine(), s.game().accent());
 		}
-		MinigamesClient.playSound(false);
+		dev.minigames.Sounds.yourTurn();
 	}
 
 	public void onRematchRequested(GameSession s) {

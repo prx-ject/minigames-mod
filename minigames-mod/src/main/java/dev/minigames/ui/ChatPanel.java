@@ -31,7 +31,7 @@ final class ChatPanel {
 	private static final int GIF_MAX_W = 160, GIF_MAX_H = 120;
 	private static final int INPUT_H = 20;
 	private static final int EMOJI_COLS = 8, EMOJI_CELL = 16;
-	private static final int SYSTEM_COLOR = 0xFFFF9A9A;
+	private static final int ITEM_H = 24;
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
 
@@ -45,7 +45,7 @@ final class ChatPanel {
 	private int x, y, w, h;
 	private int listX, listY, listW, listH;
 	private int inputX, inputY, inputW;
-	private int emojiBtnX, gifBtnX;
+	private int emojiBtnX, gifBtnX, itemBtnX;
 	private int colX, colW;
 	private int gifX, gifY, gifW, gifH;
 	private int emX, emY, emW, emH;
@@ -97,8 +97,9 @@ final class ChatPanel {
 		inputY = y + h - INPUT_H;
 		gifBtnX = listX + listW - 30;
 		emojiBtnX = gifBtnX - 4 - 20;
+		itemBtnX = emojiBtnX - 4 - 20;
 		inputX = listX;
-		inputW = emojiBtnX - 4 - inputX;
+		inputW = itemBtnX - 4 - inputX;
 		colX = listX + listW + 8;
 
 		gifW = Math.min(listW, 268);
@@ -225,9 +226,30 @@ final class ChatPanel {
 			case OFFLINE -> offlineFlashAt = MinigamesClient.now();
 			case TOO_LONG -> longFlashAt = MinigamesClient.now();
 			case NEEDS_NAME -> chat().system("Who to? Type /msg Name your message");
+			case COMMAND -> {
+				String[] dm = ChatState.dmCommand(raw);
+				input.setValue(dm != null ? "/msg " + dm[0] + " " : "");
+				scrollTarget = 0;
+			}
 			default -> {
 			}
 		}
+	}
+
+	/** Shows the held item, with what's typed in the box (if anything) as its message. */
+	private void shareHeld() {
+		String raw = input.getValue();
+		String[] dm = ChatState.dmCommand(raw);
+		String body = ChatState.body(raw);
+		String text = body.startsWith("/") ? null : body;
+		String err = dev.minigames.chat.ItemShare.shareHeld(dmTarget(), text);
+		if (err != null) {
+			chat().system(err);
+		} else {
+			input.setValue(dm != null ? "/msg " + dm[0] + " " : "");
+			scrollTarget = 0;
+		}
+		focusInput();
 	}
 
 	/** The DM target typed in the box ("/msg Name ..."), or null for the shared room. */
@@ -259,7 +281,7 @@ final class ChatPanel {
 		ChatState.Msg m;
 		boolean header, mine, mention;
 		int y, h;
-		int textTop, lines, gifTop, gifW, gifH;
+		int textTop, lines, gifTop, gifW, gifH, itemTop, itemW;
 		final List<Run> runs = new ArrayList<>();
 		final List<int[]> icons = new ArrayList<>(); // emoji, x, line
 	}
@@ -291,7 +313,7 @@ final class ChatPanel {
 			if (b.header) hh += HEADER_H;
 			b.textTop = hh;
 			if (!m.text().isEmpty()) {
-				b.lines = wrap(b, m.text(), textW, m.system() ? SYSTEM_COLOR : Theme.TEXT);
+				b.lines = wrap(b, m.text(), textW, m.system() ? Theme.errorText() : Theme.TEXT);
 				hh += b.lines * LINE_H;
 			}
 			if (m.gif() != null) {
@@ -302,6 +324,14 @@ final class ChatPanel {
 				b.gifH = Math.max(12, Math.round(gh * s));
 				b.gifTop = hh + 1;
 				hh += b.gifH + 3;
+			}
+			if (m.item() != null) {
+				dev.minigames.chat.ItemCard it = m.item();
+				int nameW = font().width(it.name()) + (it.count() > 1 ? font().width("  x" + it.count()) : 0);
+				String sub = itemSubline(it);
+				b.itemW = Math.min(textW, Math.max(110, Math.max(nameW, font().width(sub)) + 30));
+				b.itemTop = hh + 1;
+				hh += ITEM_H + 3;
 			}
 			b.h = hh + 1;
 			yy += b.h;
@@ -419,6 +449,8 @@ final class ChatPanel {
 	void draw(GuiGraphicsExtractor g) {
 		ChatState c = chat();
 		c.markViewed();
+		input.setTextColor(Theme.TEXT);
+		gifSearch.setTextColor(Theme.TEXT);
 		Font font = font();
 		layout();
 		input.visible = bigGif == null; // the box would show through the enlarged GIF's backdrop
@@ -454,14 +486,26 @@ final class ChatPanel {
 			Block b = blocks.get(i);
 			int by = base + b.y;
 			int tint = b.mention ? Theme.alpha(Theme.AMBER, 0.13f) : b.mine ? Theme.alpha(Theme.ACCENT, 0.13f)
-					: b.m.dm() ? Theme.alpha(0xFFB388FF, 0.08f) : 0;
+					: b.m.dm() ? Theme.alpha(Theme.ACCENT_HOVER, 0.08f) : 0;
 			if (tint != 0) {
 				Theme.roundRect(g, listX + 3, by - 1, listW - 6, b.h + 1, 5, tint);
 				if (b.mention) Theme.roundRect(g, listX + 3, by, 2, b.h - 1, 1, Theme.AMBER);
 			}
 			if (b.m.gif() != null) {
 				GifCache.Entry e = GifCache.get(b.m.gif().full(), false);
-				if (e.phase() != GifCache.Phase.FAILED) Theme.roundRect(g, left, by + b.gifTop, b.gifW, b.gifH, 4, 0xFF232733);
+				if (e.phase() != GifCache.Phase.FAILED) Theme.roundRect(g, left, by + b.gifTop, b.gifW, b.gifH, 4, Theme.PLACEHOLDER);
+			}
+			if (b.m.item() != null) {
+				dev.minigames.chat.ItemCard it = b.m.item();
+				int iy = by + b.itemTop;
+				boolean ih = mouseInList && inside(mx, my, left, iy, b.itemW, ITEM_H);
+				int edge = Theme.lerp(Theme.SURFACE_EDGE, Theme.rarity(it.rarity()), it.rarity().equals("common") ? 0.15f : 0.45f);
+				Theme.card(g, left, iy, b.itemW, ITEM_H, 6, ih ? Theme.SURFACE_HOVER : Theme.PANEL, ih ? Theme.lerp(edge, Theme.EDGE_HOVER, 0.5f) : edge);
+				if (it.damaged()) {
+					float d = it.durability();
+					Theme.roundRect(g, left + 4, iy + ITEM_H - 4, 16, 2, 0, 0xFF000000);
+					Theme.roundRect(g, left + 4, iy + ITEM_H - 4, Math.max(1, Math.round(16 * d)), 2, 0, durabilityColor(d));
+				}
 			}
 		}
 		Theme.endBatch(g);
@@ -485,7 +529,7 @@ final class ChatPanel {
 				int lx = left + nw + 4;
 				if (b.m.dm()) {
 					String label = b.mine ? "→ " + b.m.to() : "→ you";
-					Theme.text(g, font, label, lx, by + 2, 0xFFB9A6FF);
+					Theme.text(g, font, label, lx, by + 2, dmColor());
 					lx += font.width(label) + 4;
 				}
 				if (b.mention) Theme.text(g, font, "@ you", lx, by + 2, Theme.lerp(Theme.AMBER, Theme.TEXT_FAINT, 0.3f));
@@ -504,14 +548,23 @@ final class ChatPanel {
 					String label = "[GIF] " + title;
 					int lw = font.width(label);
 					boolean lh = mouseInList && inside(mx, my, gx, gy, lw, 10);
-					Theme.text(g, font, label, gx, gy + 1, lh ? Theme.ACCENT_HOVER : 0xFF8FA8FF);
-					g.fill(gx, gy + 10, gx + lw, gy + 11, Theme.alpha(lh ? Theme.ACCENT_HOVER : 0xFF8FA8FF, 0.8f));
+					Theme.text(g, font, label, gx, gy + 1, lh ? Theme.ACCENT_HOVER : linkColor());
+					g.fill(gx, gy + 10, gx + lw, gy + 11, Theme.alpha(lh ? Theme.ACCENT_HOVER : linkColor(), 0.8f));
 					if (lh) screen.hint("Couldn't load this GIF. Click to try again.");
 					if (mouseInList) clickRect(gx, gy, lw, 11, () -> GifCache.retry(b.m.gif().full(), false));
 				} else if (e.phase() == GifCache.Phase.LOADING) {
 					String dots = ".".repeat((int) ((MinigamesClient.now() / 350) % 4));
 					Theme.textCentered(g, font, "GIF" + dots, gx + b.gifW / 2, gy + b.gifH / 2 - 4, Theme.TEXT_FAINT);
 				}
+			}
+			if (b.m.item() != null) {
+				dev.minigames.chat.ItemCard it = b.m.item();
+				int ix = left + 23, iy = by + b.itemTop;
+				String name = Theme.fit(font, it.name(), b.itemW - 30 - (it.count() > 1 ? font.width("  x" + it.count()) : 0));
+				Theme.text(g, font, name, ix, iy + 4, Theme.rarity(it.rarity()));
+				if (it.count() > 1) Theme.text(g, font, "x" + it.count(), ix + font.width(name) + 4, iy + 4, Theme.TEXT_DIM);
+				Theme.text(g, font, Theme.fit(font, itemSubline(it), b.itemW - 28), ix, iy + 14, Theme.TEXT_FAINT);
+				if (mouseInList && inside(mx, my, left, iy, b.itemW, ITEM_H)) hoveredItem = it;
 			}
 		}
 
@@ -523,6 +576,12 @@ final class ChatPanel {
 			for (int[] ic : b.icons) EmojiAtlas.draw(g, ic[0], left + ic[1], ty + ic[2] * LINE_H, Emojis.SIZE);
 		}
 		EmojiAtlas.end(g);
+
+		// 3b. item icons
+		for (int i = first; i < last; i++) {
+			Block b = blocks.get(i);
+			if (b.m.item() != null) g.item(dev.minigames.chat.ItemShare.icon(b.m.item()), left + 4, base + b.y + b.itemTop + 3);
+		}
 
 		// 4. GIFs
 		boolean animate = MinigamesClient.config().playGifs;
@@ -538,6 +597,10 @@ final class ChatPanel {
 			}
 		}
 		g.disableScissor();
+		if (hoveredItem != null) {
+			g.setComponentTooltipForNextFrame(font, dev.minigames.chat.ItemShare.tooltip(hoveredItem, false), screen.rawMouseX, screen.rawMouseY);
+			hoveredItem = null;
+		}
 
 		// scrollbar and the "New messages" pill
 		if (maxScroll > 0) {
@@ -558,6 +621,29 @@ final class ChatPanel {
 
 		drawInput(g);
 		if (colW > 0) drawPlayers(g);
+	}
+
+	private dev.minigames.chat.ItemCard hoveredItem;
+
+	/** Count and durability under an item card's name, or its first tooltip line. */
+	private static String itemSubline(dev.minigames.chat.ItemCard it) {
+		if (it.maxDamage() > 0) return "Durability " + (it.maxDamage() - it.damage()) + " / " + it.maxDamage();
+		if (!it.lines().isEmpty()) return it.lines().get(0);
+		return it.id();
+	}
+
+	private static int durabilityColor(float d) {
+		return ThemePreset.fromHsb(d / 3f, 1f, 1f);
+	}
+
+	/** Direct message labels. */
+	private static int dmColor() {
+		return Theme.lerp(Theme.ACCENT_HOVER, Theme.TEXT, 0.35f);
+	}
+
+	/** Underlined text links such as a GIF that failed to load. */
+	private static int linkColor() {
+		return Theme.lerp(Theme.ACCENT_HOVER, Theme.X_COLOR, 0.4f);
 	}
 
 	private void clickRect(int cx, int cy, int cw, int ch, Runnable r) {
@@ -581,7 +667,7 @@ final class ChatPanel {
 
 		// emoji and GIF buttons
 		float eh = screen.hoverAnim("chat:emojibtn", screen.isHovered(emojiBtnX, inputY, 20, INPUT_H) || emojiOpen);
-		Theme.card(g, emojiBtnX, inputY, 20, INPUT_H, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, eh), Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, eh));
+		Theme.card(g, emojiBtnX, inputY, 20, INPUT_H, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, eh), Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, eh));
 		EmojiAtlas.draw(g, Emojis.byCode("smile"), emojiBtnX + 5, inputY + 5 - Math.round(eh), Emojis.SIZE);
 		screen.clickable(emojiBtnX, inputY, 20, INPUT_H, () -> {
 			emojiOpen = !emojiOpen;
@@ -589,6 +675,21 @@ final class ChatPanel {
 			focusInput();
 		});
 		if (screen.isHovered(emojiBtnX, inputY, 20, INPUT_H)) screen.hint("Emoji");
+
+		// "show my held item" button
+		net.minecraft.world.item.ItemStack held = Minecraft.getInstance().player == null ? net.minecraft.world.item.ItemStack.EMPTY
+				: Minecraft.getInstance().player.getMainHandItem();
+		boolean itemHov = screen.isHovered(itemBtnX, inputY, 20, INPUT_H);
+		float ih = screen.hoverAnim("chat:itembtn", itemHov);
+		Theme.card(g, itemBtnX, inputY, 20, INPUT_H, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, ih), Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, ih));
+		if (!held.isEmpty()) {
+			g.item(held, itemBtnX + 2, inputY + 2 - Math.round(ih));
+		} else {
+			Theme.textCentered(g, font, "+", itemBtnX + 10, inputY + 6 - Math.round(ih), Theme.TEXT_FAINT);
+		}
+		if (itemHov) screen.hint(held.isEmpty() ? "Hold an item to show it in chat (/mg item)"
+				: "Show your " + held.getHoverName().getString() + (dm != null ? " to " + dm : "") + " (/mg item)");
+		screen.clickable(itemBtnX, inputY, 20, INPUT_H, this::shareHeld);
 
 		boolean gifs = chat().gifsEnabled() && on;
 		screen.button(g, "chat:gifbtn", "GIF", gifBtnX, inputY, 30, INPUT_H, gifOpen ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, gifs,
@@ -611,12 +712,12 @@ final class ChatPanel {
 			tagColor = len > ChatState.MAX_LEN ? Theme.lerp(Theme.RED, 0xFFFFFFFF, lf * 0.5f) : len > 240 ? Theme.AMBER : Theme.TEXT_DIM;
 		} else if (dm != null) {
 			tag = "DM to " + dm;
-			tagColor = 0xFFB9A6FF;
+			tagColor = dmColor();
 		}
 		if (tag != null) {
 			int tw = font.width(tag) + 12;
 			int tx = inputX + inputW - tw - 4, ty = inputY - 13;
-			Theme.card(g, tx, ty, tw, 12, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.card(g, tx, ty, tw, 12, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, tag, tx + 6, ty + 2, tagColor);
 		}
 	}
@@ -745,7 +846,7 @@ final class ChatPanel {
 			int cx = gridX + (i % cols) * (cellW + gap), cy = top + (i / cols) * (cellH + gap);
 			if (cy + cellH < gridY || cy > gridY + gridH) continue;
 			boolean hov = screen.isHovered(cx, cy, cellW, cellH) && screen.mouseY >= gridY && screen.mouseY < gridY + gridH;
-			Theme.roundRect(g, cx - 1, cy - 1, cellW + 2, cellH + 2, 5, hov ? Theme.ACCENT : 0xFF232733);
+			Theme.roundRect(g, cx - 1, cy - 1, cellW + 2, cellH + 2, 5, hov ? Theme.ACCENT : Theme.PLACEHOLDER);
 		}
 		Theme.endBatch(g);
 		String hoverTitle = null;
@@ -782,7 +883,7 @@ final class ChatPanel {
 		int statusColor = Theme.TEXT_FAINT;
 		if (!c.gifError().isEmpty()) {
 			status = c.gifError();
-			statusColor = SYSTEM_COLOR;
+			statusColor = Theme.errorText();
 		} else if (c.gifSearching()) {
 			status = "Loading" + ".".repeat((int) ((now / 350) % 4));
 		} else if (items.isEmpty()) {
@@ -801,7 +902,7 @@ final class ChatPanel {
 		ChatState.Gif gif = bigGif;
 		screen.clickable(-10000, -10000, 30000, 30000, () -> bigGif = null);
 		int[] p = screen.panelRect();
-		g.fill(p[0] + 1, p[1] + 1, p[0] + p[2] - 1, p[1] + p[3] - 1, 0xC0050608);
+		g.fill(p[0] + 1, p[1] + 1, p[0] + p[2] - 1, p[1] + p[3] - 1, Theme.BACKDROP_TOP);
 		GifCache.Entry e = GifCache.get(gif.full(), false);
 		int gw = e.width() > 0 ? e.width() : Math.max(1, gif.full().w()), gh = e.height() > 0 ? e.height() : Math.max(1, gif.full().h());
 		int maxW = Math.min(p[2] - 40, 360), maxH = p[3] - 60;

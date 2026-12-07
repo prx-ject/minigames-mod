@@ -38,8 +38,7 @@ public final class TicTacToeScreen extends GameScreenBase {
 	protected void drawContents(GuiGraphicsExtractor g) {
 		long now = MinigamesClient.now();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 
 		// header
 		Theme.textScaled(g, font, "Tic Tac Toe", px + 16, py + 14, 1.35f, Theme.TEXT);

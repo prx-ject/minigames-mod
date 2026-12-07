@@ -14,9 +14,6 @@ import dev.minigames.MinigamesClient;
 import dev.minigames.MinigamesConfig;
 import dev.minigames.MinigamesState;
 import dev.minigames.net.RelayConnection;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.sounds.SoundEvents;
 
 /**
  * The relay chat: one shared room for everyone online plus direct messages, across Minecraft
@@ -34,14 +31,14 @@ public final class ChatState {
 	}
 
 	/** One chat line. to is empty for the shared room; system lines are local notes such as errors. */
-	public record Msg(String id, String from, long at, String text, Gif gif, String to, boolean system) {
+	public record Msg(String id, String from, long at, String text, Gif gif, ItemCard item, String to, boolean system) {
 		public boolean dm() {
 			return !to.isEmpty();
 		}
 	}
 
 	/** What happened to a message typed into the box. */
-	public enum Sent { SENT, EMPTY, TOO_LONG, OFFLINE, NEEDS_NAME }
+	public enum Sent { SENT, EMPTY, TOO_LONG, OFFLINE, NEEDS_NAME, COMMAND }
 
 	private final List<Msg> messages = new ArrayList<>();
 	private final Set<String> ids = new HashSet<>();
@@ -171,6 +168,11 @@ public final class ChatState {
 			to = dm[0];
 			text = dm[1].trim();
 		}
+		if (ItemShare.isMgCommand(text)) {
+			String note = ItemShare.runMg(text, to);
+			if (note != null) system(note);
+			return Sent.COMMAND;
+		}
 		if (text.isEmpty()) return Sent.EMPTY;
 		if (length(text) > MAX_LEN) return Sent.TOO_LONG;
 		if (!online()) return Sent.OFFLINE;
@@ -178,6 +180,40 @@ public final class ChatState {
 		m.addProperty("t", "chat");
 		m.addProperty("text", text);
 		if (to != null) m.addProperty("to", to);
+		MinigamesClient.connection().send(m);
+		lastSendAt = MinigamesClient.now();
+		return Sent.SENT;
+	}
+
+	/**
+	 * Sends a line typed into Minecraft's chat in Minigames mode: like {@link #send}, but notes from
+	 * /mg commands go to Minecraft's chat instead of the Chat tab.
+	 */
+	public Sent sendFromMinecraft(String raw) {
+		String l = raw.trim().toLowerCase(Locale.ROOT);
+		if (l.equals("/msg") || l.equals("/w")) return Sent.NEEDS_NAME;
+		String[] dm = dmCommand(raw);
+		String to = dm != null ? dm[0] : null;
+		String text = dm != null ? dm[1].trim() : raw.trim();
+		if (dm != null && to.isEmpty()) return Sent.NEEDS_NAME;
+		if (ItemShare.isMgCommand(text)) {
+			String note = ItemShare.runMg(text, to);
+			if (note != null) MinigamesClient.chat(note);
+			return Sent.COMMAND;
+		}
+		return send(raw);
+	}
+
+	/** Shows an item in chat, with an optional message, to everyone or (to set) one player. */
+	public Sent sendItem(ItemCard item, String to, String text) {
+		String t = text == null ? "" : text.trim();
+		if (length(t) > MAX_LEN) return Sent.TOO_LONG;
+		if (!online()) return Sent.OFFLINE;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "chat");
+		if (!t.isEmpty()) m.addProperty("text", t);
+		m.add("item", item.toJson());
+		if (to != null && !to.isEmpty()) m.addProperty("to", to);
 		MinigamesClient.connection().send(m);
 		lastSendAt = MinigamesClient.now();
 		return Sent.SENT;
@@ -262,10 +298,8 @@ public final class ChatState {
 
 		boolean mine = m.from().equalsIgnoreCase(MinigamesState.myName());
 		MinigamesConfig cfg = MinigamesClient.config();
-		if (cfg.chatInMinecraft) {
-			String who = m.dm() ? (mine ? "you -> " + m.to() : m.from() + " -> you") : m.from();
-			MinigamesClient.chatFrom(who, m.gif() != null ? "[GIF] " + m.gif().title() : m.text());
-		}
+		// mirrored into Minecraft's chat; my own lines come back from the relay once, so they show once
+		if (cfg.mirrorChat || (mine && dev.minigames.ChatSwitch.sentRecently())) dev.minigames.ChatSwitch.mirror(m, mine);
 		if (mine) return;
 		boolean mention = mentionsMe(m.text());
 		boolean seen = visible();
@@ -273,9 +307,10 @@ public final class ChatState {
 		if (mention) ding();
 		if (!seen && cfg.chatNotifications) {
 			String title = m.dm() ? m.from() + " messaged you" : mention ? m.from() + " mentioned you" : m.from() + " in Minigames chat";
-			String body = m.gif() != null ? "sent a GIF" : m.text();
+			String body = m.item() != null ? "showed " + m.item().label() + (m.text().isEmpty() ? "" : "  " + m.text())
+					: m.gif() != null ? "sent a GIF" : m.text();
 			MinigamesClient.state().notice(title, body + "  ·  " + MinigamesClient.chatKeyHint(), nameColor(m.from()));
-			if (!mention) MinigamesClient.playSound(false);
+			if (!mention) dev.minigames.Sounds.chatPing();
 		}
 	}
 
@@ -311,7 +346,7 @@ public final class ChatState {
 
 	/** A local note in the message list, such as an error. */
 	public void system(String text) {
-		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, "", true);
+		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, null, "", true);
 		ids.add(m.id());
 		messages.add(m);
 		trim();
@@ -323,7 +358,7 @@ public final class ChatState {
 	}
 
 	private static void ding() {
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.7F, 0.35F));
+		dev.minigames.Sounds.mention();
 	}
 
 	// ----- parsing -----
@@ -338,9 +373,10 @@ public final class ChatState {
 		} catch (RuntimeException ignored) {
 		}
 		Gif gif = o.has("gif") && o.get("gif").isJsonObject() ? parseGif(o.getAsJsonObject("gif")) : null;
+		ItemCard item = o.has("item") && o.get("item").isJsonObject() ? ItemCard.fromJson(o.getAsJsonObject("item")) : null;
 		String text = str(o, "text");
-		if (text.isEmpty() && gif == null) return null;
-		return new Msg(id, from, at, text, gif, str(o, "to"), false);
+		if (text.isEmpty() && gif == null && item == null) return null;
+		return new Msg(id, from, at, text, gif, item, str(o, "to"), false);
 	}
 
 	private static Gif parseGif(JsonObject o) {

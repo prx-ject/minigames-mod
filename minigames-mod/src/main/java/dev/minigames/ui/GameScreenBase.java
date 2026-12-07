@@ -67,7 +67,7 @@ public abstract class GameScreenBase extends UiScreen {
 			String names = Theme.fit(font, String.join(", ", w), width - 20);
 			int nw = font.width(names) + 12;
 			int nx = Math.min(mouseX + 8, width - nw - 4);
-			Theme.card(g, nx, mouseY + 10, nw, 14, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.card(g, nx, mouseY + 10, nw, 14, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, names, nx + 6, mouseY + 13, Theme.TEXT_DIM);
 		}
 	}

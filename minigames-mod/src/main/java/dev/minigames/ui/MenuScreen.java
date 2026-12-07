@@ -10,6 +10,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.minigames.MinigamesClient;
 import dev.minigames.MinigamesConfig;
 import dev.minigames.MinigamesState;
+import dev.minigames.Sounds;
 import dev.minigames.Stats;
 import dev.minigames.Updater;
 import dev.minigames.game.ChessPosition;
@@ -88,8 +89,9 @@ public final class MenuScreen extends UiScreen {
 
 	@Override
 	protected void init() {
-		pw = Math.min(440, width - 24);
-		ph = Math.min(290, height - 24);
+		float s = uiScale();
+		pw = Math.min(440, (int) (width / s) - 24);
+		ph = Math.min(290, (int) (height / s) - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 
@@ -109,6 +111,14 @@ public final class MenuScreen extends UiScreen {
 		keyBox.setHint(Component.literal("Leave empty if your relay has no key"));
 		addRenderableWidget(relayBox);
 		addRenderableWidget(keyBox);
+		hexBox = new EditBox(font, 0, 0, 50, 12, Component.literal("Hex color"));
+		hexBox.setMaxLength(7);
+		hexBox.setBordered(false);
+		hexBox.setTextColor(Theme.TEXT);
+		hexBox.setResponder(this::hexTyped);
+		hexBox.visible = hexBox.active = false;
+		hsbLoadedFor = -1;
+		addRenderableWidget(hexBox);
 		for (EditBox box : chatPanel.init(px + 16, py + 48, pw - 32, ph - 48 - 12)) addRenderableWidget(box);
 		updateWidgets();
 		if (chatTab && !settings) chatPanel.focusInput();
@@ -133,6 +143,15 @@ public final class MenuScreen extends UiScreen {
 			setFocused(null);
 		}
 		chatPanel.setVisible(chatTab && !settings);
+		if (hexBox != null && !settings) {
+			hexBox.visible = hexBox.active = false;
+			hexBox.setFocused(false);
+		}
+	}
+
+	@Override
+	protected float uiScale() {
+		return MinigamesClient.config().menuScale / 100f;
 	}
 
 	private void setSettings(boolean on) {
@@ -148,8 +167,11 @@ public final class MenuScreen extends UiScreen {
 	@Override
 	protected void drawContents(GuiGraphicsExtractor g) {
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 12, 1f);
-		Theme.card(g, px, py, pw, ph, 12, Theme.PANEL, Theme.PANEL_EDGE);
+		// text boxes follow a theme switch at once
+		relayBox.setTextColor(Theme.TEXT);
+		keyBox.setTextColor(Theme.TEXT);
+		hexBox.setTextColor(Theme.TEXT);
+		Theme.panel(g, px, py, pw, ph, 12);
 
 		// header
 		Theme.textScaled(g, font, "Minigames", px + 18, py + 14, 1.5f, Theme.TEXT);
@@ -181,14 +203,14 @@ public final class MenuScreen extends UiScreen {
 		if (!err.isEmpty()) {
 			int w = font.width(err) + 20;
 			int ey = chatTab ? py + 54 : py + ph - 26; // in Chat, clear of the input box
-			Theme.card(g, px + (pw - w) / 2, ey, w, 18, 9, 0xFF3A1A1F, 0xFF6B2A32);
-			Theme.textCentered(g, font, err, px + pw / 2, ey + 5, 0xFFFFB3B3);
+			Theme.card(g, px + (pw - w) / 2, ey, w, 18, 9, Theme.errorFill(), Theme.errorEdge());
+			Theme.textCentered(g, font, err, px + pw / 2, ey + 5, Theme.errorText());
 		}
 
 		if (hoverHint != null) {
 			int w = font.width(hoverHint) + 12;
 			int hx = Math.min(mouseX + 8, width - w - 4), hy = mouseY - 18;
-			Theme.card(g, hx, hy, w, 14, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.card(g, hx, hy, w, 14, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, hoverHint, hx + 6, hy + 3, Theme.TEXT_DIM);
 			hoverHint = null;
 		}
@@ -201,7 +223,7 @@ public final class MenuScreen extends UiScreen {
 		switch (status) {
 			case ONLINE -> {
 				int n = MinigamesClient.state().online().size();
-				label = "Online" + (n > 0 ? "  ·  " + n + (n == 1 ? " friend" : " friends") : "");
+				label = "Online" + (n > 0 ? "  Â·  " + n + (n == 1 ? " friend" : " friends") : "");
 				color = Theme.GREEN;
 			}
 			case CONNECTING -> {
@@ -225,7 +247,7 @@ public final class MenuScreen extends UiScreen {
 		int tabsRight = tabsX + drawTabs(g, tabsX, py + 12);
 		if (gx - font.width(label) - 24 - 6 < tabsRight + 6) {
 			// not enough room: drop the friend count from the status pill
-			int dot = label.indexOf("  ·");
+			int dot = label.indexOf("  Â·");
 			if (dot > 0) label = label.substring(0, dot);
 		}
 
@@ -348,7 +370,7 @@ public final class MenuScreen extends UiScreen {
 		for (int i = 0; i < 2; i++) {
 			int sx = x + 2 + i * half;
 			float near = Theme.clamp(1 - Math.abs(modeAnim - i));
-			Theme.textCentered(g, font, labels[i], sx + half / 2, y + (h - 8) / 2, Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), 0xFFFFFFFF, near));
+			Theme.textCentered(g, font, labels[i], sx + half / 2, y + (h - 8) / 2, Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), Theme.ON_ACCENT, near));
 			final boolean team = i == 1;
 			clickable(sx, y, half, h, () -> battleship2v2 = team);
 		}
@@ -488,7 +510,7 @@ public final class MenuScreen extends UiScreen {
 			boolean hov = isHovered(tx, ty, tile, tileH);
 			float hv = hoverAnim("game:" + game.id(), hov);
 			float sv = hoverAnim("gamesel:" + game.id(), sel);
-			int edge = Theme.lerp(Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv), game.accent(), sv);
+			int edge = Theme.lerp(Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv), game.accent(), sv);
 			int fill = Theme.lerp(Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE, game.accent(), 0.14f), sv);
 			int lift = Math.round(hv);
 			Theme.card(g, tx, ty - lift, tile, tileH, 8, fill, edge);
@@ -521,7 +543,7 @@ public final class MenuScreen extends UiScreen {
 			if (y + 18 + h > py + ph - 8) break;
 			y += 4;
 			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
-			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  Â·  " + gameLabel : "LOBBY  Â·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
 			y += 14;
 			y += drawLobby(g, l, x, y, w) + 4;
 		}
@@ -570,7 +592,7 @@ public final class MenuScreen extends UiScreen {
 				int edge = s.isMyTurn() ? Theme.GREEN : Theme.SURFACE_EDGE;
 				Theme.card(g, x, y, w, 28, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
 				String who = s.spectating() ? "Watching " + String.join(s.players().size() > 2 ? ", " : " vs ", s.players())
-						: s.kind() == GameSession.Kind.SOLO ? s.game().name() + "  ·  solo"
+						: s.kind() == GameSession.Kind.SOLO ? s.game().name() + "  Â·  solo"
 						: "vs " + s.opponent();
 				Theme.text(g, font, Theme.fit(font, who, w - 16), x + 8, y + 5, s.spectating() ? Theme.AMBER : Theme.TEXT);
 				Theme.text(g, font, Theme.fit(font, s.isEnded() ? s.endReason() : s.statusLine(), w - 16), x + 8, y + 16,
@@ -586,14 +608,14 @@ public final class MenuScreen extends UiScreen {
 		MinigamesState state = MinigamesClient.state();
 		if (selectedGame == Games.UPDRAFT) {
 			int best = MinigamesClient.config().updraftBest;
-			String label = best > 0 ? "Play  ·  best " + best : "Play Updraft";
+			String label = best > 0 ? "Play  Â·  best " + best : "Play Updraft";
 			button(g, "updraft", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
 					() -> minecraft.gui.setScreen(new UpdraftScreen()));
 			return;
 		}
 		if (selectedGame == Games.SNAKE) {
 			int best = SnakeScreen.bestShown();
-			String label = best > 0 ? "Play  ·  best " + best : "Play Snake";
+			String label = best > 0 ? "Play  Â·  best " + best : "Play Snake";
 			button(g, "snake", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
 					() -> minecraft.gui.setScreen(new SnakeScreen()));
 			return;
@@ -623,7 +645,7 @@ public final class MenuScreen extends UiScreen {
 		for (int i = 0; i < 3; i++) {
 			int sx = x + 2 + i * seg;
 			String label = Theme.fit(font, dev.minigames.ai.Bots.LEVELS[i], seg - 4);
-			Theme.textCentered(g, font, label, sx + seg / 2, y + (h - 8) / 2, i == aiLevel ? 0xFFFFFFFF : Theme.TEXT_DIM);
+			Theme.textCentered(g, font, label, sx + seg / 2, y + (h - 8) / 2, i == aiLevel ? Theme.ON_ACCENT : Theme.TEXT_DIM);
 			final int level = i;
 			clickable(sx, y, seg, h, () -> aiLevel = level);
 		}
@@ -690,7 +712,7 @@ public final class MenuScreen extends UiScreen {
 		int textW = bx - (x + 32) - 6 - specW;
 		String names = m.players().size() > 2 || m.group() ? String.join(", ", m.players()) : String.join(" vs ", m.players());
 		Theme.text(g, font, Theme.fit(font, names, textW), x + 32, y + 6, Theme.TEXT);
-		String sub = m.game().name() + (m.game() == Games.BATTLESHIP && m.players().size() > 2 ? " 2v2" : "") + (m.started() ? "" : "  ·  starting");
+		String sub = m.game().name() + (m.game() == Games.BATTLESHIP && m.players().size() > 2 ? " 2v2" : "") + (m.started() ? "" : "  Â·  starting");
 		Theme.text(g, font, Theme.fit(font, sub, textW), x + 32, y + 17, Theme.TEXT_FAINT);
 		if (!specs.isEmpty()) Theme.text(g, font, specs, bx - specW, y + h / 2 - 4, Theme.TEXT_DIM);
 		if (!inClip) return;
@@ -775,7 +797,7 @@ public final class MenuScreen extends UiScreen {
 			Theme.textCentered(g, font, MinigamesClient.config().relay, cx, cy + 18, Theme.TEXT_FAINT);
 			return;
 		}
-		Theme.dot(g, cx, cy - 18, 12, 0xFF3A1A1F);
+		Theme.dot(g, cx, cy - 18, 12, Theme.errorFill());
 		Theme.textCentered(g, font, "!", cx, cy - 22, Theme.RED);
 		Theme.textCentered(g, font, "Can't reach the relay", cx, cy, Theme.TEXT);
 		String err = MinigamesClient.connection().lastError();
@@ -830,7 +852,7 @@ public final class MenuScreen extends UiScreen {
 
 		for (int i = 0; i < TABS.length; i++) {
 			float near = Theme.clamp(1 - Math.abs(tabAnim - i));
-			int c = Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), 0xFFFFFFFF, near);
+			int c = Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), Theme.ON_ACCENT, near);
 			Theme.textCentered(g, font, TABS[i], sx[i] + w[i] / 2, y + 4, c);
 			final int tab = i;
 			clickable(sx[i], y, w[i], h, () -> openTab(tab));
@@ -841,7 +863,7 @@ public final class MenuScreen extends UiScreen {
 			String n = unread > 99 ? "99+" : String.valueOf(unread);
 			int bw = Math.max(9, font.width(n) + 5);
 			int bx = sx[CHAT_TAB] + w[CHAT_TAB] - bw + 3, by = y - 4;
-			Theme.card(g, bx, by, bw, 9, 4, Theme.RED, 0xFF14161B);
+			Theme.card(g, bx, by, bw, 9, 4, Theme.RED, Theme.PANEL);
 			Theme.textCentered(g, font, n, bx + bw / 2 + 1, by + 1, 0xFFFFFFFF);
 		}
 		return total;
@@ -876,7 +898,7 @@ public final class MenuScreen extends UiScreen {
 		float big = 1.5f;
 		int pctW = Math.round(font.width(pct) * big);
 		Theme.textScaled(g, font, pct, x + w - 12 - pctW, y + 9, big, Theme.TEXT);
-		String sub = all.total() + (all.total() == 1 ? " game" : " games") + "  ·  win rate";
+		String sub = all.total() + (all.total() == 1 ? " game" : " games") + "  Â·  win rate";
 		Theme.text(g, font, sub, x + w - 12 - font.width(sub), y + 25, Theme.TEXT_FAINT);
 		drawRateBar(g, x + 10, y + cardH - 4, w - 20, 2, all);
 
@@ -937,7 +959,7 @@ public final class MenuScreen extends UiScreen {
 		for (int i = 0; i < 2; i++) {
 			float near = Theme.clamp(1 - Math.abs(boardAnim - i));
 			boolean hov = isHovered(sx, y, sw[i], h);
-			Theme.textCentered(g, font, labels[i], sx + sw[i] / 2, y + 3, Theme.lerp(hov ? Theme.TEXT : Theme.TEXT_DIM, 0xFFFFFFFF, near));
+			Theme.textCentered(g, font, labels[i], sx + sw[i] / 2, y + 3, Theme.lerp(hov ? Theme.TEXT : Theme.TEXT_DIM, Theme.ON_ACCENT, near));
 			final boolean up = i == 1;
 			clickable(sx, y, sw[i], h, () -> {
 				boardLeaderboard = up;
@@ -959,7 +981,7 @@ public final class MenuScreen extends UiScreen {
 
 	/** Thin bar: green share = wins / all games. */
 	private void drawRateBar(GuiGraphicsExtractor g, int x, int y, int w, int h, Stats.Opponent o) {
-		Theme.roundRect(g, x, y, w, h, h / 2, 0xFF2A2F3A);
+		Theme.roundRect(g, x, y, w, h, h / 2, Theme.TRACK);
 		if (o.total() == 0) return;
 		int gw = Math.round(w * o.winRate());
 		if (gw > 0) Theme.roundRect(g, x, y, gw, h, h / 2, Theme.GREEN);
@@ -969,7 +991,7 @@ public final class MenuScreen extends UiScreen {
 		boolean inClip = mouseY >= clipY && mouseY < clipY + clipH;
 		float hv = hoverAnim("score:" + o.name.toLowerCase(), inClip && isHovered(x, y, w, h));
 		Theme.card(g, x, y, w, h, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv),
-				Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv));
+				Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv));
 
 		String name = o.name.isEmpty() ? "?" : o.name;
 		int color = AVATAR_COLORS[Math.floorMod(name.toLowerCase().hashCode(), AVATAR_COLORS.length)];
@@ -997,14 +1019,14 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, Theme.fit(font, subLine(o), nameW), x + 30, y + 17, Theme.TEXT_FAINT);
 	}
 
-	/** "2h ago  ·  TTT 3-1  C4 1-0" : last played plus a per-game breakdown. */
+	/** "2h ago  Â·  TTT 3-1  C4 1-0" : last played plus a per-game breakdown. */
 	private static String subLine(Stats.Opponent o) {
 		StringBuilder sb = new StringBuilder(Stats.ago(o.lastPlayed));
 		boolean first = true;
 		for (MiniGame game : Games.all()) {
 			Stats.Record r = o.games.get(game.id());
 			if (r == null || r.wins + r.losses + r.draws == 0) continue;
-			sb.append(first ? "  ·  " : "  ");
+			sb.append(first ? "  Â·  " : "  ");
 			first = false;
 			sb.append(shortName(game)).append(' ').append(r.wins).append('-').append(r.losses);
 			if (r.draws > 0) sb.append('-').append(r.draws);
@@ -1144,13 +1166,21 @@ public final class MenuScreen extends UiScreen {
 		y += 6;
 		Theme.text(g, font, "CHAT", rx, y, Theme.TEXT_FAINT);
 		y += 14;
-		y += drawToggle(g, "chatmc", "Show chat messages in Minecraft chat", "Relay chat lines also appear in your Minecraft chat, as [Minigames] Name: text.",
-				cfg.chatInMinecraft, rx, y, rw, 1, true, () -> cfg.chatInMinecraft = !cfg.chatInMinecraft);
+		y += drawToggle(g, "chatmc", "Mirror Minigames chat into Minecraft chat",
+				"Minigames messages also show in Minecraft's chat as [MG] Name: text, so both chats show together.",
+				cfg.mirrorChat, rx, y, rw, 1, true, () -> cfg.mirrorChat = !cfg.mirrorChat);
+		y += drawToggle(g, "chatstart", "Minecraft chat starts in Minigames",
+				"The Server | Minigames switch in Minecraft's chat (T) starts on Minigames. Click it or press Tab to switch.",
+				cfg.chatStartMinigames, rx, y, rw, 1, true, () -> cfg.chatStartMinigames = !cfg.chatStartMinigames);
 		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
 				cfg.chatNotifications, rx, y, rw, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
 		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
 				cfg.playGifs, rx, y, rw, 1, true, () -> cfg.playGifs = !cfg.playGifs);
+		y += drawSounds(g, cfg, rx, y, rw);
+		y += drawThemes(g, cfg, rx, y, rw);
 		g.disableScissor();
+		clipSliders(settingsClipTop, settingsClipBottom);
+		placeHexBox();
 		settingsClipTop = Integer.MIN_VALUE;
 		settingsClipBottom = Integer.MAX_VALUE;
 
@@ -1190,13 +1220,13 @@ public final class MenuScreen extends UiScreen {
 
 		// switch: rounded track that fills with the accent, knob slides across
 		int tx = x + w - sw, ty = y;
-		int off = Theme.lerp(0xFF2A2F3A, 0xFF353B48, hv);
+		int off = Theme.lerp(Theme.TRACK, Theme.lerp(Theme.TRACK, Theme.TEXT, 0.08f), hv);
 		int track = Theme.lerp(off, Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv), a);
 		Theme.beginBatch();
 		Theme.roundRect(g, tx, ty, sw, sh, sh / 2, track);
 		int kr = (sh - 4) / 2;
 		int kx = tx + 2 + kr + Math.round((sw - sh) * a);
-		Theme.dot(g, kx, ty + sh / 2, kr, Theme.lerp(0xFFB8BECC, 0xFFFFFFFF, a));
+		Theme.dot(g, kx, ty + sh / 2, kr, Theme.lerp(Theme.light() ? 0xFFFFFFFF : 0xFFB8BECC, 0xFFFFFFFF, a));
 		Theme.endBatch(g);
 
 		int cy0 = Math.max(y - 3, settingsClipTop), cy1 = Math.min(y - 3 + h, settingsClipBottom);
@@ -1205,6 +1235,283 @@ public final class MenuScreen extends UiScreen {
 			MinigamesClient.config().save();
 		});
 		return h + 2;
+	}
+
+	// ----- SOUNDS -----
+
+	private int drawSounds(GuiGraphicsExtractor g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0 + 6;
+		Theme.text(g, font, "SOUNDS", x, y, Theme.TEXT_FAINT);
+		y += 14;
+		y += sliderRow(g, "vol", "Volume", cfg.soundVolume == 0 ? "Muted" : cfg.soundVolume + "%", cfg.soundVolume / 100f, null, x, y, w,
+				v -> cfg.soundVolume = (int) Math.round(v * 100), () -> {
+					cfg.save();
+					Sounds.click();
+				});
+		boolean any = cfg.soundVolume > 0;
+		y += compactToggle(g, "snd:click", "UI clicks", "The click when you press a button in Minigames screens.", cfg.soundClicks, x, y, w, any,
+				() -> cfg.soundClicks = !cfg.soundClicks);
+		y += compactToggle(g, "snd:turn", "Your-turn alert", "A tick when the other player moves, and for draw offers.", cfg.soundTurn, x, y, w, any,
+				() -> cfg.soundTurn = !cfg.soundTurn);
+		y += compactToggle(g, "snd:chat", "Chat message ping", "A soft ping when a chat message arrives while the Chat tab is closed.", cfg.soundChat, x, y, w,
+				any, () -> cfg.soundChat = !cfg.soundChat);
+		y += compactToggle(g, "snd:mention", "@mention ding", "A bell when someone writes @" + MinigamesState.myName() + ".", cfg.soundMention, x, y, w, any,
+				() -> cfg.soundMention = !cfg.soundMention);
+		y += compactToggle(g, "snd:game", "Game sounds", "Cards, pieces and the Snake and Updraft effects.", cfg.soundGame, x, y, w, any,
+				() -> cfg.soundGame = !cfg.soundGame);
+		y += compactToggle(g, "snd:sting", "Win / lose stings", "A short jingle when a match ends.", cfg.soundWinLose, x, y, w, any,
+				() -> cfg.soundWinLose = !cfg.soundWinLose);
+		y += compactToggle(g, "snd:invite", "Invite alerts", "A chime when someone challenges you or a match starts.", cfg.soundInvite, x, y, w, any,
+				() -> cfg.soundInvite = !cfg.soundInvite);
+		return y - y0;
+	}
+
+	/** An on/off row without a description line; the description shows on hover. */
+	private int compactToggle(GuiGraphicsExtractor g, String key, String title, String hint, boolean on, int x, int y, int w, boolean enabled, Runnable flip) {
+		int h = drawToggle(g, key, title, "", on, x, y, w, 1, enabled, flip);
+		if (isHovered(x - 4, y - 3, w + 8, h - 2) && mouseY >= settingsClipTop && mouseY < settingsClipBottom) hoverHint = hint;
+		return h - 2;
+	}
+
+	/** Title and value on one line, the slider under them. Returns the row height. */
+	private int sliderRow(GuiGraphicsExtractor g, String key, String title, String value, float v, int[] gradient, int x, int y, int w,
+			java.util.function.DoubleConsumer set, Runnable done) {
+		Theme.text(g, font, title, x, y, Theme.TEXT);
+		Theme.text(g, font, value, x + w - font.width(value), y, Theme.TEXT_DIM);
+		slider(g, key, x + 3, y + 13, w - 6, v, gradient, true, set, done);
+		return 26;
+	}
+
+	// ----- THEMES -----
+
+	private EditBox hexBox;
+	/** Which Custom color the editor changes: 0 accent, 1 background, 2 text. */
+	private static int editTarget;
+	/** The edited color as hue/saturation/brightness (kept so hue survives a grey). */
+	private float editH, editS, editB;
+	private int hsbLoadedFor = -1;
+	private boolean syncingHex;
+	private int hexX, hexY, hexW;
+	private boolean hexShown;
+	/** Menu size while its slider is dragged; applied when let go (it re-lays the menu out). */
+	private int pendingScale = -1;
+
+	private static final String[] EDIT_TARGETS = {"Accent", "Background", "Text"};
+
+	private static int customColor(MinigamesConfig cfg, int target) {
+		String hex = target == 0 ? cfg.customAccent : target == 1 ? cfg.customBackground : cfg.customText;
+		Integer c = ThemePreset.parseHex(hex);
+		return c != null ? c : 0xFF808080;
+	}
+
+	private static void setCustomColor(MinigamesConfig cfg, int target, int color) {
+		String hex = ThemePreset.toHex(color);
+		if (target == 0) cfg.customAccent = hex;
+		else if (target == 1) cfg.customBackground = hex;
+		else cfg.customText = hex;
+		Theme.applyConfig(cfg);
+	}
+
+	private void loadHsb(MinigamesConfig cfg) {
+		float[] hsb = ThemePreset.toHsb(customColor(cfg, editTarget));
+		editH = hsb[0];
+		editS = hsb[1];
+		editB = hsb[2];
+		hsbLoadedFor = editTarget;
+		syncHex(cfg);
+	}
+
+	private void syncHex(MinigamesConfig cfg) {
+		if (hexBox == null) return;
+		syncingHex = true;
+		hexBox.setValue(ThemePreset.toHex(customColor(cfg, editTarget)));
+		syncingHex = false;
+	}
+
+	private void hexTyped(String v) {
+		if (syncingHex) return;
+		Integer c = ThemePreset.parseHex(v);
+		if (c == null) return;
+		MinigamesConfig cfg = MinigamesClient.config();
+		setCustomColor(cfg, editTarget, c);
+		float[] hsb = ThemePreset.toHsb(c);
+		editH = hsb[0];
+		editS = hsb[1];
+		editB = hsb[2];
+		cfg.save();
+	}
+
+	private void hsbChanged(MinigamesConfig cfg) {
+		setCustomColor(cfg, editTarget, ThemePreset.fromHsb(editH, editS, editB));
+		syncHex(cfg);
+	}
+
+	private void pickTheme(MinigamesConfig cfg, String id) {
+		if (ThemePreset.CUSTOM.equals(id) && !ThemePreset.CUSTOM.equals(cfg.theme)) cfg.customBase = cfg.theme; // "Reset to" that one
+		cfg.theme = id;
+		Theme.applyConfig(cfg);
+		cfg.save();
+		hsbLoadedFor = -1;
+	}
+
+	private int drawThemes(GuiGraphicsExtractor g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0 + 6;
+		Theme.text(g, font, "THEMES", x, y, Theme.TEXT_FAINT);
+		y += 14;
+		List<ThemePreset> all = new ArrayList<>(ThemePreset.PRESETS);
+		all.add(cfg.customPreset());
+		int cols = 3, gap = 4;
+		int cw = (w - gap * (cols - 1)) / cols, ch = 32;
+		boolean inClip = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
+		// swatch cards: one element for all their shapes
+		Theme.beginBatch();
+		for (int i = 0; i < all.size(); i++) {
+			ThemePreset p = all.get(i);
+			int sx = x + (i % cols) * (cw + gap), sy = y + (i / cols) * (ch + gap);
+			boolean sel = p.id().equalsIgnoreCase(cfg.theme);
+			boolean hov = inClip && isHovered(sx, sy, cw, ch);
+			if (sel) Theme.card(g, sx - 2, sy - 2, cw + 4, ch + 4, 8, Theme.ACCENT, Theme.ACCENT);
+			Theme.card(g, sx, sy, cw, ch, 6, p.panel(), hov ? p.edgeHover() : p.panelEdge());
+			// mini preview: a row with a title bar and an accent pill, and the two player colors
+			Theme.roundRect(g, sx + 4, sy + 4, cw - 8, 10, 3, p.surface());
+			Theme.roundRect(g, sx + 7, sy + 8, Math.max(6, (cw - 8) / 3), 2, 1, p.text());
+			Theme.roundRect(g, sx + cw - 18, sy + 6, 11, 6, 3, p.accent());
+			Theme.dot(g, sx + cw - 9, sy + ch - 7, 2, p.oColor());
+			Theme.dot(g, sx + cw - 15, sy + ch - 7, 2, p.xColor());
+		}
+		Theme.endBatch(g);
+		for (int i = 0; i < all.size(); i++) {
+			ThemePreset p = all.get(i);
+			int sx = x + (i % cols) * (cw + gap), sy = y + (i / cols) * (ch + gap);
+			Theme.text(g, font, Theme.fit(font, p.name(), cw - 24), sx + 5, sy + ch - 11, p.text());
+			String id = p.id();
+			int cy0 = Math.max(sy, settingsClipTop), cy1 = Math.min(sy + ch, settingsClipBottom);
+			if (cy1 > cy0) clickable(sx, cy0, cw, cy1 - cy0, () -> pickTheme(cfg, id));
+			if (inClip && isHovered(sx, sy, cw, ch)) hoverHint = ThemePreset.CUSTOM.equals(id) ? "Your own colors (editor below)" : p.name();
+		}
+		y += ((all.size() + cols - 1) / cols) * (ch + gap) + 4;
+
+		hexShown = false;
+		if (ThemePreset.CUSTOM.equals(cfg.theme)) y += drawCustomEditor(g, cfg, x, y, w);
+
+		y += sliderRow(g, "opacity", "Panel opacity", cfg.panelOpacity + "%", (cfg.panelOpacity - 40) / 60f, null, x, y, w, v -> {
+			cfg.panelOpacity = 40 + (int) Math.round(v * 60);
+			Theme.applyConfig(cfg);
+		}, cfg::save);
+		y += sliderRow(g, "corners", "Corner roundness", cfg.cornerRadius == 0 ? "Square" : String.valueOf(cfg.cornerRadius), cfg.cornerRadius / 12f, null,
+				x, y, w, v -> {
+					cfg.cornerRadius = (int) Math.round(v * 12);
+					Theme.applyConfig(cfg);
+				}, cfg::save);
+		int shownScale = pendingScale > 0 ? pendingScale : cfg.menuScale;
+		y += sliderRow(g, "menuscale", "Menu size", shownScale + "%", (shownScale - 90) / 35f, null, x, y, w,
+				v -> pendingScale = 90 + (int) Math.round(v * 35), () -> {
+					if (pendingScale > 0 && pendingScale != cfg.menuScale) {
+						cfg.menuScale = pendingScale;
+						cfg.save();
+						pendingScale = -1;
+						MinigamesClient.runLater(0, () -> resize(width, height)); // lay the menu out again at the new size
+					}
+					pendingScale = -1;
+				});
+		if (inClip && isHovered(x, y - 26, w, 24)) hoverHint = "Size of this menu only (games keep their size). Applies when you let go.";
+		return y - y0;
+	}
+
+	private int drawCustomEditor(GuiGraphicsExtractor g, MinigamesConfig cfg, int x, int y0, int w) {
+		if (hsbLoadedFor != editTarget) loadHsb(cfg);
+		boolean inClip = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
+		int y = y0;
+		Theme.card(g, x - 2, y - 2, w + 4, 130, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+		y += 4;
+		// which color: Accent | Background | Text
+		int segW = (w - 8) / 3;
+		for (int i = 0; i < 3; i++) {
+			final int t = i;
+			button(g, "edit:" + i, EDIT_TARGETS[i], x + 2 + i * (segW + 2), y, segW, 14, editTarget == i ? UiScreen.Style.PRIMARY : UiScreen.Style.GHOST,
+					inClip, () -> {
+						editTarget = t;
+						loadHsb(cfg);
+					});
+		}
+		y += 20;
+		// chip, hex box, reset
+		int color = customColor(cfg, editTarget);
+		Theme.card(g, x + 2, y, 16, 16, 4, color, Theme.EDGE_HOVER);
+		hexX = x + 22;
+		hexY = y;
+		hexW = 62;
+		hexShown = true;
+		Theme.card(g, hexX, y, hexW, 16, 6, Theme.PANEL, hexBox != null && hexBox.isFocused() ? Theme.ACCENT : Theme.SURFACE_EDGE);
+		int hx = hexX, hy = y;
+		if (inClip) clickable(hexX, y, hexW, 16, () -> {
+			if (hexBox != null) {
+				relayBox.setFocused(false);
+				keyBox.setFocused(false);
+				hexBox.setFocused(true);
+				setFocused(hexBox);
+			}
+		});
+		String baseName = ThemePreset.byId(cfg.customBase).name();
+		String rl = "Reset to " + baseName;
+		int rbw = Math.min(w - (hexW + 30), font.width(rl) + 12);
+		button(g, "resetcustom", Theme.fit(font, rl, rbw - 8), x + w - rbw - 2, y + 1, rbw, 14, UiScreen.Style.SECONDARY, inClip, () -> {
+			cfg.resetCustomTo(ThemePreset.byId(cfg.customBase));
+			Theme.applyConfig(cfg);
+			cfg.save();
+			hsbLoadedFor = -1;
+			if (getFocused() == hexBox) setFocused(null);
+			MinigamesClient.runLater(0, () -> resize(width, height)); // menu size went back to 100%
+		});
+		if (inClip && isHovered(x + w - rbw - 2, y + 1, rbw, 14)) hoverHint = "Colors, opacity, corners and menu size back to " + baseName;
+		y += 22;
+		// hue / saturation / brightness
+		int[] hues = new int[7];
+		for (int i = 0; i < 7; i++) hues[i] = ThemePreset.fromHsb(i / 6f, 1f, 1f);
+		y += hsbRow(g, cfg, "H", Math.round(editH * 360) + "°", editH, hues, x, y, w, v -> editH = (float) Math.min(0.9999, v));
+		y += hsbRow(g, cfg, "S", Math.round(editS * 100) + "%", editS,
+				new int[] {ThemePreset.fromHsb(editH, 0, editB), ThemePreset.fromHsb(editH, 1, editB)}, x, y, w, v -> editS = (float) v);
+		y += hsbRow(g, cfg, "B", Math.round(editB * 100) + "%", editB,
+				new int[] {0xFF000000, ThemePreset.fromHsb(editH, editS, 1)}, x, y, w, v -> editB = (float) v);
+		// live preview of the whole theme in miniature
+		y += 2;
+		ThemePreset p = cfg.customPreset();
+		Theme.beginBatch();
+		Theme.card(g, x + 2, y, w - 4, 34, 8, p.panel(), p.panelEdge());
+		Theme.card(g, x + 8, y + 6, w - 70, 22, 6, p.surface(), p.surfaceEdge());
+		Theme.card(g, x + w - 56, y + 10, 46, 14, 7, p.accent(), p.accentEdge());
+		Theme.endBatch(g);
+		Theme.text(g, font, Theme.fit(font, "Preview text", w - 84), x + 13, y + 9, p.text());
+		Theme.text(g, font, Theme.fit(font, "Dim  ·  faint", w - 84), x + 13, y + 18, p.textDim());
+		Theme.textCentered(g, font, "Play", x + w - 33, y + 13, p.onAccent());
+		y += 40;
+		return y - y0 + 4;
+	}
+
+	private int hsbRow(GuiGraphicsExtractor g, MinigamesConfig cfg, String label, String value, float v, int[] gradient, int x, int y, int w,
+			java.util.function.DoubleConsumer set) {
+		Theme.text(g, font, label, x + 3, y + 1, Theme.TEXT_DIM);
+		int vw = font.width("360°");
+		Theme.text(g, font, value, x + w - 2 - font.width(value), y + 1, Theme.TEXT_DIM);
+		slider(g, "hsb:" + label, x + 14, y + 2, w - 14 - vw - 10, v, gradient, true, d -> {
+			set.accept(d);
+			hsbChanged(cfg);
+		}, cfg::save);
+		return 14;
+	}
+
+	/** Moves the hex box to where the editor drew it this frame, or hides it. */
+	private void placeHexBox() {
+		if (hexBox == null) return;
+		boolean show = settings && hexShown && hexY >= settingsClipTop && hexY + 16 <= settingsClipBottom;
+		hexBox.setX(hexX + 6);
+		hexBox.setY(hexY + 4);
+		hexBox.setWidth(hexW - 10);
+		hexBox.visible = hexBox.active = show;
+		if (!show && hexBox.isFocused()) {
+			hexBox.setFocused(false);
+			if (getFocused() == hexBox) setFocused(null);
+		}
 	}
 
 	private void focusBox(EditBox box) {
@@ -1252,7 +1559,7 @@ public final class MenuScreen extends UiScreen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (settings) settingsScrollTarget -= (float) scrollY * 20;
-		else if (chatTab) chatPanel.scrolled(mouseX, mouseY, scrollY);
+		else if (chatTab) chatPanel.scrolled(toUiX(mouseX), toUiY(mouseY), scrollY);
 		else if (scoreboard) boardScrollTarget -= (float) scrollY * 20;
 		else if (watch) watchScrollTarget -= (float) scrollY * 20;
 		else playerScrollTarget -= (float) scrollY * 20;

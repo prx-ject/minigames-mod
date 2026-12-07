@@ -95,7 +95,7 @@ public final class LeaderboardPanel {
 		String r = "#" + rank;
 		Theme.text(g, font, r, x, y, rankColor);
 		int sw = font.width(s);
-		Theme.text(g, font, s, x + w - sw, y, me ? 0xFFFFFFFF : Theme.TEXT);
+		Theme.text(g, font, s, x + w - sw, y, me ? Theme.TEXT : Theme.TEXT);
 		int nameX = x + Math.max(18, font.width(r) + 5);
 		int right = x + w - sw - 6;
 		if (showWhen && at > 0) {
@@ -106,7 +106,7 @@ public final class LeaderboardPanel {
 				right -= ww + 10;
 			}
 		}
-		Theme.text(g, font, Theme.fit(font, name, right - nameX), nameX, y, me ? 0xFFFFFFFF : Theme.TEXT_DIM);
+		Theme.text(g, font, Theme.fit(font, name, right - nameX), nameX, y, me ? Theme.TEXT : Theme.TEXT_DIM);
 	}
 
 	/** Seconds as "2h 05m", "4m 12s" or "42s". */

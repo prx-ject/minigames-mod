@@ -9,7 +9,6 @@ public final class RpsScreen extends GameScreenBase {
 	public static final int[] CHOICE_COLORS = {0xFFFFB547, 0xFF4FC3F7, 0xFFFF6B9A};
 	/** Slide in, flip, then hold the result this long (ms) before the next throw. */
 	private static final int SLIDE_MS = 350, FLIP_AT = 400, FLIP_MS = 300, REVEAL_MS = 2200;
-	private static final int MY_COLOR = Theme.X_COLOR, THEIR_COLOR = Theme.O_COLOR;
 	private static final int CARD_BACK = 0xFF232838;
 
 	private final RpsSession game;
@@ -40,8 +39,7 @@ public final class RpsScreen extends GameScreenBase {
 	protected void drawContents(GuiGraphicsExtractor g) {
 		long now = MinigamesClient.now();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		header(g, "Rock Paper Scissors", px, py, pw);
 
 		RpsSession.Throw t = game.lastThrow();
@@ -64,8 +62,8 @@ public final class RpsScreen extends GameScreenBase {
 		int mine = game.myScore() - (hidden && t.outcome() == RpsSession.Outcome.WIN ? 1 : 0);
 		int theirs = game.theirScore() - (hidden && t.outcome() == RpsSession.Outcome.LOSS ? 1 : 0);
 
-		drawChip(g, leftX, y, chipW, you(), MY_COLOR, mine, "me");
-		drawChip(g, rightX, y, chipW, game.opponent(), THEIR_COLOR, theirs, "them");
+		drawChip(g, leftX, y, chipW, you(), Theme.X_COLOR, mine, "me");
+		drawChip(g, rightX, y, chipW, game.opponent(), Theme.O_COLOR, theirs, "them");
 		Theme.textCentered(g, font, "Best of 3", px + pw / 2, y + 3, Theme.TEXT_FAINT);
 		String series = game.myMatchWins() + " - " + game.theirMatchWins();
 		Theme.textCentered(g, font, series, px + pw / 2, y + 13, Theme.TEXT_DIM);
@@ -123,9 +121,9 @@ public final class RpsScreen extends GameScreenBase {
 		if (spectating()) {
 			int peek = game.theirPeek();
 			Theme.textCentered(g, font, Theme.fit(font, you() + (picked >= 0 ? " picked " + RpsSession.NAMES[picked] : " is choosing" + dots), pw - 24), cx, y,
-					picked >= 0 ? MY_COLOR : Theme.TEXT_FAINT);
+					picked >= 0 ? Theme.X_COLOR : Theme.TEXT_FAINT);
 			Theme.textCentered(g, font, Theme.fit(font, game.opponent() + (peek >= 0 ? " picked " + RpsSession.NAMES[peek] : " is choosing" + dots), pw - 24), cx, y + 12,
-					peek >= 0 ? THEIR_COLOR : Theme.TEXT_FAINT);
+					peek >= 0 ? Theme.O_COLOR : Theme.TEXT_FAINT);
 			return;
 		}
 		if (picked < 0) {

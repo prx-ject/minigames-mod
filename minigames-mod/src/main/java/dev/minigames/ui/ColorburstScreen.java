@@ -57,8 +57,7 @@ public final class ColorburstScreen extends GameScreenBase {
 		if (picking >= 0 && !game.canPlay(picking)) picking = -1;
 
 		Theme.beginBatch();
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		Theme.card(g, fx, fy, fw, fh, 12, TABLE, TABLE_EDGE);
 		Theme.endBatch(g);
 
@@ -300,7 +299,7 @@ public final class ColorburstScreen extends GameScreenBase {
 		if (hoverHint != null) {
 			int w = font.width(hoverHint) + 12;
 			int hx = Math.max(4, Math.min(mouseX - w / 2, width - w - 4)), hy = mouseY - 20;
-			Theme.card(g, hx, hy, w, 14, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.card(g, hx, hy, w, 14, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, hoverHint, hx + 6, hy + 3, Theme.TEXT_DIM);
 			hoverHint = null;
 		}
@@ -323,7 +322,7 @@ public final class ColorburstScreen extends GameScreenBase {
 		clickable(-10000, -10000, 30000, 30000, () -> picking = -1);
 		Theme.beginBatch();
 		Theme.shadow(g, x, y, w, h, 10, 0.9f);
-		Theme.card(g, x, y, w, h, 10, Theme.PANEL, 0xFF3A4150);
+		Theme.card(g, x, y, w, h, 10, Theme.PANEL, Theme.EDGE_HOVER);
 		float[] hv = new float[4];
 		for (int i = 0; i < 4; i++) {
 			int cx = x + 10 + r + i * (r * 2 + gap), cy = y + 26;

@@ -64,6 +64,20 @@ tasks.register('chatTest', JavaExec) {
 	mainClass = 'dev.minigames.chat.ChatParsingTest'
 }
 
+// Headless check of the theme colour maths and preset readability: gradlew themeTest
+tasks.register('themeTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.ui.ThemeColorsTest'
+}
+
+// Headless check of the item showcase's sanitising: gradlew itemTest
+tasks.register('itemTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.chat.ItemCardTest'
+}
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25

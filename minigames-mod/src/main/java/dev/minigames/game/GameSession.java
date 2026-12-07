@@ -62,6 +62,7 @@ public abstract class GameSession {
 	private List<String> watchers = List.of();
 	/** Spectators: false while the relay is still replaying the match so far. */
 	private boolean live = true;
+	private long stungAt = -100_000;
 
 	// ----- vs AI: the two sessions of a local game pass their messages to each other -----
 	private GameSession peer;
@@ -231,6 +232,11 @@ public abstract class GameSession {
 
 	/** Adds a finished game to the scoreboard, but only for real matches against people. */
 	protected void recordStat(String opponent, Stats.Result result) {
+		// win/lose sting, once per result (group games record one result per opponent)
+		if ((info.kind() == Kind.PLAY || info.kind() == Kind.AI || info.kind() == Kind.SOLO) && MinigamesClient.now() - stungAt > 2500) {
+			stungAt = MinigamesClient.now();
+			dev.minigames.Sounds.sting(result == Stats.Result.WIN ? 1 : result == Stats.Result.LOSS ? -1 : 0);
+		}
 		if (info.kind() != Kind.PLAY) return;
 		Stats.record(opponent, game().id(), result);
 	}

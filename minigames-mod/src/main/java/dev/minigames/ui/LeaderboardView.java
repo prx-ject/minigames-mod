@@ -97,7 +97,7 @@ final class LeaderboardView {
 		float lit = Math.max(hv, openAnim);
 		Theme.beginBatch();
 		Theme.card(g, bx, by, bw, BTN_H, 6, Theme.lerp(Theme.PANEL, Theme.SURFACE_HOVER, lit),
-				Theme.lerp(Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv), c.accent(), 0.6f * openAnim));
+				Theme.lerp(Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv), c.accent(), 0.6f * openAnim));
 		Theme.dot(g, bx + 10, by + BTN_H / 2, 3, c.accent());
 		chevron(g, bx + bw - 14, by + BTN_H / 2, openAnim > 0.5f, Theme.lerp(Theme.TEXT_FAINT, Theme.TEXT, lit));
 		Theme.endBatch(g);
@@ -223,7 +223,7 @@ final class LeaderboardView {
 		g.enableScissor(mx - 8, my - 2, mx + menuW + 8, my + visH + 8);
 		Theme.beginBatch();
 		Theme.shadow(g, mx, my, menuW, menuH, 8, 0.9f * e);
-		Theme.card(g, mx, my, menuW, menuH, 8, Theme.SURFACE, 0xFF3A4150);
+		Theme.card(g, mx, my, menuW, menuH, 8, Theme.SURFACE, Theme.EDGE_HOVER);
 		for (int i = 0; i < n; i++) {
 			Choice c = CHOICES.get(i);
 			if (c == sel) Theme.roundRect(g, ix[i], iy[i], iw[i], ITEM_H, 4, Theme.alpha(c.accent(), 0.24f));
@@ -234,7 +234,7 @@ final class LeaderboardView {
 		for (int h = 0; h < hn; h++) Theme.text(g, font, headText[h], heads[h * 2] + 4, heads[h * 2 + 1] + 3, Theme.TEXT_FAINT);
 		for (int i = 0; i < n; i++) {
 			Choice c = CHOICES.get(i);
-			int color = c == sel ? 0xFFFFFFFF : Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]);
+			int color = c == sel ? Theme.TEXT : Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]);
 			Theme.text(g, font, Theme.fit(font, c.item(), iw[i] - 18), ix[i] + 15, iy[i] + 3, color);
 		}
 		g.disableScissor();

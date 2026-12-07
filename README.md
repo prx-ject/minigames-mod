@@ -372,11 +372,95 @@ Chat history lives in `chat.json` next to `server.js` on the relay (delete it to
 
 **Settings** (Settings tab, under **CHAT**; the right column scrolls):
 
-- **Show chat messages in Minecraft chat** (off by default): relay chat lines also appear in your
-  Minecraft chat as `[Minigames] Name: text`. Only you see them; nothing is sent to the server.
+- **Mirror Minigames chat into Minecraft chat** (on by default since 1.18.0, replacing 1.17's "Show
+  chat messages in Minecraft chat"): see the chat switch below.
+- **Minecraft chat starts in Minigames** (off by default): see the chat switch below.
 - **Chat notifications** (on by default): a pop-up and a sound when a message arrives while the Chat
   tab isn't open.
 - **Play GIFs** (on by default): off shows each GIF's first frame only.
+
+## Server | Minigames switch in Minecraft's chat (1.18.0)
+
+Open Minecraft's own chat (**T**) and a small **Server | Minigames** pill sits just above the right
+end of the input box. Click it, or press **Tab** while the box is empty, to switch where Enter sends.
+
+- **Server** (the default): everything works exactly as in vanilla.
+- **Minigames**: the box gets a coloured edge, and Enter sends what you typed to the Minigames chat
+  instead of the server. Text starting with `/` still goes to the server as a command, except
+  `/msg Name text` and `/w Name text` (Minigames DMs, as in the Chat tab) and the `/mg` commands.
+- The mode is remembered until you switch back. **Settings > CHAT > Minecraft chat starts in
+  Minigames** picks the mode it starts in when the game launches.
+- **Both chats show together:** with **Mirror Minigames chat into Minecraft chat** on (the default),
+  every Minigames message also appears in Minecraft's chat as `[MG] Name: text`, in the sender's
+  colour; nothing is filtered out. Emoji show as their `:shortcode:`, GIFs as `[GIF: title]` and
+  items as `[Item Name]` (hover it for the tooltip). Your own messages come back from the relay and
+  show once. Turn mirroring off and only the lines you send from Minecraft's chat are shown there.
+- Only you see mirrored lines; nothing is sent to the Minecraft server.
+
+`/mg` commands (in Minecraft's chat in Minigames mode, or in the Chat tab):
+
+- `/mg item [message]`: shows your held item in the Minigames chat, with an optional message.
+- `/mg chat`: opens the Chat tab.
+- `/mg help`: lists these.
+
+Built on Fabric's screen events, without a mixin into the chat screen, so chat mods (ChatHeads,
+ClickThrough and others) keep working.
+
+## Item showcase (1.18.0)
+
+Show off an item in the Minigames chat:
+
+- Bind **Show item in Minigames chat** in Options > Controls > Key Binds > Minigames (unbound by
+  default). Hover an item in any inventory or container (chest, creative tab, furnace...) and press
+  it; with nothing hovered, or outside any screen, it shows your main hand item. It does nothing while
+  you're typing in a search box.
+- Or type `/mg item` (see above), or click the item button left of the emoji button in the Chat tab
+  (it shows your held item; anything typed in the box is sent as the message, and a `/msg Name` DM
+  sends the item to that player only).
+
+Only plain data is sent: the item id, its display name, count, up to 16 tooltip lines as plain text
+(enchantments, lore), durability, rarity and whether it glints. Never NBT or data components. The
+relay cleans it again before passing it on.
+
+In the Chat tab the item shows as a compact card: the real item icon (with the glint), its name in
+its rarity colour, the count and a durability bar. Hover the card for the full tooltip. In Minecraft's
+chat it shows as `[Item Name]` with the tooltip on hover.
+
+**Relay:** needs a relay with item support (the current `server.js` in `minigames-relay`). An older
+relay drops item messages without a word.
+
+## Sounds (1.18.0)
+
+**Settings > SOUNDS** controls every sound the mod plays:
+
+- **Volume**: a master slider for all Minigames sounds, 0-100% (0 mutes them all).
+- Switches for **UI clicks**, **Your-turn alert** (the other player moved, draw offers), **Chat
+  message ping**, **@mention ding**, **Game sounds** (cards, pieces, Snake and Updraft effects),
+  **Win / lose stings** (new: a short jingle when a match ends, also against the computer) and
+  **Invite alerts** (challenges, group invites and a match starting). All on by default; hover a
+  switch for what it covers.
+
+## Themes (1.18.0)
+
+**Settings > THEMES** changes the look of every Minigames screen at once: the menu, all games, the
+chat, the leaderboards, the pinned view and the pop-up notices.
+
+- Presets, each shown as a small swatch with a mini preview: **Midnight** (the original look),
+  **Abyss** (deep blue), **Forest** (green), **Ember** (warm orange/red), **Sakura** (pink), **Mono**
+  (greyscale), **Light** (a bright theme with dark text) and **High contrast**.
+- **Custom**: pick it and an editor opens under the swatches. Choose **Accent**, **Background** or
+  **Text**, then set it with the hue, saturation and brightness sliders or type a hex code such as
+  `#7C5CFF`. The whole menu is the live preview (plus a small preview card in the editor). Custom
+  starts from the theme you had picked; **Reset to ...** puts that theme's colours (and the three
+  sliders below) back. Text that would be unreadable on your background is swapped for a readable one.
+- **Panel opacity** (40-100%): see the world through the panels.
+- **Corner roundness** (0-12): square to fully rounded corners.
+- **Menu size** (90-125%): the size of the Minigames menu only (games keep their size). Applies when
+  you let go of the slider.
+
+Everything is saved in `config/minigames.json` (`theme`, `customAccent`, `customBackground`,
+`customText`, `panelOpacity`, `cornerRadius`, `menuScale`). Board art such as playing cards, chess
+squares and Battleship water keeps its own colours.
 
 ## Wordweave word list
 

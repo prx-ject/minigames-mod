@@ -11,7 +11,6 @@ import dev.minigames.MinigamesConfig;
 import dev.minigames.game.SnakeSim;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 
 /**
@@ -95,8 +94,7 @@ public final class SnakeScreen extends UiScreen {
 		tickSim();
 		layout();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 12, 1f);
-		Theme.card(g, px, py, pw, ph, 12, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 12);
 
 		Theme.textScaled(g, font, "Snake", px + 16, py + 14, 1.35f, Theme.TEXT);
 		String sub = paused ? "Paused" : sim.phase() == SnakeSim.Phase.RUNNING ? "Esc to pause" : "Solo  ·  beat your best";
@@ -436,7 +434,7 @@ public final class SnakeScreen extends UiScreen {
 	}
 
 	private static void sound(net.minecraft.sounds.SoundEvent event, float pitch, float volume) {
-		net.minecraft.client.Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event, pitch, volume));
+		dev.minigames.Sounds.game(event, pitch, volume);
 	}
 
 	// ----- input -----

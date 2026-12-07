@@ -67,16 +67,18 @@ public final class WordweaveScreen extends GameScreenBase {
 	}
 
 	/** Seat colors: you are always the first; the others follow in seat order. */
-	private static final int[] SEAT_COLORS = {Theme.X_COLOR, Theme.O_COLOR, 0xFF3DDC97, 0xFFFFB547};
+	private static int[] seatColors() {
+		return new int[] {Theme.X_COLOR, Theme.O_COLOR, Theme.GREEN, Theme.AMBER};
+	}
 
 	private int seatColor(int idx) {
-		if (game.meIndex() < 0) return SEAT_COLORS[idx % SEAT_COLORS.length];
-		if (idx == game.meIndex()) return SEAT_COLORS[0];
+		if (game.meIndex() < 0) return seatColors()[idx % seatColors().length];
+		if (idx == game.meIndex()) return seatColors()[0];
 		int k = 1;
 		for (int i = 0; i < idx; i++) {
 			if (i != game.meIndex()) k++;
 		}
-		return SEAT_COLORS[Math.min(k, SEAT_COLORS.length - 1)];
+		return seatColors()[Math.min(k, seatColors().length - 1)];
 	}
 
 	@Override
@@ -196,8 +198,7 @@ public final class WordweaveScreen extends GameScreenBase {
 		for (int i = 0; i < shown.length; i++) shown[i] = Theme.approach(shown[i], game.seats().get(i).score(), dt, 6f);
 
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		header(g, "Wordweave", px, py, pw);
 		drawBoard(g, now);
 		if (spectating()) {

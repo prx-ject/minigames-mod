@@ -56,8 +56,7 @@ public final class BlackjackScreen extends GameScreenBase {
 
 		// ----- shapes: panel, felt, seat areas, chips, badges -----
 		Theme.beginBatch();
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		Theme.card(g, fx, fy, fw, fh, 12, FELT, FELT_EDGE);
 		// the arc line where the house's rule is printed
 		Theme.roundRect(g, fx + 40, fy + 70, fw - 80, 1, 0, FELT_LINE);

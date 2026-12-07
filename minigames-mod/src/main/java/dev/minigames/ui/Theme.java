@@ -6,27 +6,112 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-/** Colors and drawing helpers for the dark, rounded look. All colors are ARGB. */
+/**
+ * Colors and drawing helpers for the rounded look. All colors are ARGB. The color fields hold the
+ * active theme ({@link #apply}); every screen reads them each frame, so a switch shows at once.
+ */
 public final class Theme {
-	public static final int BACKDROP_TOP = 0xC0050608;
-	public static final int BACKDROP_BOTTOM = 0xE0050608;
-	public static final int PANEL = 0xFF14161B;
-	public static final int PANEL_EDGE = 0xFF252933;
-	public static final int SURFACE = 0xFF1B1E25;
-	public static final int SURFACE_HOVER = 0xFF242833;
-	public static final int SURFACE_EDGE = 0xFF2C313C;
-	public static final int TEXT = 0xFFE9EBF1;
-	public static final int TEXT_DIM = 0xFF9097A6;
-	public static final int TEXT_FAINT = 0xFF5D6472;
-	public static final int ACCENT = 0xFF7C5CFF;
-	public static final int ACCENT_HOVER = 0xFF9479FF;
-	public static final int X_COLOR = 0xFF4FC3F7;
-	public static final int O_COLOR = 0xFFFF6B9A;
-	public static final int GREEN = 0xFF3DDC97;
-	public static final int AMBER = 0xFFFFB547;
-	public static final int RED = 0xFFFF5C5C;
+	public static int BACKDROP_TOP, BACKDROP_BOTTOM;
+	public static int PANEL, PANEL_EDGE;
+	public static int SURFACE, SURFACE_HOVER, SURFACE_EDGE;
+	/** Edge of a hovered surface (was 0xFF3A4150). */
+	public static int EDGE_HOVER;
+	/** Off switch tracks and empty progress bars. */
+	public static int TRACK;
+	/** Placeholder boxes such as a loading GIF. */
+	public static int PLACEHOLDER;
+	/** Hover tooltips and small floating tags. */
+	public static int TOOLTIP;
+	public static int TEXT, TEXT_DIM, TEXT_FAINT;
+	public static int ACCENT, ACCENT_HOVER, ACCENT_EDGE;
+	/** Text drawn on top of the accent color. */
+	public static int ON_ACCENT;
+	public static int X_COLOR, O_COLOR, GREEN, AMBER, RED;
+
+	private static ThemePreset active = ThemePreset.MIDNIGHT;
+	/** Main panels' opacity, 0.4..1. */
+	private static float panelAlpha = 1f;
+	/** Corner radius scale for cards and buttons, 0..1 (1 = as designed). */
+	private static float roundness = 1f;
+
+	static {
+		apply(ThemePreset.MIDNIGHT, 100, 12);
+	}
 
 	private Theme() {
+	}
+
+	/** Makes a theme the active one. opacityPct 40..100, corners 0..12 (12 = the original roundness). */
+	public static void apply(ThemePreset p, int opacityPct, int corners) {
+		active = p;
+		BACKDROP_TOP = p.backdropTop();
+		BACKDROP_BOTTOM = p.backdropBottom();
+		PANEL = p.panel();
+		PANEL_EDGE = p.panelEdge();
+		SURFACE = p.surface();
+		SURFACE_HOVER = p.surfaceHover();
+		SURFACE_EDGE = p.surfaceEdge();
+		EDGE_HOVER = p.edgeHover();
+		TRACK = p.track();
+		PLACEHOLDER = p.placeholder();
+		TOOLTIP = p.tooltip();
+		TEXT = p.text();
+		TEXT_DIM = p.textDim();
+		TEXT_FAINT = p.textFaint();
+		ACCENT = p.accent();
+		ACCENT_HOVER = p.accentHover();
+		ACCENT_EDGE = p.accentEdge();
+		ON_ACCENT = p.onAccent();
+		X_COLOR = p.xColor();
+		O_COLOR = p.oColor();
+		GREEN = p.green();
+		AMBER = p.amber();
+		RED = p.red();
+		panelAlpha = Math.max(40, Math.min(100, opacityPct)) / 100f;
+		roundness = Math.max(0, Math.min(12, corners)) / 12f;
+	}
+
+	/** Applies what the config asks for (preset or custom colors, opacity, corners). */
+	public static void applyConfig(dev.minigames.MinigamesConfig cfg) {
+		if (cfg == null) return;
+		apply(cfg.themePreset(), cfg.panelOpacity, cfg.cornerRadius);
+	}
+
+	public static ThemePreset active() {
+		return active;
+	}
+
+	/** True for a light theme (dark text on a bright panel). */
+	public static boolean light() {
+		return active.light();
+	}
+
+	/** Color of an item name by rarity ("common", "uncommon", "rare", "epic"), readable on the active theme. */
+	public static int rarity(String r) {
+		boolean l = light();
+		return switch (r == null ? "" : r) {
+			case "uncommon" -> l ? 0xFF9A7A00 : 0xFFFFFF55;
+			case "rare" -> l ? 0xFF00899A : 0xFF55FFFF;
+			case "epic" -> l ? 0xFFA020B0 : 0xFFFF55FF;
+			default -> TEXT;
+		};
+	}
+
+	/** Red-tinted fill, edge and text for error pills. */
+	public static int errorFill() {
+		return lerp(PANEL, RED, light() ? 0.14f : 0.16f);
+	}
+
+	public static int errorEdge() {
+		return lerp(PANEL, RED, 0.42f);
+	}
+
+	public static int errorText() {
+		return lerp(RED, TEXT, light() ? 0.1f : 0.45f);
+	}
+
+	private static int radius(int r) {
+		return roundness >= 1f ? r : Math.round(r * roundness);
 	}
 
 	// ----- color math -----
@@ -131,15 +216,56 @@ public final class Theme {
 		submit(g);
 	}
 
-	/** Rounded rectangle with a 1px border. Use opaque colors. */
+	/** A 1px rounded outline (fill-free), for see-through panels. */
+	private static void addOutline(Shapes s, int x, int y, int w, int h, int r, int color) {
+		if (w <= 0 || h <= 0) return;
+		r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+		s.quad(x + r, y, x + w - r, y + 1, color);
+		s.quad(x + r, y + h - 1, x + w - r, y + h, color);
+		s.quad(x, y + r, x + 1, y + h - r, color);
+		s.quad(x + w - 1, y + r, x + w, y + h - r, color);
+		if (r == 0) return;
+		int[] in = cornerInsets(r);
+		for (int i = 0; i < r; i++) {
+			int a = in[i];
+			int b = i == 0 ? r : Math.max(a + 1, in[i - 1]);
+			s.quad(x + a, y + i, x + b, y + i + 1, color);
+			s.quad(x + w - b, y + i, x + w - a, y + i + 1, color);
+			s.quad(x + a, y + h - i - 1, x + b, y + h - i, color);
+			s.quad(x + w - b, y + h - i - 1, x + w - a, y + h - i, color);
+		}
+	}
+
+	/** Rounded rectangle with a 1px border. Use opaque colors (see {@link #panel} for see-through ones). */
 	public static void card(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int fill, int edge) {
+		r = radius(r);
 		addRoundRect(SHAPES, x, y, w, h, r, edge);
 		addRoundRect(SHAPES, x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), fill);
 		submit(g);
 	}
 
+	/**
+	 * A screen's main panel: drop shadow plus the panel card, see-through by the theme's panel
+	 * opacity. One element.
+	 */
+	public static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h, int r) {
+		int rr = radius(r);
+		for (int i = 6; i >= 1; i--) {
+			addRoundRect(SHAPES, x - i, y - i + 3, w + i * 2, h + i * 2, rr + i, Math.round(10 * panelAlpha) << 24);
+		}
+		if (panelAlpha >= 1f) {
+			addRoundRect(SHAPES, x, y, w, h, rr, PANEL_EDGE);
+			addRoundRect(SHAPES, x + 1, y + 1, w - 2, h - 2, Math.max(0, rr - 1), PANEL);
+		} else {
+			addOutline(SHAPES, x, y, w, h, rr, PANEL_EDGE);
+			addRoundRect(SHAPES, x + 1, y + 1, w - 2, h - 2, Math.max(0, rr - 1), alpha(PANEL, panelAlpha));
+		}
+		submit(g);
+	}
+
 	/** Soft drop shadow under a panel. */
 	public static void shadow(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, float strength) {
+		r = radius(r);
 		for (int i = 6; i >= 1; i--) {
 			int a = Math.round(10 * strength);
 			addRoundRect(SHAPES, x - i, y - i + 3, w + i * 2, h + i * 2, r + i, a << 24);

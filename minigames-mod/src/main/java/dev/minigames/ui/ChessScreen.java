@@ -77,8 +77,7 @@ public final class ChessScreen extends GameScreenBase {
 	protected void drawContents(GuiGraphicsExtractor g) {
 		long now = MinigamesClient.now();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		header(g, "Chess", px, py, pw);
 		if (game.isOver() || !game.isMyTurn()) {
 			selected = -1;

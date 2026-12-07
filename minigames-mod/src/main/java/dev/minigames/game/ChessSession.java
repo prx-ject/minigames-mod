@@ -245,7 +245,7 @@ public final class ChessSession extends GameSession {
 			case "draw_offer" -> {
 				if (!over) {
 					theyOfferedDraw = true;
-					MinigamesClient.playSound(true);
+					dev.minigames.Sounds.gameAlert();
 				}
 			}
 			case "draw_accept" -> {

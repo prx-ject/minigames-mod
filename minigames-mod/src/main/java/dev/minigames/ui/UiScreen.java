@@ -76,15 +76,49 @@ public abstract class UiScreen extends Screen {
 		return getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.isFocused() && box.visible;
 	}
 
+	/**
+	 * Extra size for this screen's whole UI (1 = normal), scaled about the screen centre. Mouse
+	 * positions are converted, so layout code works in the unscaled coordinates.
+	 */
+	protected float uiScale() {
+		return 1f;
+	}
+
+	/** Screen coordinate to UI coordinate (undoing {@link #uiScale}). */
+	protected double toUiX(double x) {
+		float s = uiScale();
+		return s == 1f ? x : (x - width / 2.0) / s + width / 2.0;
+	}
+
+	protected double toUiY(double y) {
+		float s = uiScale();
+		return s == 1f ? y : (y - height / 2.0) / s + height / 2.0;
+	}
+
+	/** Mouse position in real screen coordinates, for vanilla tooltips. */
+	protected int rawMouseX, rawMouseY;
+
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		long now = MinigamesClient.now();
 		dt = Math.min(0.1f, (now - lastFrame) / 1000f);
 		lastFrame = now;
+		rawMouseX = mouseX;
+		rawMouseY = mouseY;
+		float ui = uiScale();
+		mouseX = (int) Math.floor(toUiX(mouseX));
+		mouseY = (int) Math.floor(toUiY(mouseY));
 		this.mouseX = mouseX;
 		this.mouseY = mouseY;
 		hits.clear();
+		sliders.clear();
 
+		if (ui != 1f) {
+			g.pose().pushMatrix();
+			g.pose().translate(width / 2f, height / 2f);
+			g.pose().scale(ui, ui);
+			g.pose().translate(-width / 2f, -height / 2f);
+		}
 		float p = openProgress();
 		float scale = 0.94f + 0.06f * p;
 		g.pose().pushMatrix();
@@ -96,6 +130,84 @@ public abstract class UiScreen extends Screen {
 		g.pose().popMatrix();
 
 		super.extractRenderState(g, mouseX, mouseY, partialTick); // vanilla widgets such as text boxes
+		if (ui != 1f) g.pose().popMatrix();
+	}
+
+	// ----- sliders (immediate mode, like buttons) -----
+
+	private record SliderHit(int x, int y, int w, int h, java.util.function.DoubleConsumer set, Runnable done) {
+	}
+
+	private final List<SliderHit> sliders = new ArrayList<>();
+	private SliderHit dragging;
+
+	/**
+	 * A horizontal slider: a track with an optional gradient, the filled part and a knob. value is
+	 * 0..1; set gets the new 0..1 value while dragging, done runs when the mouse is let go.
+	 */
+	protected void slider(GuiGraphicsExtractor g, String key, int x, int y, int w, float value, int[] gradient, boolean enabled,
+			java.util.function.DoubleConsumer set, Runnable done) {
+		value = Theme.clamp(value);
+		boolean hov = enabled && isHovered(x - 4, y - 5, w + 8, 14);
+		boolean active = dragging != null && dragging.x() == x - 4 && dragging.y() == y - 5;
+		float hv = hoverAnim("slider:" + key, hov || active);
+		int ty = y + 1, th = 4;
+		Theme.beginBatch();
+		if (gradient != null && gradient.length >= 2) {
+			int segs = Math.max(1, Math.min(24, w / 4));
+			for (int i = 0; i < segs; i++) {
+				int sx = x + w * i / segs, ex = x + w * (i + 1) / segs;
+				float f = (i + 0.5f) / segs * (gradient.length - 1);
+				int a = Math.min(gradient.length - 2, (int) f);
+				Theme.roundRect(g, sx, ty, ex - sx, th, 0, Theme.lerp(gradient[a], gradient[a + 1], f - a));
+			}
+		} else {
+			Theme.roundRect(g, x, ty, w, th, 2, Theme.TRACK);
+			Theme.roundRect(g, x, ty, Math.round(w * value), th, 2, enabled ? Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv) : Theme.TEXT_FAINT);
+		}
+		int kx = x + Math.round(w * value);
+		int kr = 3 + Math.round(hv);
+		Theme.dot(g, kx, ty + th / 2, kr + 1, Theme.light() ? Theme.TEXT_DIM : 0xFF000000);
+		Theme.dot(g, kx, ty + th / 2, kr, enabled ? 0xFFFFFFFF : Theme.TEXT_FAINT);
+		Theme.endBatch(g);
+		if (enabled && !blocksInput()) sliders.add(new SliderHit(x - 4, y - 5, w + 8, 14, v -> set.accept(v), done));
+	}
+
+	private static double sliderValue(SliderHit s, double mx) {
+		int inner = s.w() - 8;
+		return Math.max(0, Math.min(1, (mx - (s.x() + 4)) / Math.max(1, inner)));
+	}
+
+	/** Only the part of a slider's area that's visible (for sliders inside a scrolling column). */
+	protected void clipSliders(int top, int bottom) {
+		sliders.removeIf(s -> s.y() + s.h() <= top || s.y() >= bottom);
+	}
+
+	private MouseButtonEvent toUi(MouseButtonEvent e) {
+		if (uiScale() == 1f) return e;
+		return new MouseButtonEvent(toUiX(e.x()), toUiY(e.y()), e.buttonInfo());
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		MouseButtonEvent e = toUi(event);
+		if (dragging != null) {
+			dragging.set().accept(sliderValue(dragging, e.x()));
+			return true;
+		}
+		float s = uiScale();
+		return super.mouseDragged(e, dx / s, dy / s);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (dragging != null) {
+			SliderHit d = dragging;
+			dragging = null;
+			if (d.done() != null) d.done().run();
+			return true;
+		}
+		return super.mouseReleased(toUi(event));
 	}
 
 	@Override
@@ -182,27 +294,27 @@ public abstract class UiScreen extends Screen {
 		switch (style) {
 			case PRIMARY -> {
 				fill = Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv);
-				edge = Theme.lerp(0xFF6A4BF0, 0xFFA894FF, hv);
-				textColor = 0xFFFFFFFF;
+				edge = Theme.lerp(Theme.ACCENT_EDGE, Theme.lerp(Theme.ACCENT_HOVER, 0xFFFFFFFF, 0.2f), hv);
+				textColor = Theme.ON_ACCENT;
 			}
 			case SUCCESS -> {
-				fill = Theme.lerp(0xFF1F6B4D, 0xFF268A62, hv);
-				edge = Theme.lerp(0xFF2A8A63, Theme.GREEN, hv);
+				float k = Theme.light() ? 0.9f : 0.4f;
+				fill = Theme.lerp(Theme.lerp(Theme.SURFACE, Theme.GREEN, k), Theme.lerp(Theme.SURFACE, Theme.GREEN, k + 0.1f), hv);
+				edge = Theme.lerp(Theme.lerp(Theme.SURFACE, Theme.GREEN, k + 0.15f), Theme.GREEN, hv);
 				textColor = 0xFFFFFFFF;
 			}
 			case DANGER -> {
-				fill = Theme.lerp(Theme.SURFACE, 0xFF4A1F25, hv);
+				fill = Theme.lerp(Theme.SURFACE, Theme.lerp(Theme.SURFACE, Theme.RED, 0.25f), hv);
 				edge = Theme.lerp(Theme.SURFACE_EDGE, Theme.RED, hv);
-				textColor = Theme.lerp(0xFFFF8A8A, 0xFFFFFFFF, hv);
+				textColor = Theme.lerp(Theme.lerp(Theme.RED, Theme.TEXT, Theme.light() ? 0f : 0.3f), Theme.TEXT, hv);
 			}
 			case GHOST -> {
 				fill = Theme.lerp(Theme.PANEL, Theme.SURFACE_HOVER, hv);
-				edge = Theme.lerp(Theme.PANEL, Theme.SURFACE_EDGE, hv);
-				textColor = Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv);
+				edge = Theme.lerp(Theme.PANEL, Theme.SURFACE_EDGE, hv);				textColor = Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv);
 			}
 			default -> {
 				fill = Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv);
-				edge = Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv);
+				edge = Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
 				textColor = Theme.TEXT;
 			}
 		}
@@ -223,6 +335,18 @@ public abstract class UiScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		event = toUi(event);
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			for (int i = sliders.size() - 1; i >= 0; i--) {
+				SliderHit s = sliders.get(i);
+				if (event.x() >= s.x() && event.x() < s.x() + s.w() && event.y() >= s.y() && event.y() < s.y() + s.h()) {
+					dragging = s;
+					setFocused(null);
+					s.set().accept(sliderValue(s, event.x()));
+					return true;
+				}
+			}
+		}
 		if (super.mouseClicked(event, doubleClick)) return true;
 		double mx = event.x(), my = event.y();
 		// "Attack and use outside the board": clicks on the world around the panel
@@ -232,7 +356,7 @@ public abstract class UiScreen extends Screen {
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hit h = hits.get(i);
 			if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
-				MinigamesClient.click();
+				dev.minigames.Sounds.click();
 				h.action.run();
 				return true;
 			}

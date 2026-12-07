@@ -22,7 +22,9 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 	private static final int STEEL = 0xFF8A93A6;
 	private static final int MISS_COLOR = 0xFF6B7A99;
 	private static final int HIT_COLOR = 0xFFFF5C5C;
-	private static final int[] TEAM_COLORS = {Theme.X_COLOR, Theme.O_COLOR};
+	private static int[] teamColors() {
+		return new int[] {Theme.X_COLOR, Theme.O_COLOR};
+	}
 
 	private final BattleshipTeamSession game;
 	private int px, py, pw, ph;
@@ -50,8 +52,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 	protected void drawContents(GuiGraphicsExtractor g) {
 		long now = MinigamesClient.now();
 		panel(px, py, pw, ph);
-		Theme.shadow(g, px, py, pw, ph, 14, 1f);
-		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 14);
 		header(g, "Battleship 2v2", px, py, pw);
 		if (game.phase() != Phase.TEAMS) drawScore(g);
 		if (spectating()) {
@@ -64,7 +65,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		if (hint != null) {
 			int w = font.width(hint) + 12;
 			int hx = Math.min(mouseX + 8, width - w - 4), hy = mouseY - 18;
-			Theme.card(g, hx, hy, w, 14, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.card(g, hx, hy, w, 14, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, hint, hx + 6, hy + 3, Theme.TEXT_DIM);
 			hint = null;
 		}
@@ -74,9 +75,9 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		String a = "Team A " + game.teamWins(0), mid = "  -  ", b = game.teamWins(1) + " Team B";
 		int w = font.width(a + mid + b);
 		int x = px + pw / 2 - w / 2, y = py + 18;
-		Theme.text(g, font, a, x, y, TEAM_COLORS[0]);
+		Theme.text(g, font, a, x, y, teamColors()[0]);
 		Theme.text(g, font, mid, x + font.width(a), y, Theme.TEXT_FAINT);
-		Theme.text(g, font, b, x + font.width(a + mid), y, TEAM_COLORS[1]);
+		Theme.text(g, font, b, x + font.width(a + mid), y, teamColors()[1]);
 	}
 
 	// ----- spectating: both team boards with every fleet -----
@@ -90,7 +91,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			for (Member m : game.members()) {
 				int t = game.pickedTeam(m);
 				String line = m.name() + ": " + (t < 0 ? "picking" : BattleshipTeamSession.TEAM_NAMES[t]) + (game.isReady(m) ? "  (ready)" : "") + (m.active() ? "" : "  (left)");
-				Theme.textCentered(g, font, Theme.fit(font, line, pw - 40), cx, y, t < 0 ? Theme.TEXT_FAINT : TEAM_COLORS[t]);
+				Theme.textCentered(g, font, Theme.fit(font, line, pw - 40), cx, y, t < 0 ? Theme.TEXT_FAINT : teamColors()[t]);
 				y += 14;
 			}
 			if (session.isEnded()) ended(g);
@@ -111,7 +112,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			x -= chipW + 6;
 		}
 		if (game.phase() == Phase.BATTLE) {
-			Theme.textCentered(g, font, Theme.fit(font, turnBanner(), pw - 24), cx, py + 66, TEAM_COLORS[game.turnTeam()]);
+			Theme.textCentered(g, font, Theme.fit(font, turnBanner(), pw - 24), cx, py + 66, teamColors()[game.turnTeam()]);
 		} else if (game.phase() == Phase.PLACING) {
 			List<String> waiting = new ArrayList<>();
 			for (Member m : game.members()) {
@@ -129,12 +130,12 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		int gy = top;
 		for (int t = 0; t < 2; t++) {
 			boolean turn = game.phase() == Phase.BATTLE && game.turnTeam() != t; // the board being shot at
-			Theme.text(g, font, BattleshipTeamSession.TEAM_NAMES[t].toUpperCase() + (turn ? "  ·  under fire" : ""), bx[t] - 3, gy - 13, TEAM_COLORS[t]);
+			Theme.text(g, font, BattleshipTeamSession.TEAM_NAMES[t].toUpperCase() + (turn ? "  ·  under fire" : ""), bx[t] - 3, gy - 13, teamColors()[t]);
 		}
 		Theme.beginBatch();
 		for (int t = 0; t < 2; t++) {
 			int ox = bx[t];
-			water(g, ox, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, TEAM_COLORS[t], 0.35f));
+			water(g, ox, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, teamColors()[t], 0.35f));
 			for (Member m : game.team(t)) {
 				if (!m.active() && !m.committed()) continue;
 				for (int i = 0; i < BattleshipTeamSession.SHIPS; i++) {
@@ -194,7 +195,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			String text = game.forfeit() ? BattleshipTeamSession.TEAM_NAMES[Math.max(0, game.winner())] + " wins: the other team left"
 					: Boolean.FALSE.equals(game.verified()) ? "A board didn't verify"
 					: BattleshipTeamSession.TEAM_NAMES[Math.max(0, game.winner())] + " sank the other fleet!";
-			statusText(g, text, game.winner() >= 0 ? TEAM_COLORS[game.winner()] : Theme.TEXT, true, game.overAt(), cx, sy - 4, pw - 24);
+			statusText(g, text, game.winner() >= 0 ? teamColors()[game.winner()] : Theme.TEXT, true, game.overAt(), cx, sy - 4, pw - 24);
 		}
 		drawNotice(g, cx, sy + 20);
 	}
@@ -203,7 +204,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 	private int color(Member m) {
 		int t = m.team() >= 0 ? m.team() : game.pickedTeam(m);
 		if (t < 0) return Theme.TEXT_DIM;
-		int base = TEAM_COLORS[t];
+		int base = teamColors()[t];
 		for (Member o : game.members()) {
 			int ot = o.team() >= 0 ? o.team() : game.pickedTeam(o);
 			if (o == m) return base;
@@ -240,7 +241,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		int cardW = (pw - 32 - 16) / 2, cardH = 92, cy = py + 62;
 		for (int t = 0; t < 2; t++) {
 			int x = px + 16 + t * (cardW + 16);
-			int tc = TEAM_COLORS[t];
+			int tc = teamColors()[t];
 			boolean mine = game.pickedTeam(me) == t;
 			int count = game.teamCount(t);
 			boolean canJoin = !locked && !mine && count < 2;
@@ -387,7 +388,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		int gx = px + 16 + 3, gy = top + 3;
 		boolean locked = me.locked() || session.isEnded() || !me.active();
 		if (locked) carrying = -1;
-		int tc = TEAM_COLORS[game.myTeam()];
+		int tc = teamColors()[game.myTeam()];
 
 		Theme.text(g, font, "YOUR TEAM'S BOARD", gx - 3, top - 12, tc);
 		int hoverCell = gridCell(gx, gy, cell);
@@ -454,7 +455,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			boolean placed = me.ship(i).placed();
 			boolean hov = !locked && isHovered(lx, ly, lw, 18);
 			float hv = hoverAnim("row" + i, hov);
-			int edge = carrying == i ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, 0xFF3A4150, hv);
+			int edge = carrying == i ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
 			Theme.beginBatch();
 			Theme.card(g, lx, ly, lw, 18, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
 			int size = BattleshipSession.SHIP_SIZES[i];
@@ -566,7 +567,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 
 	private void rosterChip(GuiGraphicsExtractor g, Member m, int x, int y, int w) {
 		boolean turn = game.phase() == Phase.BATTLE && m.team() == game.turnTeam() && m.active();
-		int edge = turn ? Theme.lerp(Theme.SURFACE_EDGE, TEAM_COLORS[m.team()], 0.7f) : Theme.SURFACE_EDGE;
+		int edge = turn ? Theme.lerp(Theme.SURFACE_EDGE, teamColors()[m.team()], 0.7f) : Theme.SURFACE_EDGE;
 		Theme.card(g, x, y, w, 20, 10, Theme.SURFACE, edge);
 		Theme.dot(g, x + 10, y + 10, 4, m.active() ? color(m) : Theme.SURFACE_EDGE);
 		int afloat = 0;
@@ -611,7 +612,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		Member me = game.meMember(), mate = game.mate();
 		if (game.phase() == Phase.BATTLE) {
 			boolean ours = game.turnTeam() == my;
-			Theme.textCentered(g, font, Theme.fit(font, turnBanner(), pw - 24), cx, py + 66, ours ? TEAM_COLORS[my] : Theme.TEXT_DIM);
+			Theme.textCentered(g, font, Theme.fit(font, turnBanner(), pw - 24), cx, py + 66, ours ? teamColors()[my] : Theme.TEXT_DIM);
 		}
 
 		int top = py + 92;
@@ -627,9 +628,9 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		enX += slide;
 		boolean canFire = game.canFire();
 
-		Theme.text(g, font, "YOUR TEAM", myX - 3, gy - 13, TEAM_COLORS[my]);
+		Theme.text(g, font, "YOUR TEAM", myX - 3, gy - 13, teamColors()[my]);
 		String enLabel = BattleshipTeamSession.TEAM_NAMES[en].toUpperCase() + (canFire ? "  ·  your shot" : "");
-		Theme.text(g, font, enLabel, enX - 3, gy - 13, canFire ? TEAM_COLORS[my] : TEAM_COLORS[en]);
+		Theme.text(g, font, enLabel, enX - 3, gy - 13, canFire ? teamColors()[my] : teamColors()[en]);
 
 		int myHover = gridCell(myX, gy, cell), enHover = gridCell(enX, gy, cell);
 		boolean canAim = canFire && enHover >= 0 && game.cellState(en, enHover) == BattleshipTeamSession.NONE && !game.pendingAt(enHover);
@@ -638,7 +639,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 
 		Theme.beginBatch();
 		// your team's board: both fleets, enemy shots
-		water(g, myX, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, TEAM_COLORS[my], 0.35f));
+		water(g, myX, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, teamColors()[my], 0.35f));
 		for (Member m : new Member[] {me, mate}) {
 			if (m == null || !m.committed()) continue;
 			for (int i = 0; i < BattleshipTeamSession.SHIPS; i++) {
@@ -657,7 +658,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		}
 
 		// enemy board: revealed fleets at the end, your team's shots, crosshairs
-		water(g, enX, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, TEAM_COLORS[en], 0.35f));
+		water(g, enX, gy, cell, Theme.lerp(Theme.SURFACE_EDGE, teamColors()[en], 0.35f));
 		if (Boolean.TRUE.equals(game.verified())) {
 			float fade = Theme.clamp((now - game.overAt()) / 600f);
 			for (Member m : game.team(en)) {
@@ -817,7 +818,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			color = Theme.AMBER;
 		} else if (game.canFire()) {
 			status = "Your shot: pick a cell on " + BattleshipTeamSession.TEAM_NAMES[game.enemyTeam()] + "'s board";
-			color = TEAM_COLORS[game.myTeam()];
+			color = teamColors()[game.myTeam()];
 		} else if (game.turnTeam() == game.myTeam()) {
 			status = "Waiting for your teammate" + dots;
 			color = Theme.TEXT_DIM;

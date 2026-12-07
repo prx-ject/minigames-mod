@@ -16,12 +16,14 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import dev.minigames.chat.ItemShare;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvents;
 
 /** Client entry point. The mod never talks to the Minecraft server, only to the relay. */
 public final class MinigamesClient implements ClientModInitializer {
@@ -36,6 +38,7 @@ public final class MinigamesClient implements ClientModInitializer {
 	private static KeyMapping jamesKey;
 	private static KeyMapping jamesWorseKey;
 	private static KeyMapping chatKey;
+	private static KeyMapping showItemKey;
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(MOD_ID, path);
@@ -44,6 +47,7 @@ public final class MinigamesClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		config = MinigamesConfig.load();
+		dev.minigames.ui.Theme.applyConfig(config);
 		Stats.load();
 		dev.minigames.game.WordweaveDictionary.preload();
 
@@ -55,6 +59,9 @@ public final class MinigamesClient implements ClientModInitializer {
 		// "Open Minigames chat": unbound until the player picks a key (InputConstants.UNKNOWN, never -1)
 		chatKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.minigames.chat", InputConstants.UNKNOWN.getType(), InputConstants.UNKNOWN.getValue(), category));
+		// "Show item in Minigames chat": unbound until the player picks a key
+		showItemKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.minigames.show_item", InputConstants.UNKNOWN.getType(), InputConstants.UNKNOWN.getValue(), category));
 		// James Mode toggles get their own section in Controls, unbound until the player picks a key.
 		// Unbound must be InputConstants.UNKNOWN: a raw -1 crashes 26.3 on world join (KeyMapping.setAll
 		// reads the key-state buffer at index -1).
@@ -67,6 +74,13 @@ public final class MinigamesClient implements ClientModInitializer {
 
 		HudElementRegistry.addLast(id("pinned"), dev.minigames.ui.Overlay::render);
 		HudElementRegistry.addLast(id("notices"), NoticeHud::render);
+		ChatSwitch.init();
+		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
+		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+			if (!(screen instanceof AbstractContainerScreen<?>)) return;
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, event) ->
+					showItemKey.isUnbound() || !showItemKey.matches(event) || !ItemShare.onScreenKey(s));
+		});
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
 			// 1.14.0 registered these at key code -1, which options.txt may have kept: put them back to unbound
@@ -101,6 +115,9 @@ public final class MinigamesClient implements ClientModInitializer {
 			}
 			while (focusKey.consumeClick()) {
 				if (client.gui.screen() == null) dev.minigames.ui.Overlay.focus();
+			}
+			while (showItemKey.consumeClick()) {
+				if (client.gui.screen() == null) ItemShare.onKey();
 			}
 			while (jamesKey.consumeClick()) toggleJames(false);
 			while (jamesWorseKey.consumeClick()) toggleJames(true);
@@ -212,25 +229,4 @@ public final class MinigamesClient implements ClientModInitializer {
 		mc.gui.hud.getChat().addClientSystemMessage(Component.empty().append(prefix).append(Component.literal(text)));
 	}
 
-	/** A relay chat line in Minecraft's chat: "[Minigames] Name: text". */
-	public static void chatFrom(String name, String text) {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null) return;
-		Component prefix = Component.literal("[Minigames] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
-		Component who = Component.literal(name + ": ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(dev.minigames.chat.ChatState.nameColor(name) & 0xFFFFFF)));
-		mc.gui.hud.getChat().addClientSystemMessage(Component.empty().append(prefix).append(who).append(Component.literal(text)));
-	}
-
-	public static void playSound(boolean important) {
-		Minecraft mc = Minecraft.getInstance();
-		if (important) {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4F));
-		} else {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.6F, 0.4F));
-		}
-	}
-
-	public static void click() {
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-	}
 }

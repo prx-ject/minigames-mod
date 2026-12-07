@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
+import dev.minigames.ui.ThemePreset;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** Settings stored in config/minigames.json. */
@@ -62,8 +63,39 @@ public final class MinigamesConfig {
 	public long jamesSeconds = 0;
 	/** James Mode seconds the relay hasn't been sent yet (offline play, or more than it takes at once). */
 	public long jamesUnsent = 0;
-	/** Chat: relay chat messages also appear in Minecraft's chat, as "[Minigames] Name: text". */
-	public boolean chatInMinecraft = false;
+	/**
+	 * Chat: relay chat messages are mirrored into Minecraft's chat as "[MG] Name: text", so both chats
+	 * show together. Replaces 1.17's chatInMinecraft (which was off by default); on by default.
+	 */
+	public boolean mirrorChat = true;
+	/** Minecraft's chat screen starts in Minigames mode (Enter sends to the relay) instead of Server mode. */
+	public boolean chatStartMinigames = false;
+
+	// ----- sounds -----
+	/** Master volume for every Minigames sound, 0..100. */
+	public int soundVolume = 100;
+	public boolean soundClicks = true;
+	public boolean soundTurn = true;
+	public boolean soundChat = true;
+	public boolean soundMention = true;
+	public boolean soundGame = true;
+	public boolean soundWinLose = true;
+	public boolean soundInvite = true;
+
+	// ----- look -----
+	/** Theme preset id (midnight, abyss, forest, ember, sakura, mono, light, contrast) or "custom". */
+	public String theme = "midnight";
+	/** The preset Custom started from, for "Reset to preset". */
+	public String customBase = "midnight";
+	public String customAccent = "#7C5CFF";
+	public String customBackground = "#14161B";
+	public String customText = "#E9EBF1";
+	/** Main panel opacity, 40..100 %. */
+	public int panelOpacity = 100;
+	/** Corner roundness, 0 (square) .. 12 (the original look). */
+	public int cornerRadius = 12;
+	/** Size of the Minigames menu panel, 90..125 %. */
+	public int menuScale = 100;
 	/** Chat: a pop-up and a sound when a message arrives while the Chat tab isn't open. */
 	public boolean chatNotifications = true;
 	/** Chat: GIFs animate (off shows their first frame). */
@@ -101,6 +133,7 @@ public final class MinigamesConfig {
 					if (cfg.leaderboard == null) cfg.leaderboard = "wins_all";
 					cfg.jamesSeconds = Math.max(0, cfg.jamesSeconds);
 					cfg.jamesUnsent = Math.max(0, Math.min(cfg.jamesUnsent, cfg.jamesSeconds));
+					cfg.sanitizeLook();
 					if (cfg.relay == null || cfg.relay.isBlank()) {
 						cfg.relay = DEFAULT_RELAY;
 						cfg.save();
@@ -114,6 +147,45 @@ public final class MinigamesConfig {
 		MinigamesConfig cfg = new MinigamesConfig();
 		cfg.save();
 		return cfg;
+	}
+
+	/** Puts missing or out-of-range sound and look values back to something valid. */
+	void sanitizeLook() {
+		soundVolume = Math.max(0, Math.min(100, soundVolume));
+		if (theme == null || theme.isBlank()) theme = "midnight";
+		if (customBase == null || customBase.isBlank()) customBase = "midnight";
+		ThemePreset base = ThemePreset.byId(customBase);
+		if (ThemePreset.parseHex(customAccent) == null) customAccent = ThemePreset.toHex(base.accent());
+		if (ThemePreset.parseHex(customBackground) == null) customBackground = ThemePreset.toHex(base.panel());
+		if (ThemePreset.parseHex(customText) == null) customText = ThemePreset.toHex(base.text());
+		panelOpacity = Math.max(40, Math.min(100, panelOpacity == 0 ? 100 : panelOpacity));
+		cornerRadius = Math.max(0, Math.min(12, cornerRadius));
+		menuScale = Math.max(90, Math.min(125, menuScale == 0 ? 100 : menuScale));
+	}
+
+	/** The colors to use: a preset, or the Custom colors built into a full theme. */
+	public ThemePreset themePreset() {
+		if (!ThemePreset.CUSTOM.equalsIgnoreCase(theme)) return ThemePreset.byId(theme);
+		return customPreset();
+	}
+
+	/** The Custom colors as a full theme (also shown on the Custom swatch while another theme is active). */
+	public ThemePreset customPreset() {
+		ThemePreset base = ThemePreset.byId(customBase);
+		Integer a = ThemePreset.parseHex(customAccent), b = ThemePreset.parseHex(customBackground), t = ThemePreset.parseHex(customText);
+		return ThemePreset.derive(ThemePreset.CUSTOM, "Custom", a != null ? a : base.accent(), b != null ? b : base.panel(),
+				t != null ? t : base.text());
+	}
+
+	/** Custom colors, opacity and corners back to a preset's own. */
+	public void resetCustomTo(ThemePreset p) {
+		customBase = p.id();
+		customAccent = ThemePreset.toHex(p.accent());
+		customBackground = ThemePreset.toHex(p.panel());
+		customText = ThemePreset.toHex(p.text());
+		panelOpacity = 100;
+		cornerRadius = 12;
+		menuScale = 100;
 	}
 
 	public void save() {

@@ -99,11 +99,10 @@ public final class UpdatePromptScreen extends UiScreen {
 
 		g.enableScissor(px - 10, py - 10, px + pw + 10, py + ph + 12);
 		Theme.beginBatch();
-		Theme.shadow(g, px, py, pw, ph, 12, 1f);
-		Theme.card(g, px, py, pw, ph, 12, Theme.PANEL, Theme.PANEL_EDGE);
+		Theme.panel(g, px, py, pw, ph, 12);
 		if (!notes.isEmpty()) Theme.card(g, x, notesY, inner, notes.size() * 10 + 20, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
 		if (phase == Updater.Phase.DOWNLOADING) {
-			Theme.roundRect(g, x, barY, inner, 6, 3, 0xFF2A2F3A);
+			Theme.roundRect(g, x, barY, inner, 6, 3, Theme.TRACK);
 			int fw = Math.round(inner * shownProgress);
 			if (fw >= 2) Theme.roundRect(g, x, barY, fw, 6, 3, Theme.ACCENT);
 		}
