@@ -196,7 +196,7 @@ on the scoreboard.
 ## James Mode (1.13.0)
 
 A switch in **Settings**, off by default. For a laugh: the world turns upside down (the HUD stays
-upright), the mouse is inverted both ways, and forward/back and left/right swap. Turn it off and
+upright). Since 1.13.1 only the picture flips: mouse and movement work as normal. Turn it off and
 everything is back to normal at once. Your controls and video settings are never changed.
 
 ## Wordweave word list

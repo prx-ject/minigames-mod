@@ -941,7 +941,7 @@ public final class MenuScreen extends UiScreen {
 			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
 		}
 		uy += 20;
-		uy += drawToggle(g, "james", "James Mode", "Upside-down camera, inverted mouse and flipped movement. Just for fun.",
+		uy += drawToggle(g, "james", "James Mode", "Turns the world upside down. Controls stay normal. Just for fun.",
 				cfg.jamesMode, fx, uy, fw, 1, true, () -> cfg.jamesMode = !cfg.jamesMode);
 		if (dev.minigames.TweakerooCompat.PRESENT) {
 			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
