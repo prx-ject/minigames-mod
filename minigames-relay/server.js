@@ -6,6 +6,10 @@
 // Anyone online can spectate a running match (list_games / spectate): they get a replay
 // of the match so far, then every move live, plus extra "spec" data players send only to spectators.
 //
+// Chat: everyone online shares one chat room (chat / chat_history), plus direct messages.
+// GIFs: the relay searches KLIPY for players (gif_search / gif_trending) so the API key stays on
+// the server; chat GIFs are sent by id and the relay fills in the KLIPY media links.
+//
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
 
@@ -27,6 +31,12 @@ const PORT = parseInt(process.env.SERVER_PORT || process.env.PORT || fileConfig.
 const HOST = process.env.HOST || fileConfig.host || '0.0.0.0';
 // Optional password. When set, players must put the same key in their mod config.
 const RELAY_KEY = (process.env.RELAY_KEY ?? fileConfig.key ?? '').toString();
+// KLIPY GIF API key (free at klipy.com/developers). Leave empty to turn GIFs off.
+const KLIPY_KEY = (process.env.KLIPY_KEY ?? fileConfig.klipyKey ?? '').toString().trim();
+const KLIPY_BASE = (process.env.KLIPY_BASE || 'https://api.klipy.com/api/v1').replace(/\/+$/, '');
+// off | low | medium | high
+const KLIPY_FILTER = (process.env.KLIPY_FILTER || fileConfig.klipyFilter || 'medium').toString();
+const CHAT_FILE = process.env.CHAT_FILE || fileConfig.chatFile || path.join(__dirname, 'chat.json');
 
 const PROTOCOL_VERSION = 1;
 const MAX_LINE = 16 * 1024;          // drop clients that send absurdly long lines
@@ -41,6 +51,12 @@ const MAX_SPECTATORS = 8;
 const MAX_MSGS_PER_SEC = 40;
 const MAX_SCORE = 1_000_000;         // solo high scores (e.g. Updraft) above this are ignored
 const LEADERBOARD_SIZE = 20;         // entries sent per leaderboard
+const CHAT_HISTORY = 100;            // public messages kept and sent to players who come online
+const CHAT_MAX_LEN = 256;
+const CHAT_BURST = 5;                // messages a player can send at once, then 1 per second
+const GIF_SEARCHES_PER_MIN = 20;
+const GIF_CACHE_MS = 10 * 60_000;
+const GIF_MEDIA_MAX = 5000;          // gif ids the relay remembers so chat can refer to them
 const RECENT_SESSION_MS = 10 * 60_000; // wins can still be reported this long after a match ends
 const STAT_BOARDS = new Set(['james_time']); // running totals a client may add to (seconds)
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
@@ -146,6 +162,142 @@ function leaderboardFor(game, name) {
     total: all.length,
     kind: game === 'james_time' ? 'seconds' : game.startsWith('wins_') ? 'total' : 'best',
   };
+}
+
+// ---------- chat ----------
+let chatLog = [];
+let chatSaveTimer = null;
+
+function loadChat() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CHAT_FILE, 'utf8'));
+    if (Array.isArray(data)) chatLog = data.filter(m => m && typeof m.text === 'string' || (m && m.gif)).slice(-CHAT_HISTORY);
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`Could not read ${CHAT_FILE}: ${e.message}`);
+  }
+}
+
+function saveChatSoon() {
+  if (chatSaveTimer) return;
+  chatSaveTimer = setTimeout(saveChatNow, 2000);
+}
+
+function saveChatNow() {
+  clearTimeout(chatSaveTimer);
+  chatSaveTimer = null;
+  try {
+    fs.writeFileSync(CHAT_FILE + '.tmp', JSON.stringify(chatLog));
+    fs.renameSync(CHAT_FILE + '.tmp', CHAT_FILE);
+  } catch (e) {
+    log(`Could not save ${CHAT_FILE}: ${e.message}`);
+  }
+}
+
+/** Strips control and Minecraft formatting characters, trims and caps the length. */
+function cleanChat(text) {
+  if (typeof text !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  const t = text.replace(/[\u0000-\u001f\u007f-\u009f\u00a7\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  return [...t].slice(0, CHAT_MAX_LEN).join('');
+}
+
+/** Token bucket: CHAT_BURST at once, refilling one per second. */
+function chatAllowed(client) {
+  const now = Date.now();
+  client.chatTokens = Math.min(CHAT_BURST, client.chatTokens + (now - client.chatRefill) / 1000);
+  client.chatRefill = now;
+  if (client.chatTokens < 1) return false;
+  client.chatTokens -= 1;
+  return true;
+}
+
+// ---------- GIFs (KLIPY) ----------
+/** gif id -> {id, title, preview:{url,w,h}, full:{url,w,h}}, for ids the relay has handed out. */
+const gifMedia = new Map();
+/** 'search:q:page' -> {at, items} */
+const gifCache = new Map();
+
+function pickMedia(sizes, order) {
+  for (const size of order) {
+    const m = sizes && sizes[size] && sizes[size].gif;
+    if (m && typeof m.url === 'string' && safeMediaUrl(m.url)) {
+      return { url: m.url, w: Number(m.width) || 0, h: Number(m.height) || 0, bytes: Number(m.size) || 0 };
+    }
+  }
+  return null;
+}
+
+/** Only https links on KLIPY's own hosts are passed to players. */
+function safeMediaUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'klipy.com' || u.hostname.endsWith('.klipy.com'));
+  } catch (_) {
+    return false;
+  }
+}
+
+function rememberGif(item) {
+  gifMedia.delete(item.id);
+  gifMedia.set(item.id, item);
+  while (gifMedia.size > GIF_MEDIA_MAX) gifMedia.delete(gifMedia.keys().next().value);
+}
+
+/** Calls KLIPY and returns trimmed items: [{id, title, preview, full}]. */
+async function klipyFetch(kind, q, page, customer) {
+  const params = new URLSearchParams({ page: String(page), per_page: '24', customer_id: customer, content_filter: KLIPY_FILTER, format_filter: 'gif' });
+  if (kind === 'search') params.set('q', q);
+  const url = `${KLIPY_BASE}/${encodeURIComponent(KLIPY_KEY)}/gifs/${kind === 'search' ? 'search' : 'trending'}?${params}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`KLIPY answered ${res.status}`);
+  const body = await res.json();
+  const list = body && body.data && Array.isArray(body.data.data) ? body.data.data : [];
+  const items = [];
+  for (const g of list) {
+    if (!g || (typeof g.id !== 'number' && typeof g.id !== 'string') || !g.file) continue;
+    const preview = pickMedia(g.file, ['xs', 'sm', 'md']);
+    const full = pickMedia(g.file, ['sm', 'md', 'xs']);
+    if (!preview || !full) continue;
+    const item = { id: String(g.id).slice(0, 64), title: cleanChat(String(g.title || '')).slice(0, 80), preview, full };
+    rememberGif(item);
+    items.push(item);
+  }
+  return { items, more: !!(body && body.data && body.data.has_next) };
+}
+
+function gifSearchAllowed(client) {
+  const now = Date.now();
+  client.gifTimes = client.gifTimes.filter(t => now - t < 60_000);
+  if (client.gifTimes.length >= GIF_SEARCHES_PER_MIN) return false;
+  client.gifTimes.push(now);
+  return true;
+}
+
+async function handleGifSearch(client, msg) {
+  const kind = msg.t === 'gif_trending' ? 'trending' : 'search';
+  const q = kind === 'search' ? cleanChat(msg.q).slice(0, 60) : '';
+  const page = Number.isInteger(msg.page) && msg.page >= 1 && msg.page <= 20 ? msg.page : 1;
+  const reply = { t: 'gif_results', kind, q, page, req: typeof msg.req === 'number' ? msg.req : undefined };
+  if (!KLIPY_KEY) return send(client, { ...reply, items: [], error: 'GIFs are off on this relay (no KLIPY key)' });
+  if (kind === 'search' && !q) return send(client, { ...reply, items: [] });
+  if (!gifSearchAllowed(client)) return send(client, { ...reply, items: [], error: 'Slow down a little' });
+  const cacheKey = `${kind}:${q.toLowerCase()}:${page}`;
+  const hit = gifCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < GIF_CACHE_MS) {
+    for (const it of hit.items) rememberGif(it);
+    return send(client, { ...reply, items: hit.items, more: hit.more });
+  }
+  // KLIPY wants a stable id per user; send a hash, never the player's name
+  const customer = crypto.createHash('sha256').update('minigames:' + client.name.toLowerCase()).digest('hex').slice(0, 32);
+  try {
+    const { items, more } = await klipyFetch(kind, q, page, customer);
+    gifCache.set(cacheKey, { at: Date.now(), items, more });
+    if (gifCache.size > 500) gifCache.delete(gifCache.keys().next().value);
+    send(client, { ...reply, items, more });
+  } catch (e) {
+    log(`GIF ${kind} failed: ${e.message}`);
+    send(client, { ...reply, items: [], error: "Couldn't reach KLIPY, try again" });
+  }
 }
 
 function log(...args) {
@@ -330,12 +482,46 @@ function handle(client, msg) {
     client.uuid = typeof msg.uuid === 'string' ? msg.uuid.slice(0, 40) : '';
     players.set(client.name.toLowerCase(), client);
     log(`+ ${client.name} (${client.socket.remoteAddress}) - ${players.size} online`);
-    send(client, { t: 'welcome', name: client.name, ver: PROTOCOL_VERSION });
+    send(client, { t: 'welcome', name: client.name, ver: PROTOCOL_VERSION, gifs: !!KLIPY_KEY });
+    send(client, { t: 'chat_history', messages: chatLog });
     broadcastOnline();
     return;
   }
 
   switch (msg.t) {
+    case 'chat': {
+      // {text} or {gif: id}, optionally {to: name} for a direct message (not kept in history)
+      const text = cleanChat(msg.text);
+      let gif = null;
+      if (msg.gif !== undefined) {
+        gif = gifMedia.get(String(msg.gif));
+        if (!gif) return fail(client, 'That GIF expired, pick it again');
+      }
+      if (!text && !gif) return;
+      if (!chatAllowed(client)) return fail(client, "You're sending messages too fast");
+      const out = { t: 'chat', id: newId(), from: client.name, at: Date.now() };
+      if (text) out.text = text;
+      if (gif) out.gif = gif;
+      if (msg.to !== undefined) {
+        const target = findPlayer(msg.to);
+        if (!target) return fail(client, `${typeof msg.to === 'string' ? msg.to.slice(0, 16) : 'They'} isn't online`);
+        out.to = target.name;
+        send(target, out);
+        if (target !== client) send(client, out);
+        break;
+      }
+      chatLog.push(out);
+      if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+      saveChatSoon();
+      for (const c of players.values()) send(c, out);
+      break;
+    }
+
+    case 'gif_search':
+    case 'gif_trending':
+      handleGifSearch(client, msg).catch(e => log(`GIF error: ${e.message}`));
+      break;
+
     case 'ping':
       send(client, { t: 'pong' });
       break;
@@ -614,6 +800,7 @@ const server = net.createServer(socket => {
   const client = {
     socket, name: null, uuid: '', sessions: new Set(), watching: new Set(), buf: '',
     windowStart: Date.now(), count: 0, cleaned: false, connectedAt: Date.now(), statClock: new Map(),
+    chatTokens: CHAT_BURST, chatRefill: Date.now(), gifTimes: [],
   };
   client.helloTimer = setTimeout(() => socket.destroy(), HELLO_TIMEOUT_MS);
 
@@ -662,6 +849,7 @@ setInterval(() => {
 }, 5_000).unref();
 
 loadBoards();
+loadChat();
 // write pending high scores before the panel stops the relay
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
@@ -670,12 +858,13 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       saveTimer = null;
       try { fs.writeFileSync(LEADERBOARD_FILE, boardsJson()); } catch (_) { /* nothing more to do */ }
     }
+    if (chatSaveTimer) saveChatNow();
     process.exit(0);
   });
 }
 
 server.listen(PORT, HOST, () => {
-  log(`Minigames relay listening on ${HOST}:${PORT}${RELAY_KEY ? ' (key required)' : ''}`);
+  log(`Minigames relay listening on ${HOST}:${PORT}${RELAY_KEY ? ' (key required)' : ''}, GIFs ${KLIPY_KEY ? 'on' : 'off (no KLIPY key)'}`);
 });
 
 module.exports = { server };

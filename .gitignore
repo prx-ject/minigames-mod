@@ -6,3 +6,5 @@ out/
 .idea/
 minigames-relay/leaderboard.json
 minigames-relay/leaderboard.json.tmp
+minigames-relay/chat.json
+minigames-relay/chat.json.tmp
