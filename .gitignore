@@ -4,3 +4,5 @@ run/
 out/
 *.iml
 .idea/
+minigames-relay/leaderboard.json
+minigames-relay/leaderboard.json.tmp

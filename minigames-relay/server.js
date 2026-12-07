@@ -39,6 +39,9 @@ const MAX_LOG_ENTRIES = 5000;        // moves kept per match so spectators can c
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const MAX_SPECTATORS = 8;
 const MAX_MSGS_PER_SEC = 40;
+const MAX_SCORE = 1_000_000;         // solo high scores (e.g. Updraft) above this are ignored
+const LEADERBOARD_SIZE = 20;         // entries sent per leaderboard
+const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
 
@@ -51,6 +54,68 @@ const invites = new Map();
 const sessions = new Map();
 /** lobbyId -> {id, host, game, created, members: Map<client, 'host'|'waiting'|'accepted'|'declined'>} */
 const lobbies = new Map();
+
+// ---------- solo high scores ----------
+// game -> Map(name lower case -> {name, score, at}); each player's best only. Saved to LEADERBOARD_FILE.
+const boards = new Map();
+let saveTimer = null;
+
+function loadBoards() {
+  try {
+    const data = JSON.parse(fs.readFileSync(LEADERBOARD_FILE, 'utf8'));
+    for (const [game, entries] of Object.entries(data)) {
+      if (!GAME_RE.test(game) || !Array.isArray(entries)) continue;
+      const m = new Map();
+      for (const e of entries) {
+        if (e && typeof e.name === 'string' && NAME_RE.test(e.name) && Number.isInteger(e.score)) {
+          m.set(e.name.toLowerCase(), { name: e.name, score: e.score, at: Number(e.at) || 0 });
+        }
+      }
+      boards.set(game, m);
+    }
+    log(`Loaded high scores for ${boards.size} game(s) from ${LEADERBOARD_FILE}`);
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`Could not read ${LEADERBOARD_FILE}: ${e.message}`);
+  }
+}
+
+function saveBoardsSoon() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const tmp = LEADERBOARD_FILE + '.tmp';
+    try {
+      fs.writeFileSync(tmp, boardsJson());
+      fs.renameSync(tmp, LEADERBOARD_FILE);
+    } catch (e) {
+      log(`Could not save ${LEADERBOARD_FILE}: ${e.message}`);
+    }
+  }, 2000);
+}
+
+function boardsJson() {
+  const out = {};
+  for (const game of boards.keys()) out[game] = ranked(game);
+  return JSON.stringify(out, null, 1);
+}
+
+/** All entries for a game, best first (earlier score wins a tie). */
+function ranked(game) {
+  const m = boards.get(game);
+  if (!m) return [];
+  return [...m.values()].sort((a, b) => b.score - a.score || a.at - b.at);
+}
+
+function leaderboardFor(game, name) {
+  const all = ranked(game);
+  const i = all.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+  return {
+    t: 'leaderboard', game,
+    entries: all.slice(0, LEADERBOARD_SIZE).map((e, k) => ({ rank: k + 1, name: e.name, score: e.score, at: e.at })),
+    you: i >= 0 ? { rank: i + 1, score: all[i].score } : null,
+    total: all.length,
+  };
+}
 
 function log(...args) {
   console.log(new Date().toISOString(), ...args);
@@ -380,6 +445,34 @@ function handle(client, msg) {
       break;
     }
 
+    case 'score': {
+      // a finished solo run; the relay keeps each player's best. Friends-only relay, so scores are trusted.
+      if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Bad game');
+      if (!Number.isInteger(msg.score) || msg.score < 0 || msg.score > MAX_SCORE) return fail(client, 'Bad score');
+      let m = boards.get(msg.game);
+      if (!m) boards.set(msg.game, m = new Map());
+      const key = client.name.toLowerCase();
+      const old = m.get(key);
+      const best = !old || msg.score > old.score;
+      if (best) {
+        m.set(key, { name: client.name, score: msg.score, at: Date.now() });
+        saveBoardsSoon();
+      }
+      const board = leaderboardFor(msg.game, client.name);
+      send(client, { ...board, newBest: best && msg.score > 0, previous: old ? old.score : null });
+      if (best && msg.score > 0 && board.you && board.you.rank <= 10) {
+        const note = { t: 'high_score', game: msg.game, name: client.name, score: msg.score, rank: board.you.rank };
+        for (const c of players.values()) if (c !== client) send(c, note);
+      }
+      break;
+    }
+
+    case 'leaderboard': {
+      if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Bad game');
+      send(client, leaderboardFor(msg.game, client.name));
+      break;
+    }
+
     case 'list_games':
       send(client, { t: 'games', games: gamesList() });
       break;
@@ -495,6 +588,19 @@ setInterval(() => {
     if (now - lobby.created > LOBBY_TTL_MS) closeLobby(lobby, 'expired');
   }
 }, 5_000).unref();
+
+loadBoards();
+// write pending high scores before the panel stops the relay
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      try { fs.writeFileSync(LEADERBOARD_FILE, boardsJson()); } catch (_) { /* nothing more to do */ }
+    }
+    process.exit(0);
+  });
+}
 
 server.listen(PORT, HOST, () => {
   log(`Minigames relay listening on ${HOST}:${PORT}${RELAY_KEY ? ' (key required)' : ''}`);
