@@ -171,7 +171,7 @@ let chatSaveTimer = null;
 function loadChat() {
   try {
     const data = JSON.parse(fs.readFileSync(CHAT_FILE, 'utf8'));
-    if (Array.isArray(data)) chatLog = data.filter(m => m && typeof m.text === 'string' || (m && m.gif)).slice(-CHAT_HISTORY);
+    if (Array.isArray(data)) chatLog = data.filter(m => m && (typeof m.text === 'string' || m.gif || m.item)).slice(-CHAT_HISTORY);
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CHAT_FILE}: ${e.message}`);
   }
@@ -209,6 +209,31 @@ function chatAllowed(client) {
   if (client.chatTokens < 1) return false;
   client.chatTokens -= 1;
   return true;
+}
+
+/**
+ * An item shown off in chat, as plain data only (never raw NBT/components):
+ * {id:'minecraft:diamond_sword', name, count, lines:[tooltip lines], damage, maxDamage, rarity, glint}.
+ * Returns null when it isn't valid.
+ */
+function cleanItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const id = typeof item.id === 'string' ? item.id : '';
+  if (!/^[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}$/.test(id)) return null;
+  const out = { id, name: cleanChat(item.name).slice(0, 64) || id };
+  const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
+  out.count = int(item.count, 1, 999) ?? 1;
+  const lines = Array.isArray(item.lines) ? item.lines.slice(0, 16).map(l => cleanChat(l).slice(0, 80)).filter(Boolean) : [];
+  if (lines.length) out.lines = lines;
+  const maxDamage = int(item.maxDamage, 1, 100000);
+  const damage = int(item.damage, 0, 100000);
+  if (maxDamage !== undefined && damage !== undefined && damage <= maxDamage) {
+    out.maxDamage = maxDamage;
+    out.damage = damage;
+  }
+  if (['common', 'uncommon', 'rare', 'epic'].includes(item.rarity)) out.rarity = item.rarity;
+  if (item.glint === true) out.glint = true;
+  return out;
 }
 
 // ---------- GIFs (KLIPY) ----------
@@ -490,18 +515,25 @@ function handle(client, msg) {
 
   switch (msg.t) {
     case 'chat': {
-      // {text} or {gif: id}, optionally {to: name} for a direct message (not kept in history)
+      // {text}, {gif: id} or {item: {...}} (any mix), optionally {to: name} for a direct message
+      // (not kept in history)
       const text = cleanChat(msg.text);
+      let item = null;
+      if (msg.item !== undefined) {
+        item = cleanItem(msg.item);
+        if (!item) return fail(client, "That item couldn't be shared");
+      }
       let gif = null;
       if (msg.gif !== undefined) {
         gif = gifMedia.get(String(msg.gif));
         if (!gif) return fail(client, 'That GIF expired, pick it again');
       }
-      if (!text && !gif) return;
+      if (!text && !gif && !item) return;
       if (!chatAllowed(client)) return fail(client, "You're sending messages too fast");
       const out = { t: 'chat', id: newId(), from: client.name, at: Date.now() };
       if (text) out.text = text;
       if (gif) out.gif = gif;
+      if (item) out.item = item;
       if (msg.to !== undefined) {
         const target = findPlayer(msg.to);
         if (!target) return fail(client, `${typeof msg.to === 'string' ? msg.to.slice(0, 16) : 'They'} isn't online`);
