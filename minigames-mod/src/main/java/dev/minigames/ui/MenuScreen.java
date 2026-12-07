@@ -941,12 +941,17 @@ public final class MenuScreen extends UiScreen {
 			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
 		}
 		uy += 20;
+		// the two James Modes are either/or: turning one on turns the other off
 		uy += drawToggle(g, "james", "James Mode", "Turns the world upside down. Controls stay normal. Just for fun.",
-				cfg.jamesMode, fx, uy, fw, 1, true, () -> cfg.jamesMode = !cfg.jamesMode);
-		if (dev.minigames.TweakerooCompat.PRESENT) {
-			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
-					cfg.tweakerooCompat, fx, uy, fw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
-		}
+				cfg.jamesMode, fx, uy, fw, 1, true, () -> {
+					cfg.jamesMode = !cfg.jamesMode;
+					if (cfg.jamesMode) cfg.jamesWorse = false;
+				});
+		drawToggle(g, "jamesworse", "James Mode but WORSE", "Upside-down world, inverted mouse and flipped movement. Good luck.",
+				cfg.jamesWorse, fx, uy, fw, 1, true, () -> {
+					cfg.jamesWorse = !cfg.jamesWorse;
+					if (cfg.jamesWorse) cfg.jamesMode = false;
+				});
 
 		// divider
 		int dx = fx + colW + 7;
@@ -979,7 +984,11 @@ public final class MenuScreen extends UiScreen {
 			cfg.pinSize = Math.floorMod(cfg.pinSize + 1, Overlay.SIZES.length);
 			cfg.save();
 		});
-	}
+		y += 22;
+		if (dev.minigames.TweakerooCompat.PRESENT) {
+			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
+					cfg.tweakerooCompat, rx, y, rw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
+		}
 
 	/** One on/off row: title, a short description and an animated switch. Returns the row's height. */
 	private int drawToggle(GuiGraphicsExtractor g, String key, String title, String desc, boolean on, int x, int y, int w, int maxLines,

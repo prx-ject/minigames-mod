@@ -46,11 +46,19 @@ public final class MinigamesConfig {
 	public boolean tweakerooCompat = false;
 	/** "James Mode": upside-down camera only (controls are untouched). Applied live, never written to vanilla options. */
 	public boolean jamesMode = false;
+	/** "James Mode but WORSE": upside-down camera plus inverted mouse and flipped movement. */
+	public boolean jamesWorse = false;
 
-	/** True while James Mode is on (safe to call before the config has loaded). */
+	/** True while the world should be upside down (either James Mode; safe to call before the config has loaded). */
 	public static boolean james() {
 		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
-		return cfg != null && cfg.jamesMode;
+		return cfg != null && (cfg.jamesMode || cfg.jamesWorse);
+	}
+
+	/** True while mouse and movement should be flipped too (James Mode but WORSE only). */
+	public static boolean jamesControls() {
+		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+		return cfg != null && cfg.jamesWorse;
 	}
 
 	public static MinigamesConfig load() {

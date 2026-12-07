@@ -5,7 +5,9 @@
 	"compatibilityLevel": "JAVA_21",
 	"client": [
 		"CameraMixin",
-		"MinecraftAccessor"
+		"KeyboardInputMixin",
+		"MinecraftAccessor",
+		"MouseHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
