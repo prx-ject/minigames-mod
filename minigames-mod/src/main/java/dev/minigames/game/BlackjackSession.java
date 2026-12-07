@@ -558,6 +558,14 @@ public final class BlackjackSession extends GameSession {
 			st.lastDelta = st.chips - before;
 		}
 		dealer.result = dealerBj ? Result.BLACKJACK : dt > 21 ? Result.BUST : Result.NONE;
+		// wins leaderboard: one per hand of mine that beat the house (a split makes at most two hands)
+		Seat mine = mySeat();
+		if (mine != null && mine.active) {
+			for (int i = 0; i < mine.hands.size(); i++) {
+				Result r = mine.hands.get(i).result;
+				if (r == Result.WIN || r == Result.BLACKJACK) reportWin(round * 2 + i + 1);
+			}
+		}
 		round++;
 		startBetting();
 	}

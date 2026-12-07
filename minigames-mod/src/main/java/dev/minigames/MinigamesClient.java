@@ -75,12 +75,16 @@ public final class MinigamesClient implements ClientModInitializer {
 			reconnect();
 			Updater.onStarted();
 		});
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CONNECTION.stop());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			JamesTime.onQuit();
+			CONNECTION.stop();
+		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			CONNECTION.drain();
 			runDue();
 			STATE.tick();
+			JamesTime.tick(client);
 			dev.minigames.ai.Bots.tick();
 			BackgroundInput.tick(client);
 			dev.minigames.ui.Overlay.tick(client);

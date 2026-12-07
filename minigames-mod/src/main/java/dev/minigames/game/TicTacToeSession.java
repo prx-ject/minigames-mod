@@ -223,6 +223,7 @@ public final class TicTacToeSession extends GameSession {
 		if (recordedRound == round || isEnded()) return;
 		recordedRound = round;
 		recordStat(opponent(), result);
+		if (result == Stats.Result.WIN) reportWin(round);
 	}
 
 	private void newRound() {

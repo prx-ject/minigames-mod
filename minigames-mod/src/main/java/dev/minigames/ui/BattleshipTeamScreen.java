@@ -775,7 +775,7 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 			String text;
 			int color;
 			if (game.forfeit()) {
-				text = won ? "The other team left: your team wins (not counted)" : "Your team left";
+				text = won ? "The other team left: your team wins" : "Your team left";
 				color = won ? Theme.GREEN : Theme.RED;
 			} else if (Boolean.FALSE.equals(game.verified())) {
 				text = "A board didn't verify (not counted)";

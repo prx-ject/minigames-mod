@@ -107,6 +107,15 @@ public final class RelayConnection {
 		writer.execute(() -> writeNow(msg));
 	}
 
+	/** Sends and waits up to timeoutMs for it to be written, for a last message before the game closes. */
+	public void sendNow(JsonObject msg, long timeoutMs) {
+		try {
+			writer.submit(() -> writeNow(msg)).get(timeoutMs, TimeUnit.MILLISECONDS);
+		} catch (Exception ignored) {
+			// not written in time: the seconds are already counted locally
+		}
+	}
+
 	/** Runs queued network events. Call on the game thread every tick. */
 	public void drain() {
 		Runnable r;

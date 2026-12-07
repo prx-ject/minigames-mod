@@ -257,6 +257,7 @@ public final class RpsSession extends GameSession {
 			if (recordedMatch != match && !isEnded()) {
 				recordedMatch = match;
 				recordStat(opponent(), won ? Stats.Result.WIN : Stats.Result.LOSS);
+				if (won) reportWin(match);
 			}
 		}
 	}

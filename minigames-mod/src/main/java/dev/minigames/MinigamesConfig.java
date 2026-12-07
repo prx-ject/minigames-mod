@@ -52,6 +52,12 @@ public final class MinigamesConfig {
 	public int updraftBest = 0;
 	/** Updraft: finished runs on this computer. */
 	public int updraftRuns = 0;
+	/** Seconds played with either James Mode on, on this computer (shown offline). */
+	public long jamesSeconds = 0;
+	/** James Mode seconds the relay hasn't been sent yet (offline play, or more than it takes at once). */
+	public long jamesUnsent = 0;
+	/** Board picked in the Scoreboard tab's Leaderboard dropdown, such as wins_all or james_time. */
+	public String leaderboard = "wins_all";
 
 	/** True while the world should be upside down (either James Mode; safe to call before the config has loaded). */
 	public static boolean james() {
@@ -80,6 +86,9 @@ public final class MinigamesConfig {
 				MinigamesConfig cfg = GSON.fromJson(Files.readString(FILE, StandardCharsets.UTF_8), MinigamesConfig.class);
 				if (cfg != null) {
 					if (cfg.key == null) cfg.key = "";
+					if (cfg.leaderboard == null) cfg.leaderboard = "wins_all";
+					cfg.jamesSeconds = Math.max(0, cfg.jamesSeconds);
+					cfg.jamesUnsent = Math.max(0, Math.min(cfg.jamesUnsent, cfg.jamesSeconds));
 					if (cfg.relay == null || cfg.relay.isBlank()) {
 						cfg.relay = DEFAULT_RELAY;
 						cfg.save();

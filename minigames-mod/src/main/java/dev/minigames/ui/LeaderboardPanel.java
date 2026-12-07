@@ -1,6 +1,7 @@
 package dev.minigames.ui;
 
 import java.util.List;
+import java.util.function.IntFunction;
 
 import dev.minigames.Leaderboards;
 import dev.minigames.MinigamesClient;
@@ -44,6 +45,12 @@ public final class LeaderboardPanel {
 
 	/** Just the rows of a table that has arrived (nothing drawn otherwise). Returns the height used. */
 	public static int rows(GuiGraphicsExtractor g, Font font, Leaderboards.Board b, int x, int y, int w, int top, int rowH, boolean showWhen) {
+		return rows(g, font, b, x, y, w, top, rowH, showWhen, String::valueOf, UpdraftScreen.ACCENT);
+	}
+
+	/** The rows with each value written by fmt (for example a time) and my row tinted with accent. */
+	public static int rows(GuiGraphicsExtractor g, Font font, Leaderboards.Board b, int x, int y, int w, int top, int rowH, boolean showWhen,
+			IntFunction<String> fmt, int accent) {
 		if (b == null || top <= 0) return 0;
 		String me = MinigamesState.myName();
 		List<Leaderboards.Entry> entries = b.entries();
@@ -57,31 +64,30 @@ public final class LeaderboardPanel {
 		// highlight behind my row, in one element
 		Theme.beginBatch();
 		for (int i = 0; i < shown; i++) {
-			if (entries.get(i).name().equalsIgnoreCase(me)) Theme.roundRect(g, x - 2, y + i * rowH, w + 4, rowH, 3, Theme.alpha(UpdraftScreen.ACCENT, 0.22f));
+			if (entries.get(i).name().equalsIgnoreCase(me)) Theme.roundRect(g, x - 2, y + i * rowH, w + 4, rowH, 3, Theme.alpha(accent, 0.22f));
 		}
 		if (extra) {
 			Theme.roundRect(g, x + w / 2 - 6, extraY - 2, 12, 1, 0, Theme.SURFACE_EDGE);
-			Theme.roundRect(g, x - 2, extraY, w + 4, rowH, 3, Theme.alpha(UpdraftScreen.ACCENT, 0.22f));
+			Theme.roundRect(g, x - 2, extraY, w + 4, rowH, 3, Theme.alpha(accent, 0.22f));
 		}
 		Theme.endBatch(g);
 
 		for (int i = 0; i < shown; i++) {
 			Leaderboards.Entry e = entries.get(i);
-			row(g, font, e.rank(), e.name(), e.score(), e.at(), x, y + i * rowH + textDy, w, showWhen, e.name().equalsIgnoreCase(me));
+			row(g, font, e.rank(), e.name(), fmt.apply(e.score()), e.at(), x, y + i * rowH + textDy, w, showWhen, e.name().equalsIgnoreCase(me));
 		}
 		int h = shown * rowH;
 		if (extra) {
-			row(g, font, b.youRank(), me, b.youScore(), 0, x, extraY + textDy, w, false, true);
+			row(g, font, b.youRank(), me, fmt.apply(b.youScore()), 0, x, extraY + textDy, w, false, true);
 			h += 3 + rowH;
 		}
 		return h;
 	}
 
-	private static void row(GuiGraphicsExtractor g, Font font, int rank, String name, int score, long at, int x, int y, int w, boolean showWhen, boolean me) {
+	private static void row(GuiGraphicsExtractor g, Font font, int rank, String name, String s, long at, int x, int y, int w, boolean showWhen, boolean me) {
 		int rankColor = rank == 1 ? GOLD : rank == 2 ? SILVER : rank == 3 ? BRONZE : Theme.TEXT_FAINT;
 		String r = "#" + rank;
 		Theme.text(g, font, r, x, y, rankColor);
-		String s = String.valueOf(score);
 		int sw = font.width(s);
 		Theme.text(g, font, s, x + w - sw, y, me ? 0xFFFFFFFF : Theme.TEXT);
 		int nameX = x + Math.max(18, font.width(r) + 5);
@@ -97,7 +103,15 @@ public final class LeaderboardPanel {
 		Theme.text(g, font, Theme.fit(font, name, right - nameX), nameX, y, me ? 0xFFFFFFFF : Theme.TEXT_DIM);
 	}
 
-	private static int message(GuiGraphicsExtractor g, Font font, int x, int y, int w, String main, String sub) {
+	/** Seconds as "2h 05m", "4m 12s" or "42s". */
+	public static String time(long seconds) {
+		seconds = Math.max(0, seconds);
+		if (seconds >= 3600) return (seconds / 3600) + "h " + String.format("%02dm", (seconds % 3600) / 60);
+		if (seconds >= 60) return (seconds / 60) + "m " + String.format("%02ds", seconds % 60);
+		return seconds + "s";
+	}
+
+	static int message(GuiGraphicsExtractor g, Font font, int x, int y, int w, String main, String sub) {
 		List<String> lines = Theme.wrap(font, main, w, 2);
 		int ly = y;
 		for (String l : lines) {

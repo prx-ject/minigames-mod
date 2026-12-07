@@ -222,14 +222,42 @@ A solo arcade game with a shared high score table. Pick **Updraft** on the **Pla
   Updraft isn't recorded on the W/L scoreboard.
 
 **Leaderboard:** the relay keeps everyone's best score. It's shown beside the game (top 10, plus
-your own rank if you're lower), on the game-over card, and on the **Scoreboard** tab (switch
-**Opponents | Updraft** at the right). When someone sets a new top-10 personal best, everyone else
+your own rank if you're lower), on the game-over card, and on the **Scoreboard** tab (switch to
+**Leaderboard** and pick **Updraft high score**, see Leaderboards below). When someone sets a new top-10 personal best, everyone else
 gets a pop-up and a chat line such as "Steve set an Updraft high score: 42 (#1)".
 
 **Re-upload the relay:** the leaderboard needs the new `server.js` from `minigames-relay`. Upload it
 to your host and restart it. Scores are saved in `leaderboard.json` next to `server.js` (keep that
 file when you update the relay, or the table starts over). With an older relay the game still works,
 and the leaderboard just says "Leaderboard needs the updated relay" and shows your local best.
+
+## Leaderboards (1.15.0)
+
+On the **Scoreboard** tab, switch **Opponents | Leaderboard** at the right. One dropdown at the top
+picks the board; the table under it shows rank, name and value, with your own row highlighted and
+your rank added under the table if you're outside the top list. Click outside the list or press
+**Esc** to close it. Your last pick is remembered (`leaderboard` in `config/minigames.json`).
+
+- **Most wins:** All games, Tic Tac Toe, Connect 4, Rock Paper Scissors, Battleship, Battleship 2v2,
+  Chess, Wordweave and Blackjack (hands won: one for each hand that beat the house).
+- **High scores:** Updraft.
+- **Time:** James Mode, shown like `2h 05m` or `4m 12s`.
+
+**Wins only count in matches with friends through the relay**, never against the AI or in solo
+Blackjack. A rematch counts as another win. Draws count nothing. If the other side leaves and the game
+already calls it your win (Chess resign, Battleship 2v2 when the other team leaves), it counts too.
+Each Battleship 2v2 win counts for both winners, on its own board.
+
+**James Mode time** counts while you're in a world with James Mode or James Mode but WORSE on and the
+game isn't paused (the Esc menu doesn't count either). Your total is kept on this computer
+(`jamesSeconds`) so it shows offline. Time played offline is sent later; the relay takes at most about
+a minute of it per minute online, so a long backlog catches up gradually.
+
+Tables are fetched when you pick one and refreshed after about 30 seconds. Offline, the view says
+**Offline**; with an older relay it says **Leaderboard needs the updated relay**.
+
+**Re-upload the relay:** wins and James Mode time need the new `server.js` from `minigames-relay`.
+Upload it to your host and restart it, keeping `leaderboard.json`.
 
 ## Wordweave word list
 

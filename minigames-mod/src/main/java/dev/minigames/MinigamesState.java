@@ -316,6 +316,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 		invites.clear();
 		outgoing.clear();
 		lobbies.clear();
+		JamesTime.onConnected();
+		leaderboards.onConnected();
 	}
 
 	@Override

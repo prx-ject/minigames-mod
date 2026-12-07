@@ -351,6 +351,7 @@ public final class ChessSession extends GameSession {
 			recordedRound = round;
 			recordStat(opponent(),
 					o == Outcome.WIN ? Stats.Result.WIN : o == Outcome.LOSS ? Stats.Result.LOSS : Stats.Result.DRAW);
+			if (o == Outcome.WIN) reportWin(round);
 		}
 	}
 

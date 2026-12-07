@@ -235,6 +235,20 @@ public abstract class GameSession {
 		Stats.record(opponent, game().id(), result);
 	}
 
+	/** Tells the relay I won this match, for the wins leaderboard. Relay matches only (never vs AI or solo). */
+	protected void reportWin(int round) {
+		reportWin(round, null);
+	}
+
+	/**
+	 * Tells the relay I won (round > 0: that round of the match; mode: a separate board such as
+	 * "team" for wins_battleship_team). Relay matches only.
+	 */
+	protected void reportWin(int round, String mode) {
+		if (info.kind() != Kind.PLAY) return;
+		MinigamesClient.state().leaderboards().reportWin(game().id(), info.id(), mode, round);
+	}
+
 	/** Called when the relay says the match is over (opponent left or disconnected). */
 	public void markEnded(String reason) {
 		ended = true;

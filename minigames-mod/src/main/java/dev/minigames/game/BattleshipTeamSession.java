@@ -904,7 +904,11 @@ public final class BattleshipTeamSession extends GameSession {
 			m.aim = -1;
 		}
 		setPhase(Phase.OVER);
-		if (byForfeit) return;
+		if (byForfeit) {
+			// the other team left: shown as our win, so it counts on the wins leaderboard too
+			if (me != null && me.active && me.team == win) reportWin(round, "team");
+			return;
+		}
 		teamWins[win]++;
 		if (me.active && me.hash != null) sendReveal(me);
 		Member mate = mate();
@@ -1013,6 +1017,7 @@ public final class BattleshipTeamSession extends GameSession {
 		for (Member m : members) {
 			if (m.team == enemyTeam()) recordStat(m.name, r);
 		}
+		if (r == Stats.Result.WIN) reportWin(round, "team");
 	}
 
 	// ----- rematch -----

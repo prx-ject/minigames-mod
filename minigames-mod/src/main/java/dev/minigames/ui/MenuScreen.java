@@ -5,6 +5,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.minigames.MinigamesClient;
 import dev.minigames.MinigamesConfig;
 import dev.minigames.MinigamesState;
@@ -17,6 +19,7 @@ import dev.minigames.game.MiniGame;
 import dev.minigames.net.RelayConnection;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 /** The main menu: who's online, invites, running matches, and settings. */
@@ -38,9 +41,11 @@ public final class MenuScreen extends UiScreen {
 	private float tabAnim;
 	private float boardScroll;
 	private float boardScrollTarget;
-	/** Scoreboard tab shows Updraft's high scores instead of the per-opponent record. */
-	private static boolean boardUpdraft;
-	private float boardAnim = boardUpdraft ? 1 : 0;
+	/** Scoreboard tab shows the relay's leaderboards instead of the per-opponent record. */
+	private static boolean boardLeaderboard;
+	private float boardAnim = boardLeaderboard ? 1 : 0;
+	/** The Leaderboard view's dropdown and table. */
+	private final LeaderboardView leaderboardView = new LeaderboardView(this);
 	/** Name of the game tile under the mouse this frame, shown in place of the selected game's name. */
 	private String hoverName;
 	/** Players picked for a group invite (Wordweave), in the order they were added. */
@@ -785,12 +790,12 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, sub, x + w - 12 - font.width(sub), y + 25, Theme.TEXT_FAINT);
 		drawRateBar(g, x + 10, y + cardH - 4, w - 20, 2, all);
 
-		// per-opponent list, or the Updraft high score table
-		Theme.text(g, font, boardUpdraft ? "UPDRAFT HIGH SCORES" : "BY OPPONENT", x, y + cardH + 8, Theme.TEXT_FAINT);
+		// per-opponent list, or the relay's leaderboards
+		Theme.text(g, font, boardLeaderboard ? "LEADERBOARD" : "BY OPPONENT", x, y + cardH + 8, Theme.TEXT_FAINT);
 		drawBoardToggle(g, x + w, y + cardH + 4);
 		int listY = y + cardH + 22, listH = py + ph - 12 - listY;
-		if (boardUpdraft) {
-			drawUpdraftBoard(g, x, listY, w, listH);
+		if (boardLeaderboard) {
+			leaderboardView.draw(g, font, x, listY, w, listH);
 			return;
 		}
 		List<Stats.Opponent> rows = Stats.opponents();
@@ -823,20 +828,20 @@ public final class MenuScreen extends UiScreen {
 		}
 	}
 
-	/** "Opponents | Updraft" switch at the right end of the scoreboard's list heading (right edge at x). */
+	/** "Opponents | Leaderboard" switch at the right end of the scoreboard's list heading (right edge at x). */
 	private void drawBoardToggle(GuiGraphicsExtractor g, int right, int y) {
-		String[] labels = {"Opponents", "Updraft"};
+		String[] labels = {"Opponents", "Leaderboard"};
 		int h = 14;
 		int[] sw = {font.width(labels[0]) + 14, font.width(labels[1]) + 14};
 		int w = sw[0] + sw[1] + 4;
 		int x = right - w;
-		boardAnim = Theme.approach(boardAnim, boardUpdraft ? 1 : 0, dt, 16f);
+		boardAnim = Theme.approach(boardAnim, boardLeaderboard ? 1 : 0, dt, 16f);
 		Theme.beginBatch();
 		Theme.card(g, x, y, w, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
 		float pillX = x + 2 + sw[0] * boardAnim;
 		float pillW = sw[0] + (sw[1] - sw[0]) * boardAnim;
 		Theme.roundRect(g, Math.round(pillX), y + 2, Math.round(pillW), h - 4, (h - 4) / 2,
-				Theme.lerp(Theme.ACCENT, Theme.lerp(UpdraftScreen.ACCENT, 0xFF000000, 0.3f), boardAnim));
+				Theme.lerp(Theme.ACCENT, Theme.lerp(LeaderboardView.accent(), 0xFF000000, 0.3f), boardAnim));
 		Theme.endBatch(g);
 		int sx = x + 2;
 		for (int i = 0; i < 2; i++) {
@@ -845,30 +850,10 @@ public final class MenuScreen extends UiScreen {
 			Theme.textCentered(g, font, labels[i], sx + sw[i] / 2, y + 3, Theme.lerp(hov ? Theme.TEXT : Theme.TEXT_DIM, 0xFFFFFFFF, near));
 			final boolean up = i == 1;
 			clickable(sx, y, sw[i], h, () -> {
-				boardUpdraft = up;
-				if (up) MinigamesClient.state().leaderboards().request(UpdraftScreen.GAME_ID);
+				boardLeaderboard = up;
+				if (!up) leaderboardView.close();
 			});
 			sx += sw[i];
-		}
-	}
-
-	/** Updraft's top 10 (plus your rank), with your best on this computer. */
-	private void drawUpdraftBoard(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-		Theme.card(g, x, y, w, h, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
-		int best = MinigamesClient.config().updraftBest;
-		dev.minigames.Leaderboards.Board b = MinigamesClient.state().leaderboards().board(UpdraftScreen.GAME_ID);
-		if (b != null && b.youRank() > 0) best = Math.max(best, b.youScore());
-		String mine = "Your best " + best;
-		int bw = 52;
-		button(g, "playupdraft", "Play", x + w - 8 - bw, y + 6, bw, 14, UiScreen.Style.PRIMARY, true, () -> minecraft.gui.setScreen(new UpdraftScreen()));
-		Theme.text(g, font, mine, x + w - 8 - bw - 8 - font.width(mine), y + 9, Theme.TEXT_DIM);
-		int rowH = 12;
-		int top = Math.max(1, Math.min(10, (h - 30 - rowH - 3) / rowH));
-		LeaderboardPanel.draw(g, font, UpdraftScreen.GAME_ID, x + 10, y + 9, w - 20 - bw - 16 - font.width(mine), 0, rowH, true, best);
-		// the table itself spans the card under the heading row
-		dev.minigames.Leaderboards lb = MinigamesClient.state().leaderboards();
-		if (lb.status(UpdraftScreen.GAME_ID) == dev.minigames.Leaderboards.Status.READY && b != null && !b.entries().isEmpty()) {
-			LeaderboardPanel.rows(g, font, b, x + 10, y + 26, w - 20, top, rowH, true);
 		}
 	}
 
@@ -1113,6 +1098,18 @@ public final class MenuScreen extends UiScreen {
 		MinigamesClient.LOGGER.info("Minigames: settings saved, relay '{}' -> {}:{}", cfg.relay, cfg.host(), cfg.port());
 		MinigamesClient.reconnect();
 		if (cfg.isConfigured()) openTab(0);
+	}
+
+	@Override
+	protected void drawExtras(GuiGraphicsExtractor g) {
+		// the leaderboard dropdown's list goes over everything else (it forgets itself on other tabs)
+		leaderboardView.drawMenu(g, font);
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (event.key() == InputConstants.KEY_ESCAPE && leaderboardView.close()) return true;
+		return super.keyPressed(event);
 	}
 
 	@Override

@@ -515,6 +515,7 @@ public final class BattleshipSession extends GameSession {
 		if (ok && recordedRound != round && !isEnded()) {
 			recordedRound = round;
 			recordStat(opponent(), iWon ? Stats.Result.WIN : Stats.Result.LOSS);
+			if (iWon) reportWin(round);
 		}
 		if (!ok) {
 			// the result stands on screen but doesn't count

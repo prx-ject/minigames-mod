@@ -713,6 +713,7 @@ public final class WordweaveSession extends GameSession {
 		if (recordedRound != round && !isEnded()) {
 			recordedRound = round;
 			for (Map.Entry<String, Stats.Result> e : records.entrySet()) recordStat(e.getKey(), e.getValue());
+			if (o == Outcome.WIN && meIdx >= 0) reportWin(round);
 		}
 	}
 

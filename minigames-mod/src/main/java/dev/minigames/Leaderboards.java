@@ -13,10 +13,10 @@ import dev.minigames.game.MiniGame;
 import dev.minigames.net.RelayConnection;
 
 /**
- * High score tables for solo games (Updraft), kept by the relay. The relay stores each player's
- * best; we ask for a table with {t:'leaderboard'} and send finished runs with {t:'score'}. An older
- * relay ignores both, so a request with no answer after {@link #TIMEOUT_MS} means "needs the updated
- * relay". Game thread only.
+ * Tables kept by the relay: Updraft high scores, wins per game (wins_*) and James Mode time. We ask
+ * for a table with {t:'leaderboard'}, send finished Updraft runs with {t:'score'} and relay-match
+ * wins with {t:'win'}. An older relay ignores these, so a request with no answer after
+ * {@link #TIMEOUT_MS} means "needs the updated relay". Game thread only.
  */
 public final class Leaderboards {
 	public static final long TIMEOUT_MS = 3000;
@@ -60,6 +60,67 @@ public final class Leaderboards {
 		if (online() && !askedAt.containsKey(game)) request(game);
 	}
 
+	/**
+	 * Like {@link #ensure}, but also asks again once the table we have is older than
+	 * {@link #FRESH_MS}. Call every frame from screens that show it.
+	 */
+	public void ensureFresh(String game) {
+		if (!online()) return;
+		Long at = askedAt.get(game);
+		if (at == null) {
+			request(game);
+			return;
+		}
+		long now = MinigamesClient.now();
+		Board b = boards.get(game);
+		if (now - at > FRESH_MS && (b == null ? supported : now - b.receivedAt() > FRESH_MS)) request(game);
+	}
+
+	/** True once the relay answered a leaderboard request on this connection (it knows win and stat_add too). */
+	public boolean supported() {
+		return supported && online();
+	}
+
+	// ----- wins in relay matches -----
+
+	public static final long FRESH_MS = 30_000;
+	/** The relay takes a win for 10 minutes after the match ends; keep a little margin. */
+	private static final long WIN_KEEP_MS = 9 * 60_000;
+
+	private record PendingWin(String board, String match, String mode, int round, long at) {
+	}
+
+	private final List<PendingWin> pendingWins = new ArrayList<>();
+
+	/**
+	 * The local player won a relay match (or one round of it when round > 0). Sent now, or once the
+	 * relay is back and known to count wins. Never call it for games against the computer.
+	 */
+	public void reportWin(String gameId, String matchId, String mode, int round) {
+		if (matchId == null || matchId.isEmpty() || round < 0 || round > 10_000) return;
+		String board = "wins_" + gameId + (mode == null || mode.isEmpty() ? "" : "_" + mode);
+		pendingWins.add(new PendingWin(board, matchId, mode, round, MinigamesClient.now()));
+		flushWins();
+	}
+
+	private void flushWins() {
+		if (pendingWins.isEmpty() || !supported()) return;
+		long now = MinigamesClient.now();
+		for (PendingWin w : pendingWins) {
+			if (now - w.at() > WIN_KEEP_MS) continue;
+			JsonObject m = new JsonObject();
+			m.addProperty("t", "win");
+			m.addProperty("id", w.match());
+			if (w.mode() != null && !w.mode().isEmpty()) m.addProperty("mode", w.mode());
+			if (w.round() > 0) m.addProperty("round", w.round());
+			MinigamesClient.connection().send(m);
+			// the next look at these tables fetches them again
+			askedAt.remove(w.board());
+			askedAt.remove("wins_all");
+		}
+		pendingWins.clear();
+	}
+
 	/** Sends a finished run. Returns false when offline (nothing sent). */
 	public boolean submit(String game, int score) {
 		if (!online()) return false;
@@ -100,6 +161,11 @@ public final class Leaderboards {
 
 	// ----- relay events -----
 
+	/** Asks for the James Mode table straight away: its answer tells us the relay counts wins and time. */
+	void onConnected() {
+		request(JamesTime.BOARD);
+	}
+
 	void onDisconnected() {
 		askedAt.clear();
 		submittedAt.clear();
@@ -111,6 +177,7 @@ public final class Leaderboards {
 		String game = str(msg, "game");
 		if (game.isEmpty()) return;
 		supported = true;
+		flushWins();
 		List<Entry> entries = new ArrayList<>();
 		if (msg.has("entries") && msg.get("entries").isJsonArray()) {
 			for (JsonElement e : msg.getAsJsonArray("entries")) {
