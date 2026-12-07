@@ -41,6 +41,8 @@ const MAX_SPECTATORS = 8;
 const MAX_MSGS_PER_SEC = 40;
 const MAX_SCORE = 1_000_000;         // solo high scores (e.g. Updraft) above this are ignored
 const LEADERBOARD_SIZE = 20;         // entries sent per leaderboard
+const RECENT_SESSION_MS = 10 * 60_000; // wins can still be reported this long after a match ends
+const STAT_BOARDS = new Set(['james_time']); // running totals a client may add to (seconds)
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -106,14 +108,43 @@ function ranked(game) {
   return [...m.values()].sort((a, b) => b.score - a.score || a.at - b.at);
 }
 
+/** Adds to a running total (wins, seconds played). */
+function addToBoard(board, name, amount) {
+  let m = boards.get(board);
+  if (!m) boards.set(board, m = new Map());
+  const key = name.toLowerCase();
+  const e = m.get(key) || { name, score: 0, at: 0 };
+  e.name = name;
+  e.score += amount;
+  e.at = Date.now();
+  m.set(key, e);
+  saveBoardsSoon();
+}
+
+/** wins_all: every wins_* board added up per player. */
+function allWins() {
+  const sum = new Map();
+  for (const [board, m] of boards) {
+    if (!board.startsWith('wins_') || board === 'wins_all') continue;
+    for (const [key, e] of m) {
+      const t = sum.get(key) || { name: e.name, score: 0, at: 0 };
+      t.score += e.score;
+      t.at = Math.max(t.at, e.at);
+      sum.set(key, t);
+    }
+  }
+  return [...sum.values()].sort((a, b) => b.score - a.score || a.at - b.at);
+}
+
 function leaderboardFor(game, name) {
-  const all = ranked(game);
+  const all = game === 'wins_all' ? allWins() : ranked(game);
   const i = all.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
   return {
     t: 'leaderboard', game,
     entries: all.slice(0, LEADERBOARD_SIZE).map((e, k) => ({ rank: k + 1, name: e.name, score: e.score, at: e.at })),
     you: i >= 0 ? { rank: i + 1, score: all[i].score } : null,
     total: all.length,
+    kind: game === 'updraft' ? 'best' : game === 'james_time' ? 'seconds' : 'total',
   };
 }
 
@@ -143,8 +174,13 @@ function findPlayer(name) {
   return typeof name === 'string' ? players.get(name.toLowerCase()) : undefined;
 }
 
+/** Ended matches, kept a little while so late win reports still count: id -> session. */
+const recentSessions = new Map();
+
 function endSession(session, reason, leaver) {
   if (!sessions.delete(session.id)) return;
+  session.endedAt = Date.now();
+  recentSessions.set(session.id, session);
   for (const p of session.players) {
     p.sessions.delete(session.id);
     if (p !== leaver) send(p, { t: 'ended', id: session.id, reason, name: leaver ? leaver.name : undefined });
@@ -178,6 +214,7 @@ function newSession(id, game, players, first, group) {
   return {
     id, game, group: !!group, players, names: players.map(p => p.name), first,
     started: Date.now(), spectators: new Set(), log: [], logBytes: 0, logFull: false,
+    counted: new Set(),
   };
 }
 
@@ -449,6 +486,7 @@ function handle(client, msg) {
       // a finished solo run; the relay keeps each player's best. Friends-only relay, so scores are trusted.
       if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Bad game');
       if (!Number.isInteger(msg.score) || msg.score < 0 || msg.score > MAX_SCORE) return fail(client, 'Bad score');
+      if (msg.game.startsWith('wins_') || STAT_BOARDS.has(msg.game)) return fail(client, 'Bad game');
       let m = boards.get(msg.game);
       if (!m) boards.set(msg.game, m = new Map());
       const key = client.name.toLowerCase();
@@ -464,6 +502,37 @@ function handle(client, msg) {
         const note = { t: 'high_score', game: msg.game, name: client.name, score: msg.score, rank: board.you.rank };
         for (const c of players.values()) if (c !== client) send(c, note);
       }
+      break;
+    }
+
+    case 'win': {
+      // the winner of a relay match reports it; counted once per player per match (and per round for
+      // games with rounds, like Blackjack). Friends-only relay, so reports are trusted.
+      const session = sessions.get(msg.id) || recentSessions.get(msg.id);
+      if (!session) return fail(client, 'That match is too old to count');
+      if (!session.names.some(n => n.toLowerCase() === client.name.toLowerCase())) return fail(client, "You weren't in that match");
+      if (msg.mode !== undefined && (typeof msg.mode !== 'string' || !/^[a-z0-9]{1,12}$/.test(msg.mode))) return fail(client, 'Bad mode');
+      const round = msg.round === undefined ? 0 : msg.round;
+      if (!Number.isInteger(round) || round < 0 || round > 10_000) return fail(client, 'Bad round');
+      const key = client.name.toLowerCase() + ':' + round;
+      if (session.counted.has(key) || session.counted.size >= 2000) return;
+      session.counted.add(key);
+      const board = 'wins_' + session.game + (msg.mode ? '_' + msg.mode : '');
+      if (!GAME_RE.test(board)) return fail(client, 'Bad game');
+      addToBoard(board, client.name, 1);
+      break;
+    }
+
+    case 'stat_add': {
+      // running totals such as seconds played in James Mode. A client can't add more time than has
+      // passed since its last report (plus a little slack).
+      if (!STAT_BOARDS.has(msg.board)) return fail(client, 'Bad stat');
+      if (!Number.isInteger(msg.amount) || msg.amount <= 0) return fail(client, 'Bad amount');
+      const now = Date.now();
+      const last = client.statClock.get(msg.board) ?? client.connectedAt;
+      const amount = Math.min(msg.amount, Math.floor((now - last) / 1000) + 5);
+      client.statClock.set(msg.board, now);
+      if (amount > 0) addToBoard(msg.board, client.name, amount);
       break;
     }
 
@@ -544,7 +613,7 @@ const server = net.createServer(socket => {
 
   const client = {
     socket, name: null, uuid: '', sessions: new Set(), watching: new Set(), buf: '',
-    windowStart: Date.now(), count: 0, cleaned: false,
+    windowStart: Date.now(), count: 0, cleaned: false, connectedAt: Date.now(), statClock: new Map(),
   };
   client.helloTimer = setTimeout(() => socket.destroy(), HELLO_TIMEOUT_MS);
 
@@ -586,6 +655,9 @@ setInterval(() => {
   }
   for (const lobby of [...lobbies.values()]) {
     if (now - lobby.created > LOBBY_TTL_MS) closeLobby(lobby, 'expired');
+  }
+  for (const [id, s] of recentSessions) {
+    if (now - s.endedAt > RECENT_SESSION_MS) recentSessions.delete(id);
   }
 }, 5_000).unref();
 
