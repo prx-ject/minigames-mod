@@ -38,6 +38,9 @@ public final class MenuScreen extends UiScreen {
 	private float tabAnim;
 	private float boardScroll;
 	private float boardScrollTarget;
+	/** Scoreboard tab shows Updraft's high scores instead of the per-opponent record. */
+	private static boolean boardUpdraft;
+	private float boardAnim = boardUpdraft ? 1 : 0;
 	/** Name of the game tile under the mouse this frame, shown in place of the selected game's name. */
 	private String hoverName;
 	/** Players picked for a group invite (Wordweave), in the order they were added. */
@@ -256,6 +259,7 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, Theme.fit(font, p.name(), bx - x - 36), x + 30, y + h / 2 - 4, Theme.TEXT);
 
 		if (!inClip) return;
+		if (Games.isSolo(selectedGame)) return; // nothing to invite to
 		if (out != null) {
 			long secs = Math.max(0, 60 - (MinigamesClient.now() - out.sentAt()) / 1000);
 			boolean hov = isHovered(bx, by, bw, 16);
@@ -521,6 +525,13 @@ public final class MenuScreen extends UiScreen {
 	/** "Play vs AI" with an Easy / Medium / Hard picker; Blackjack plays solo against the house. */
 	private void drawAiRow(GuiGraphicsExtractor g, int x, int y, int w) {
 		MinigamesState state = MinigamesClient.state();
+		if (selectedGame == Games.UPDRAFT) {
+			int best = MinigamesClient.config().updraftBest;
+			String label = best > 0 ? "Play  ·  best " + best : "Play Updraft";
+			button(g, "updraft", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
+					() -> minecraft.gui.setScreen(new UpdraftScreen()));
+			return;
+		}
 		if (selectedGame == Games.BLACKJACK) {
 			button(g, "solo", "Play solo vs the house", x, y, w, 16, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(selectedGame, aiLevel));
 			return;
@@ -664,6 +675,8 @@ public final class MenuScreen extends UiScreen {
 			Theme.card(g, cx - 1, cy - chh / 2 + 1, cw, chh, 2, 0xFFF7F6F1, 0xFFB9BEC8);
 			Theme.dot(g, cx + cw / 2 - 1, cy + 1, Math.max(1, Math.round(1.5f * k)), 0xFFD63B45);
 			Theme.endBatch(g);
+		} else if (game == Games.UPDRAFT) {
+			UpdraftScreen.drawGlider(g, cx + 0.5f, cy + 0.5f, Math.max(8, 13 * k), -0.25f);
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -772,9 +785,14 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, sub, x + w - 12 - font.width(sub), y + 25, Theme.TEXT_FAINT);
 		drawRateBar(g, x + 10, y + cardH - 4, w - 20, 2, all);
 
-		// per-opponent list
-		Theme.text(g, font, "BY OPPONENT", x, y + cardH + 8, Theme.TEXT_FAINT);
+		// per-opponent list, or the Updraft high score table
+		Theme.text(g, font, boardUpdraft ? "UPDRAFT HIGH SCORES" : "BY OPPONENT", x, y + cardH + 8, Theme.TEXT_FAINT);
+		drawBoardToggle(g, x + w, y + cardH + 4);
 		int listY = y + cardH + 22, listH = py + ph - 12 - listY;
+		if (boardUpdraft) {
+			drawUpdraftBoard(g, x, listY, w, listH);
+			return;
+		}
 		List<Stats.Opponent> rows = Stats.opponents();
 		if (rows.isEmpty()) {
 			Theme.card(g, x, listY, w, 54, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
@@ -802,6 +820,55 @@ public final class MenuScreen extends UiScreen {
 			int thumbH = Math.max(16, Math.round(listH * (listH / (float) contentH)));
 			int thumbY = listY + Math.round((listH - thumbH) * (boardScroll / maxScroll));
 			Theme.roundRect(g, x + w - 3, thumbY, 3, thumbH, 1, Theme.SURFACE_EDGE);
+		}
+	}
+
+	/** "Opponents | Updraft" switch at the right end of the scoreboard's list heading (right edge at x). */
+	private void drawBoardToggle(GuiGraphicsExtractor g, int right, int y) {
+		String[] labels = {"Opponents", "Updraft"};
+		int h = 14;
+		int[] sw = {font.width(labels[0]) + 14, font.width(labels[1]) + 14};
+		int w = sw[0] + sw[1] + 4;
+		int x = right - w;
+		boardAnim = Theme.approach(boardAnim, boardUpdraft ? 1 : 0, dt, 16f);
+		Theme.beginBatch();
+		Theme.card(g, x, y, w, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		float pillX = x + 2 + sw[0] * boardAnim;
+		float pillW = sw[0] + (sw[1] - sw[0]) * boardAnim;
+		Theme.roundRect(g, Math.round(pillX), y + 2, Math.round(pillW), h - 4, (h - 4) / 2,
+				Theme.lerp(Theme.ACCENT, Theme.lerp(UpdraftScreen.ACCENT, 0xFF000000, 0.3f), boardAnim));
+		Theme.endBatch(g);
+		int sx = x + 2;
+		for (int i = 0; i < 2; i++) {
+			float near = Theme.clamp(1 - Math.abs(boardAnim - i));
+			boolean hov = isHovered(sx, y, sw[i], h);
+			Theme.textCentered(g, font, labels[i], sx + sw[i] / 2, y + 3, Theme.lerp(hov ? Theme.TEXT : Theme.TEXT_DIM, 0xFFFFFFFF, near));
+			final boolean up = i == 1;
+			clickable(sx, y, sw[i], h, () -> {
+				boardUpdraft = up;
+				if (up) MinigamesClient.state().leaderboards().request(UpdraftScreen.GAME_ID);
+			});
+			sx += sw[i];
+		}
+	}
+
+	/** Updraft's top 10 (plus your rank), with your best on this computer. */
+	private void drawUpdraftBoard(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+		Theme.card(g, x, y, w, h, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+		int best = MinigamesClient.config().updraftBest;
+		dev.minigames.Leaderboards.Board b = MinigamesClient.state().leaderboards().board(UpdraftScreen.GAME_ID);
+		if (b != null && b.youRank() > 0) best = Math.max(best, b.youScore());
+		String mine = "Your best " + best;
+		int bw = 52;
+		button(g, "playupdraft", "Play", x + w - 8 - bw, y + 6, bw, 14, UiScreen.Style.PRIMARY, true, () -> minecraft.gui.setScreen(new UpdraftScreen()));
+		Theme.text(g, font, mine, x + w - 8 - bw - 8 - font.width(mine), y + 9, Theme.TEXT_DIM);
+		int rowH = 12;
+		int top = Math.max(1, Math.min(10, (h - 30 - rowH - 3) / rowH));
+		LeaderboardPanel.draw(g, font, UpdraftScreen.GAME_ID, x + 10, y + 9, w - 20 - bw - 16 - font.width(mine), 0, rowH, true, best);
+		// the table itself spans the card under the heading row
+		dev.minigames.Leaderboards lb = MinigamesClient.state().leaderboards();
+		if (lb.status(UpdraftScreen.GAME_ID) == dev.minigames.Leaderboards.Status.READY && b != null && !b.entries().isEmpty()) {
+			LeaderboardPanel.rows(g, font, b, x + 10, y + 26, w - 20, top, rowH, true);
 		}
 	}
 
@@ -878,6 +945,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.CHESS) return "CH";
 		if (game == Games.WORDWEAVE) return "WW";
 		if (game == Games.BLACKJACK) return "BJ";
+		if (game == Games.UPDRAFT) return "UD";
 		return game.name();
 	}
 

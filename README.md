@@ -201,6 +201,36 @@ feel inverted on screen and swaps forward/back and left/right. Only one of the t
 Options > Controls > Key Binds, under **James Mode** (unbound by default). Turn it off and
 everything is back to normal at once. Your controls and video settings are never changed.
 
+## Updraft (1.14.0)
+
+A solo arcade game with a shared high score table. Pick **Updraft** on the **Play** tab and click
+**Play** (it opens straight away, also offline).
+
+- You fly a small paper glider through gaps in glowing crystal light gates. **Space**, **W**, **Up**
+  or a **left click** lifts it; let go and it sinks. The first press starts the run.
+- Each gate you pass is 1 point. The gates come a little faster and the gaps get a little narrower
+  as you go, but every gap can always be reached from the one before.
+- Touching a pillar, the floor or the ceiling ends the run. The card shows your score, your best,
+  a **New best!** badge and where you are on the leaderboard. **Play again** (Space or click) or
+  **Back**.
+- **Esc** pauses (Resume / Quit run); the game also pauses if you tab out. Quitting a run in progress
+  sends no score. Movement keys don't walk your player while Updraft is open, even with "Move while
+  playing" on.
+- Physics runs at a fixed 60 steps a second and is drawn smoothly in between, so the game plays the
+  same at any frame rate.
+- Your best is kept on this computer (`config/minigames.json`, `updraftBest`) so it works offline.
+  Updraft isn't recorded on the W/L scoreboard.
+
+**Leaderboard:** the relay keeps everyone's best score. It's shown beside the game (top 10, plus
+your own rank if you're lower), on the game-over card, and on the **Scoreboard** tab (switch
+**Opponents | Updraft** at the right). When someone sets a new top-10 personal best, everyone else
+gets a pop-up and a chat line such as "Steve set an Updraft high score: 42 (#1)".
+
+**Re-upload the relay:** the leaderboard needs the new `server.js` from `minigames-relay`. Upload it
+to your host and restart it. Scores are saved in `leaderboard.json` next to `server.js` (keep that
+file when you update the relay, or the table starts over). With an older relay the game still works,
+and the leaderboard just says "Leaderboard needs the updated relay" and shows your local best.
+
 ## Wordweave word list
 
 Wordweave checks words against the ENABLE word list (`enable1.txt`, about 173,000 English words),

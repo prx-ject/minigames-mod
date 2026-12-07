@@ -48,6 +48,10 @@ public final class MinigamesConfig {
 	public boolean jamesMode = false;
 	/** "James Mode but WORSE": upside-down camera plus inverted mouse and flipped movement. */
 	public boolean jamesWorse = false;
+	/** Updraft: best score on this computer, so it works offline. */
+	public int updraftBest = 0;
+	/** Updraft: finished runs on this computer. */
+	public int updraftRuns = 0;
 
 	/** True while the world should be upside down (either James Mode; safe to call before the config has loaded). */
 	public static boolean james() {

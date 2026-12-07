@@ -75,6 +75,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Map<String, Lobby> lobbies = new LinkedHashMap<>();
 	private final Map<String, GameSession> sessions = new LinkedHashMap<>();
 	private final List<Notice> notices = new ArrayList<>();
+	private final Leaderboards leaderboards = new Leaderboards();
 	private String lastServerError = "";
 	private long lastServerErrorAt;
 
@@ -119,6 +120,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public List<GameSession> sessions() {
 		return new ArrayList<>(sessions.values());
+	}
+
+	/** High score tables for solo games such as Updraft. */
+	public Leaderboards leaderboards() {
+		return leaderboards;
 	}
 
 	public List<Notice> notices() {
@@ -320,6 +326,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		lobbies.clear();
 		watchList.clear();
 		watchListAt = -1;
+		leaderboards.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
 		}
@@ -337,7 +344,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				}
 			}
 			case "invite" -> {
-				MiniGame game = Games.byId(str(msg, "game"));
+				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return; // a game this version doesn't have
 				String from = str(msg, "from");
 				invites.removeIf(i -> !i.group() && i.from().equalsIgnoreCase(from));
@@ -347,7 +354,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				MinigamesClient.playSound(true);
 			}
 			case "group_invite" -> {
-				MiniGame game = Games.byId(str(msg, "game"));
+				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return;
 				String from = str(msg, "from");
 				List<String> players = names(msg.get("players"));
@@ -360,7 +367,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				MinigamesClient.playSound(true);
 			}
 			case "lobby" -> {
-				MiniGame game = Games.byId(str(msg, "game"));
+				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return;
 				List<Member> members = new ArrayList<>();
 				if (msg.has("players") && msg.get("players").isJsonArray()) {
@@ -397,7 +404,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				}
 			}
 			case "invite_sent" -> {
-				MiniGame game = Games.byId(str(msg, "game"));
+				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return;
 				outgoing.put(str(msg, "id"), new Outgoing(str(msg, "id"), str(msg, "to"), game, MinigamesClient.now()));
 			}
@@ -410,7 +417,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				}
 			}
 			case "start" -> {
-				MiniGame game = Games.byId(str(msg, "game"));
+				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return;
 				String lobbyId = str(msg, "lobby");
 				if (!lobbyId.isEmpty()) {
@@ -459,7 +466,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 					for (JsonElement e : msg.getAsJsonArray("games")) {
 						if (!e.isJsonObject()) continue;
 						JsonObject o = e.getAsJsonObject();
-						MiniGame game = Games.byId(str(o, "game"));
+						MiniGame game = matchGame(str(o, "game"));
 						if (game == null) continue;
 						int specs = 0;
 						try {
@@ -510,6 +517,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 				lastServerError = str(msg, "msg");
 				lastServerErrorAt = MinigamesClient.now();
 			}
+			case "leaderboard" -> leaderboards.onLeaderboard(msg);
+			case "high_score" -> leaderboards.onHighScore(msg, this);
 			default -> {
 			}
 		}
@@ -517,7 +526,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	/** The relay accepted a spectate request: build a read-only copy of the match and open it. */
 	private void onSpectateStart(JsonObject msg) {
-		MiniGame game = Games.byId(str(msg, "game"));
+		MiniGame game = matchGame(str(msg, "game"));
 		String id = str(msg, "id");
 		if (game == null || id.isEmpty()) return;
 		List<String> players = names(msg.get("players"));
@@ -592,6 +601,12 @@ public final class MinigamesState implements RelayConnection.Handler {
 		while (it.hasNext()) {
 			if (now - it.next().sentAt() > 65_000) it.remove();
 		}
+	}
+
+	/** A game that can be played against others, or null (unknown here, or solo only such as Updraft). */
+	private static MiniGame matchGame(String id) {
+		MiniGame game = Games.byId(id);
+		return game == null || Games.isSolo(game) ? null : game;
 	}
 
 	private static List<String> names(JsonElement e) {

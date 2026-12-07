@@ -11,6 +11,7 @@ import dev.minigames.ui.ChessScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
+import dev.minigames.ui.UpdraftScreen;
 import dev.minigames.ui.WordweaveScreen;
 
 /** All mini games the mod knows. Add new ones here. */
@@ -76,7 +77,23 @@ public final class Games {
 			BlackjackSession::new,
 			session -> new BlackjackScreen((BlackjackSession) session)));
 
+	/** Solo only: opens straight away, has no session, and keeps a high score table on the relay. */
+	public static final MiniGame UPDRAFT = register(new MiniGame(
+			"updraft",
+			"Updraft",
+			"Glide through the light gates",
+			UpdraftScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Updraft is a solo game");
+			},
+			session -> new UpdraftScreen()));
+
 	private Games() {
+	}
+
+	/** Games played alone, with no invites, matches or W/L record. */
+	public static boolean isSolo(MiniGame game) {
+		return game == UPDRAFT;
 	}
 
 	public static MiniGame register(MiniGame game) {

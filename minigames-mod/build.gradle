@@ -25,6 +25,18 @@ tasks.withType(JavaCompile).configureEach {
 	it.options.release = 25
 }
 
+// src/test holds plain main() checks, not JUnit tests
+tasks.named('test') {
+	failOnNoDiscoveredTests = false
+}
+
+// Headless check of Updraft's physics: gradlew updraftSimTest
+tasks.register('updraftSimTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.game.UpdraftSimTest'
+}
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25
