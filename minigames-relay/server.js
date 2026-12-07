@@ -144,7 +144,7 @@ function leaderboardFor(game, name) {
     entries: all.slice(0, LEADERBOARD_SIZE).map((e, k) => ({ rank: k + 1, name: e.name, score: e.score, at: e.at })),
     you: i >= 0 ? { rank: i + 1, score: all[i].score } : null,
     total: all.length,
-    kind: game === 'updraft' ? 'best' : game === 'james_time' ? 'seconds' : 'total',
+    kind: game === 'james_time' ? 'seconds' : game.startsWith('wins_') ? 'total' : 'best',
   };
 }
 
