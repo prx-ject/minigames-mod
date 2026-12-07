@@ -76,6 +76,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Map<String, GameSession> sessions = new LinkedHashMap<>();
 	private final List<Notice> notices = new ArrayList<>();
 	private final Leaderboards leaderboards = new Leaderboards();
+	/** Who hosted the lobby each group match started from (session id -> name). */
+	private final Map<String, String> lobbyHosts = new LinkedHashMap<>();
 	private String lastServerError = "";
 	private long lastServerErrorAt;
 
@@ -138,6 +140,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 		return MinigamesClient.now() - lastServerErrorAt < 5000 ? lastServerError : "";
 	}
 
+	/** The host of the lobby a group match started from, or null if unknown (spectating, 1-on-1 invites). */
+	public String lobbyHost(String sessionId) {
+		return lobbyHosts.get(sessionId);
+	}
+
 	public static String myName() {
 		return Minecraft.getInstance().getUser().getName();
 	}
@@ -152,10 +159,13 @@ public final class MinigamesState implements RelayConnection.Handler {
 		MinigamesClient.connection().send(m);
 	}
 
-	/** Invites several players into a group lobby (one name sends a normal 1-on-1 invite). */
+	/**
+	 * Invites several players into a group lobby (one name sends a normal 1-on-1 invite, except for
+	 * Colorburst, whose host picks the rules in the lobby).
+	 */
 	public void inviteGroup(List<String> names, MiniGame game) {
 		if (names.isEmpty()) return;
-		if (names.size() == 1) {
+		if (names.size() == 1 && game != Games.COLORBURST) {
 			invite(names.get(0), game);
 			return;
 		}
@@ -423,8 +433,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 				if (game == null) return;
 				String lobbyId = str(msg, "lobby");
 				if (!lobbyId.isEmpty()) {
-					lobbies.remove(lobbyId);
+					Lobby started = lobbies.remove(lobbyId);
 					invites.removeIf(i -> i.id().equals(lobbyId));
+					// group games whose host picks the rules (Colorburst's stacking) need to know who hosted
+					if (started != null) lobbyHosts.put(str(msg, "id"), started.host());
 				}
 				List<String> players = names(msg.get("players"));
 				GameSession.Info info;
@@ -535,7 +547,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		if (players.isEmpty()) return;
 		String first = str(msg, "first");
 		GameSession.Info info;
-		boolean seatGame = game == Games.WORDWEAVE || game == Games.BLACKJACK || players.size() > 2;
+		boolean seatGame = game == Games.WORDWEAVE || game == Games.BLACKJACK || game == Games.COLORBURST || players.size() > 2;
 		if (seatGame) {
 			if (players.size() == 2 && !first.isEmpty() && players.get(1).equalsIgnoreCase(first)) {
 				players = List.of(players.get(1), players.get(0)); // a 1-on-1 game's starter sits first

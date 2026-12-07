@@ -52,6 +52,12 @@ public final class MinigamesConfig {
 	public int updraftBest = 0;
 	/** Updraft: finished runs on this computer. */
 	public int updraftRuns = 0;
+	/** Snake: best score on this computer, so it works offline. */
+	public int snakeBest = 0;
+	/** Snake: finished runs on this computer. */
+	public int snakeRuns = 0;
+	/** Colorburst: +2 and +4 can be stacked in games I host (picked in the lobby). */
+	public boolean colorburstStacking = false;
 	/** Seconds played with either James Mode on, on this computer (shown offline). */
 	public long jamesSeconds = 0;
 	/** James Mode seconds the relay hasn't been sent yet (offline play, or more than it takes at once). */

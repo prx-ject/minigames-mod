@@ -37,6 +37,20 @@ tasks.register('updraftSimTest', JavaExec) {
 	mainClass = 'dev.minigames.game.UpdraftSimTest'
 }
 
+// Headless check of Snake's rules: gradlew snakeSimTest
+tasks.register('snakeSimTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.game.SnakeSimTest'
+}
+
+// Headless check of Colorburst's rules: gradlew colorburstTest
+tasks.register('colorburstTest', JavaExec) {
+	dependsOn 'testClasses'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'dev.minigames.game.ColorburstRulesTest'
+}
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25

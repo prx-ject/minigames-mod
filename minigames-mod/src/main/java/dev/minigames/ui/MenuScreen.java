@@ -289,7 +289,7 @@ public final class MenuScreen extends UiScreen {
 
 	/** Games that can be played by up to 4 people (Battleship only in its 2v2 mode). */
 	private boolean isGroupGame() {
-		return selectedGame == Games.WORDWEAVE || selectedGame == Games.BLACKJACK || isTeamBattleship();
+		return selectedGame == Games.WORDWEAVE || selectedGame == Games.BLACKJACK || selectedGame == Games.COLORBURST || isTeamBattleship();
 	}
 
 	/** 2v2 Battleship: always exactly 3 invitees. */
@@ -359,8 +359,7 @@ public final class MenuScreen extends UiScreen {
 	/** A lobby I host (with Start and Cancel) or have joined (waiting for the host). Returns its height. */
 	private int drawLobby(GuiGraphicsExtractor g, MinigamesState.Lobby l, int x, int y, int w) {
 		MinigamesState state = MinigamesClient.state();
-		int rows = l.members().size();
-		int h = 8 + rows * 11 + 4 + 16 + 6;
+		int h = lobbyHeight(l);
 		float glow = 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 400.0);
 		Theme.card(g, x, y, w, h, 8, Theme.SURFACE, Theme.lerp(Theme.SURFACE_EDGE, l.game().accent(), 0.35f + 0.35f * glow));
 		int ry = y + 7;
@@ -395,6 +394,7 @@ public final class MenuScreen extends UiScreen {
 		}
 		int by = y + h - 22;
 		int bw = (w - 20) / 2;
+		if (hasRulesRow(l)) stackingToggle(g, "lobbystack:" + l.id(), x + 8, ry + 3, w - 16);
 		if (l.mine()) {
 			int n = l.accepted() + 1;
 			// 2v2 Battleship starts only with all four; Wordweave with anyone who joined
@@ -411,6 +411,26 @@ public final class MenuScreen extends UiScreen {
 			button(g, "lobbyleave:" + l.id(), "Leave", x + 12 + bw, by, bw, 16, UiScreen.Style.DANGER, true, () -> state.cancelLobby(l));
 		}
 		return h;
+	}
+
+	/** Colorburst lobbies I host have a row for the host's rule choice. */
+	private static boolean hasRulesRow(MinigamesState.Lobby l) {
+		return l.mine() && l.game() == Games.COLORBURST;
+	}
+
+	private static int lobbyHeight(MinigamesState.Lobby l) {
+		return 8 + l.members().size() * 11 + 4 + 16 + 6 + (hasRulesRow(l) ? 20 : 0);
+	}
+
+	/** Colorburst's "Stacking +2/+4" switch: the host's choice, sent to everyone when the game starts. */
+	private void stackingToggle(GuiGraphicsExtractor g, String key, int x, int y, int w) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		String label = "Stacking +2 / +4: " + (cfg.colorburstStacking ? "On" : "Off");
+		button(g, key, Theme.fit(font, label, w - 12), x, y, w, 16, cfg.colorburstStacking ? UiScreen.Style.SUCCESS : UiScreen.Style.SECONDARY, true, () -> {
+			cfg.colorburstStacking = !cfg.colorburstStacking;
+			cfg.save();
+		});
+		if (isHovered(x, y, w, 16)) hoverHint = "On: a +2 can be answered with a +2 or +4, and a +4 with a +4, passing the total on";
 	}
 
 	private void drawSideColumn(GuiGraphicsExtractor g) {
@@ -463,7 +483,7 @@ public final class MenuScreen extends UiScreen {
 
 		// group lobbies I host or joined
 		for (MinigamesState.Lobby l : state.joinedLobbies()) {
-			int h = 8 + l.members().size() * 11 + 4 + 16 + 6;
+			int h = lobbyHeight(l);
 			if (y + 18 + h > py + ph - 8) break;
 			y += 4;
 			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
@@ -535,6 +555,18 @@ public final class MenuScreen extends UiScreen {
 			String label = best > 0 ? "Play  ·  best " + best : "Play Updraft";
 			button(g, "updraft", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
 					() -> minecraft.gui.setScreen(new UpdraftScreen()));
+			return;
+		}
+		if (selectedGame == Games.SNAKE) {
+			int best = SnakeScreen.bestShown();
+			String label = best > 0 ? "Play  ·  best " + best : "Play Snake";
+			button(g, "snake", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
+					() -> minecraft.gui.setScreen(new SnakeScreen()));
+			return;
+		}
+		if (selectedGame == Games.COLORBURST) {
+			// the rule you'll use when you host (also switchable in your lobby)
+			stackingToggle(g, "stacking", x, y, w);
 			return;
 		}
 		if (selectedGame == Games.BLACKJACK) {
@@ -682,6 +714,13 @@ public final class MenuScreen extends UiScreen {
 			Theme.endBatch(g);
 		} else if (game == Games.UPDRAFT) {
 			UpdraftScreen.drawGlider(g, cx + 0.5f, cy + 0.5f, Math.max(8, 13 * k), -0.25f);
+		} else if (game == Games.COLORBURST) {
+			// a small dark card with the four-colour burst
+			int cw = Math.max(7, Math.round(10 * k)), chh = Math.max(10, Math.round(14 * k));
+			Theme.card(g, cx - cw / 2, cy - chh / 2, cw, chh, 2, 0xFF1A1D26, 0xFF5A6172);
+			ColorCards.burstGui(g, cx, cy, Math.max(3, 4.2f * k));
+		} else if (game == Games.SNAKE) {
+			SnakeScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(13 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -931,6 +970,8 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.WORDWEAVE) return "WW";
 		if (game == Games.BLACKJACK) return "BJ";
 		if (game == Games.UPDRAFT) return "UD";
+		if (game == Games.COLORBURST) return "CB";
+		if (game == Games.SNAKE) return "SN";
 		return game.name();
 	}
 

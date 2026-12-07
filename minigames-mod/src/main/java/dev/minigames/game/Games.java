@@ -8,6 +8,8 @@ import dev.minigames.ui.BattleshipScreen;
 import dev.minigames.ui.BlackjackScreen;
 import dev.minigames.ui.BattleshipTeamScreen;
 import dev.minigames.ui.ChessScreen;
+import dev.minigames.ui.ColorburstScreen;
+import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -77,6 +79,14 @@ public final class Games {
 			BlackjackSession::new,
 			session -> new BlackjackScreen((BlackjackSession) session)));
 
+	public static final MiniGame COLORBURST = register(new MiniGame(
+			"colorburst",
+			"Colorburst",
+			"Match colours and numbers, empty your hand",
+			0xFFFF7A6B,
+			ColorburstSession::new,
+			session -> new ColorburstScreen((ColorburstSession) session)));
+
 	/** Solo only: opens straight away, has no session, and keeps a high score table on the relay. */
 	public static final MiniGame UPDRAFT = register(new MiniGame(
 			"updraft",
@@ -88,12 +98,23 @@ public final class Games {
 			},
 			session -> new UpdraftScreen()));
 
+	/** Solo only, like Updraft. */
+	public static final MiniGame SNAKE = register(new MiniGame(
+			"snake",
+			"Snake",
+			"Eat, grow, don't bite yourself",
+			SnakeScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Snake is a solo game");
+			},
+			session -> new SnakeScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT;
+		return game == UPDRAFT || game == SNAKE;
 	}
 
 	public static MiniGame register(MiniGame game) {

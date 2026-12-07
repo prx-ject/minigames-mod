@@ -13,7 +13,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
- * The Scoreboard tab's Leaderboard view: one dropdown to pick a board (wins per game, Updraft high
+ * The Scoreboard tab's Leaderboard view: one dropdown to pick a board (wins per game, Updraft and Snake high
  * score, James Mode time) and one table under it. The open list is drawn last, over everything else,
  * from {@link #drawMenu}; a click anywhere else or Esc closes it.
  */
@@ -35,7 +35,9 @@ final class LeaderboardView {
 			wins("wins_chess", Games.CHESS.name(), Games.CHESS.accent()),
 			wins("wins_wordweave", Games.WORDWEAVE.name(), Games.WORDWEAVE.accent()),
 			wins("wins_blackjack", "Blackjack (hands won)", Games.BLACKJACK.accent()),
+			wins("wins_colorburst", Games.COLORBURST.name(), Games.COLORBURST.accent()),
 			new Choice(UpdraftScreen.GAME_ID, "High scores", "Updraft", "Updraft high score", Kind.BEST, UpdraftScreen.ACCENT),
+			new Choice(SnakeScreen.GAME_ID, "High scores", "Snake", "Snake high score", Kind.BEST, SnakeScreen.ACCENT),
 			new Choice(JamesTime.BOARD, "Time", "James Mode", "James Mode time", Kind.SECONDS, JAMES_ACCENT));
 
 	private static Choice wins(String board, String item, int accent) {
@@ -107,9 +109,10 @@ final class LeaderboardView {
 		String mine = null;
 		if (c.kind() == Kind.BEST) {
 			int pw = 44;
-			int best = localBest(lb);
-			screen.button(g, "playupdraft", "Play", right - pw, by + 2, pw, 14, UiScreen.Style.PRIMARY, true,
-					() -> Minecraft.getInstance().gui.setScreen(new UpdraftScreen()));
+			int best = localBest(c, lb);
+			boolean snake = c.board().equals(SnakeScreen.GAME_ID);
+			screen.button(g, snake ? "playsnake" : "playupdraft", "Play", right - pw, by + 2, pw, 14, UiScreen.Style.PRIMARY, true,
+					() -> Minecraft.getInstance().gui.setScreen(snake ? new SnakeScreen() : new UpdraftScreen()));
 			right -= pw + 8;
 			mine = "Your best " + best;
 		} else if (c.kind() == Kind.SECONDS) {
@@ -264,9 +267,11 @@ final class LeaderboardView {
 		}
 	}
 
-	private static int localBest(Leaderboards lb) {
-		int best = MinigamesClient.config().updraftBest;
-		Leaderboards.Board b = lb.board(UpdraftScreen.GAME_ID);
+	/** My best for a high score board: this computer's, or the relay's when that's higher. */
+	private static int localBest(Choice c, Leaderboards lb) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		int best = c.board().equals(SnakeScreen.GAME_ID) ? cfg.snakeBest : cfg.updraftBest;
+		Leaderboards.Board b = lb.board(c.board());
 		if (b != null && b.youRank() > 0) best = Math.max(best, b.youScore());
 		return best;
 	}
@@ -285,7 +290,7 @@ final class LeaderboardView {
 
 	private static String localLine(Choice c, Leaderboards lb) {
 		return switch (c.kind()) {
-			case BEST -> "Your best on this computer: " + localBest(lb);
+			case BEST -> "Your best on this computer: " + localBest(c, lb);
 			case SECONDS -> "Your time on this computer: " + LeaderboardPanel.time(JamesTime.localSeconds());
 			case WINS -> null;
 		};

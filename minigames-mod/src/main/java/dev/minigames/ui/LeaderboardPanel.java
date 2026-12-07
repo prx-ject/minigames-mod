@@ -10,7 +10,7 @@ import dev.minigames.Stats;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-/** Draws a solo game's high score table (Updraft), or why it can't be shown. */
+/** Draws a solo game's high score table (Updraft, Snake), or why it can't be shown. */
 public final class LeaderboardPanel {
 	private static final int GOLD = 0xFFFFD166, SILVER = 0xFFC9D1DC, BRONZE = 0xFFE0A070;
 
@@ -22,6 +22,12 @@ public final class LeaderboardPanel {
 	 * rows plus my own row when I'm further down. Returns the height used.
 	 */
 	public static int draw(GuiGraphicsExtractor g, Font font, String game, int x, int y, int w, int top, int rowH, boolean showWhen, int localBest) {
+		return draw(g, font, game, x, y, w, top, rowH, showWhen, localBest, UpdraftScreen.ACCENT);
+	}
+
+	/** Like {@link #draw}, with my own row tinted in the game's accent. */
+	public static int draw(GuiGraphicsExtractor g, Font font, String game, int x, int y, int w, int top, int rowH, boolean showWhen, int localBest,
+			int accent) {
 		Leaderboards lb = MinigamesClient.state().leaderboards();
 		lb.ensure(game);
 		switch (lb.status(game)) {
@@ -38,7 +44,7 @@ public final class LeaderboardPanel {
 			default -> {
 				Leaderboards.Board b = lb.board(game);
 				if (b.entries().isEmpty()) return message(g, font, x, y, w, "No scores yet", "Finish a run to take #1");
-				return rows(g, font, b, x, y, w, top, rowH, showWhen);
+				return rows(g, font, b, x, y, w, top, rowH, showWhen, String::valueOf, accent);
 			}
 		}
 	}

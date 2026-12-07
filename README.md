@@ -239,8 +239,8 @@ your rank added under the table if you're outside the top list. Click outside th
 **Esc** to close it. Your last pick is remembered (`leaderboard` in `config/minigames.json`).
 
 - **Most wins:** All games, Tic Tac Toe, Connect 4, Rock Paper Scissors, Battleship, Battleship 2v2,
-  Chess, Wordweave and Blackjack (hands won: one for each hand that beat the house).
-- **High scores:** Updraft.
+  Chess, Wordweave, Blackjack (hands won: one for each hand that beat the house) and Colorburst.
+- **High scores:** Updraft and Snake.
 - **Time:** James Mode, shown like `2h 05m` or `4m 12s`.
 
 **Wins only count in matches with friends through the relay**, never against the AI or in solo
@@ -258,6 +258,67 @@ Tables are fetched when you pick one and refreshed after about 30 seconds. Offli
 
 **Re-upload the relay:** wins and James Mode time need the new `server.js` from `minigames-relay`.
 Upload it to your host and restart it, keeping `leaderboard.json`.
+
+## Colorburst (1.16.0)
+
+Our own colour-and-number card game for 2 to 4 players. Pick **Colorburst** on the **Play** tab,
+**Add** 1 to 3 players and invite them; they join your lobby and you click **Start**. (Even with one
+other player it goes through a lobby, so the host can pick the rules.)
+
+- **The deck (108 cards):** four colours, **Coral**, **Amber**, **Mint** and **Sky**. In each colour
+  one 0, two each of 1 to 9, and two each of **Skip**, **Reverse** and **+2**. Plus four **Wild** and
+  four **Wild +4** cards.
+- Everyone gets **7 cards**; one number card is turned up to start the discard pile. Players take
+  turns in seat order (the relay picks the seats at random).
+- **On your turn** click a card that matches the top card's **colour** or its **number or symbol**,
+  or play a **Wild** (any time) and pick the next colour. Cards that fit are lifted; the rest are
+  dimmed.
+- **Can't or don't want to play?** Click **Draw** (or the draw pile) for one card. If it fits you can
+  play it or click **Keep it**; if it doesn't, your turn passes by itself.
+- **Skip** skips the next player, **Reverse** turns the order around (with two players it works like a
+  Skip), **+2** makes the next player draw 2 and lose their turn, **Wild +4** picks a colour and makes
+  the next player draw 4 and lose their turn.
+- **Last card!** Press it on your turn while you hold two cards, then play: you're down to one and
+  safe. If you get down to one card without it, the next move by another player catches you and you
+  draw 2.
+- **Stacking** (the host's choice): switch **Stacking +2 / +4** in your lobby card (or under the game
+  tiles before you invite). With it on, a +2 can be answered with a +2 or a +4, and a +4 with a +4,
+  passing the growing total on; whoever can't (or won't) clicks **Take N**. Off: a +2 or +4 hits the
+  next player straight away.
+- The first player to empty their hand wins. **Play again** starts a new game once everyone still
+  at the table has clicked it; the next player along starts. The table counts everyone's wins.
+- **Leaving:** the game goes on with the players who remain while two or more are left. The leaver's
+  cards go out of play.
+- **Fair cards:** like Blackjack, every player commits to a secret random seed and reveals it once
+  all commitments are in; together the seeds shuffle the deck, so nobody (not even the relay) can
+  choose the cards, and every client deals exactly the same game. Each client checks every move it
+  receives and stops the game if one doesn't follow the rules. The screen shows only your own hand.
+- **Spectators** (Watch tab) see every hand face up.
+- **Scoreboard:** the winner gets a win against everyone still at the table and the others a loss
+  against the winner. Each game won counts on the **Most wins: Colorburst** leaderboard (a new game
+  at the same table counts again).
+
+## Snake (1.16.0)
+
+A solo arcade game with a shared high score table, like Updraft. Pick **Snake** on the **Play** tab
+and click **Play** (it opens straight away, also offline).
+
+- **Arrow keys** or **WASD** steer. The first key starts the run. The snake moves one cell at a time
+  on a 24 x 16 grid; quick turns are buffered (up to 3), so pressing up then left between two steps
+  makes both turns. A turn straight back into yourself is ignored.
+- Each glowing pellet is 1 point, makes the snake one longer and a little faster (from 0.14 s per
+  step down to 0.065 s after about 30 pellets).
+- Hitting a wall or your own body ends the run. The card shows your score, your best, a **New
+  best!** badge and where you are on the leaderboard. **Play again** (Space, Enter or click) or
+  **Back**.
+- **Esc** pauses (Resume / Quit run); the game also pauses if you tab out. Quitting a run in progress
+  sends no score. Movement keys don't walk your player while Snake is open.
+- Your best is kept on this computer (`config/minigames.json`, `snakeBest`) so it works offline.
+  Snake isn't recorded on the W/L scoreboard.
+
+**Leaderboard:** the relay keeps everyone's best Snake score on the `snake` board. It's shown beside
+the game, on the game-over card and on the **Scoreboard** tab (**Leaderboard**, then **Snake high
+score**). A new top-10 personal best pops up for everyone else, like Updraft's.
 
 ## Wordweave word list
 
