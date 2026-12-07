@@ -67,7 +67,7 @@ public final class Connect4Screen extends GameScreenBase {
 		int y = py + 40;
 		int chipW = (pw - 32 - 40) / 2;
 		int leftX = px + 16, rightX = px + pw - 16 - chipW;
-		chip(g, leftX, y, chipW, "You");
+		chip(g, leftX, y, chipW, you());
 		chip(g, rightX, y, chipW, game.opponent());
 		drawDisc(g, leftX + 12, y + 11, 5, discColor(game.myDisc()));
 		drawDisc(g, rightX + 12, y + 11, 5, discColor(game.theirDisc()));
@@ -171,7 +171,7 @@ public final class Connect4Screen extends GameScreenBase {
 			status = session.endReason();
 			color = Theme.RED;
 		} else if (game.iWon()) {
-			status = "You win!";
+			status = spectating() ? you() + " wins" : "You win!";
 			color = Theme.GREEN;
 		} else if (game.theyWon()) {
 			status = game.opponent() + " wins";
@@ -182,6 +182,9 @@ public final class Connect4Screen extends GameScreenBase {
 		} else if (game.isMyTurn()) {
 			status = "Your turn";
 			color = discColor(game.myDisc());
+		} else if (spectating()) {
+			status = (game.turnDisc() == game.myDisc() ? you() : game.opponent()) + "'s turn";
+			color = discColor(game.turnDisc());
 		} else {
 			status = "Waiting for " + game.opponent() + ".".repeat((int) ((now / 400) % 4));
 			color = Theme.TEXT_DIM;

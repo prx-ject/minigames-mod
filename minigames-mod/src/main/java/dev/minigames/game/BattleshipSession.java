@@ -72,6 +72,7 @@ public final class BattleshipSession extends GameSession {
 	/** null while waiting for the opponent's reveal, then whether their board checked out. */
 	private Boolean verified;
 	private Ship[] theirShips;
+	private Ship[] specShips;
 
 	private boolean iWantRematch, theyWantRematch;
 	private int myWins, theirWins;
@@ -106,7 +107,21 @@ public final class BattleshipSession extends GameSession {
 	}
 
 	public boolean myShot() {
+		return !spectating() && shotOpen();
+	}
+
+	private boolean shotOpen() {
 		return phase == Phase.BATTLE && myShot && pendingShot < 0 && !isEnded();
+	}
+
+	/** True while the followed (left-hand) player is to shoot, for spectators. */
+	public boolean firstPlayerShoots() {
+		return phase == Phase.BATTLE && myShot;
+	}
+
+	/** Spectators: the other player's fleet as they sent it when they locked it, else null. */
+	public Ship[] specShips() {
+		return specShips;
 	}
 
 	public int pendingShot() {
@@ -187,7 +202,7 @@ public final class BattleshipSession extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
-		if (isEnded()) return false;
+		if (isEnded() || spectating()) return false;
 		return (phase == Phase.PLACING && !iReady) || myShot();
 	}
 
@@ -301,6 +316,9 @@ public final class BattleshipSession extends GameSession {
 		byte[] n = new byte[16];
 		RANDOM.nextBytes(n);
 		myNonce = HexFormat.of().formatHex(n);
+		JsonObject s = data("layout");
+		s.addProperty("layout", layout(ships));
+		sendSpec(s); // spectators see the fleet (sent before the commitment, so it always arrives first)
 		JsonObject d = data("commit");
 		d.addProperty("hash", hash(layout(ships), myNonce));
 		sendData(d);
@@ -318,7 +336,7 @@ public final class BattleshipSession extends GameSession {
 	// ----- battle -----
 
 	public void fire(int cell) {
-		if (!myShot() || cell < 0 || cell >= N * N || myShots[cell] != NONE) return;
+		if (!shotOpen() || cell < 0 || cell >= N * N || myShots[cell] != NONE) return;
 		pendingShot = cell;
 		pendingAt = MinigamesClient.now();
 		JsonObject d = data("fire");
@@ -356,6 +374,46 @@ public final class BattleshipSession extends GameSession {
 			default -> {
 			}
 		}
+	}
+
+	@Override
+	public void onSpec(String from, JsonObject data) {
+		if (!"layout".equals(str(data, "type")) || !data.has("round") || data.get("round").getAsInt() != round) return;
+		Ship[] fleet = parseLayout(str(data, "layout"));
+		if (fleet == null) return;
+		if (from.equalsIgnoreCase(me())) {
+			if (phase != Phase.PLACING || iReady) return;
+			for (int i = 0; i < SHIPS; i++) {
+				ships[i].x = fleet[i].x;
+				ships[i].y = fleet[i].y;
+				ships[i].horizontal = fleet[i].horizontal;
+			}
+			ready();
+		} else {
+			specShips = fleet;
+		}
+	}
+
+	@Override
+	protected void onOwnData(JsonObject data) {
+		if (!data.has("round") || data.get("round").getAsInt() != round) return;
+		switch (str(data, "type")) {
+			case "fire" -> {
+				if (data.has("cell")) fire(data.get("cell").getAsInt());
+			}
+			case "rematch" -> requestRematch();
+			default -> {
+			}
+		}
+	}
+
+	private static String str(JsonObject o, String key) {
+		return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
+	}
+
+	/** My shots so far (NONE/MISS/HIT per cell), for the computer player. */
+	public int[] myShotsCopy() {
+		return myShots.clone();
 	}
 
 	private void onFire(JsonObject data) {
@@ -456,7 +514,7 @@ public final class BattleshipSession extends GameSession {
 		theirShips = fleet;
 		if (ok && recordedRound != round && !isEnded()) {
 			recordedRound = round;
-			Stats.record(opponent(), game().id(), iWon ? Stats.Result.WIN : Stats.Result.LOSS);
+			recordStat(opponent(), iWon ? Stats.Result.WIN : Stats.Result.LOSS);
 		}
 		if (!ok) {
 			// the result stands on screen but doesn't count
@@ -485,6 +543,7 @@ public final class BattleshipSession extends GameSession {
 		overAt = 0;
 		verified = null;
 		theirShips = null;
+		specShips = null;
 		iWantRematch = theyWantRematch = false;
 	}
 

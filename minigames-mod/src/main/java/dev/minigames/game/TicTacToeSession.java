@@ -116,6 +116,10 @@ public final class TicTacToeSession extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
+		return !spectating() && canMove();
+	}
+
+	private boolean canMove() {
 		return !isEnded() && !isOver() && turn == myMark();
 	}
 
@@ -132,7 +136,7 @@ public final class TicTacToeSession extends GameSession {
 
 	/** Places the local player's mark. Returns false if the move isn't allowed. */
 	public boolean play(int i) {
-		if (!isMyTurn() || i < 0 || i > 8 || board[i] != EMPTY) return false;
+		if (!canMove() || i < 0 || i > 8 || board[i] != EMPTY) return false;
 		place(i, myMark());
 		JsonObject d = new JsonObject();
 		d.addProperty("type", "move");
@@ -175,6 +179,15 @@ public final class TicTacToeSession extends GameSession {
 		}
 	}
 
+	@Override
+	protected void onOwnData(JsonObject data) {
+		String type = data.has("type") ? data.get("type").getAsString() : "";
+		int r = data.has("round") ? data.get("round").getAsInt() : -1;
+		if (r != round) return;
+		if (type.equals("move") && data.has("cell")) play(data.get("cell").getAsInt());
+		else if (type.equals("rematch")) requestRematch();
+	}
+
 	private void place(int i, int mark) {
 		board[i] = mark;
 		placedAt[i] = MinigamesClient.now();
@@ -209,7 +222,7 @@ public final class TicTacToeSession extends GameSession {
 	private void recordRound(Stats.Result result) {
 		if (recordedRound == round || isEnded()) return;
 		recordedRound = round;
-		Stats.record(opponent(), game().id(), result);
+		recordStat(opponent(), result);
 	}
 
 	private void newRound() {

@@ -29,8 +29,11 @@ public final class MenuScreen extends UiScreen {
 	private float playerScrollTarget;
 	private EditBox relayBox;
 	private EditBox keyBox;
-	/** Which header tab is open: false = Play, true = Scoreboard. */
-	private boolean scoreboard;
+	/** Which header tab is open: Watch, Scoreboard (Play when neither, Settings is its own flag). */
+	private boolean scoreboard, watch;
+	/** Difficulty picked for "Play vs AI": 0 Easy, 1 Medium, 2 Hard. */
+	private static int aiLevel = 1;
+	private float watchScroll, watchScrollTarget;
 	/** 0 = pill on Play, 1 = pill on Scoreboard; slides toward the open tab. */
 	private float tabAnim;
 	private float boardScroll;
@@ -51,13 +54,13 @@ public final class MenuScreen extends UiScreen {
 	public MenuScreen() {
 		super("Minigames");
 		settings = !MinigamesClient.config().isConfigured();
-		tabAnim = settings ? 2 : 0;
+		tabAnim = settings ? 3 : 0;
 	}
 
 	@Override
 	protected void init() {
-		pw = Math.min(420, width - 24);
-		ph = Math.min(270, height - 24);
+		pw = Math.min(440, width - 24);
+		ph = Math.min(290, height - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 
@@ -121,8 +124,13 @@ public final class MenuScreen extends UiScreen {
 		RelayConnection.Status status = MinigamesClient.connection().status();
 		if (scoreboard) {
 			drawScoreboard(g);
+		} else if (watch) {
+			if (status == RelayConnection.Status.ONLINE) drawWatch(g);
+			else drawOfflineBody(g, status, px + pw / 2);
 		} else if (status != RelayConnection.Status.ONLINE) {
-			drawOfflineBody(g, status);
+			// games against the computer still work offline
+			drawOfflineBody(g, status, px + (int) (pw * 0.56f) / 2);
+			drawSideColumn(g);
 		} else {
 			drawPlayers(g);
 			drawSideColumn(g);
@@ -171,7 +179,7 @@ public final class MenuScreen extends UiScreen {
 		int gx = px + pw - 12 + 6;
 
 		// Play / Scoreboard / Settings tabs sit between the title and the status pill
-		int tabsX = px + 108;
+		int tabsX = px + 104;
 		int tabsRight = tabsX + drawTabs(g, tabsX, py + 12);
 		if (gx - font.width(label) - 24 - 6 < tabsRight + 6) {
 			// not enough room: drop the friend count from the status pill
@@ -272,7 +280,7 @@ public final class MenuScreen extends UiScreen {
 
 	/** Games that can be played by up to 4 people (Battleship only in its 2v2 mode). */
 	private boolean isGroupGame() {
-		return selectedGame == Games.WORDWEAVE || isTeamBattleship();
+		return selectedGame == Games.WORDWEAVE || selectedGame == Games.BLACKJACK || isTeamBattleship();
 	}
 
 	/** 2v2 Battleship: always exactly 3 invitees. */
@@ -324,7 +332,8 @@ public final class MenuScreen extends UiScreen {
 		}
 		boolean team = isTeamBattleship();
 		if (n == 0) {
-			String tip = team ? "Add 3 players: 2v2 needs four" : "Add up to 3 players to play together";
+			String tip = team ? "Add 3 players: 2v2 needs four"
+					: selectedGame == Games.BLACKJACK ? "Add 1 to 3 players for the table" : "Add up to 3 players to play together";
 			Theme.text(g, font, Theme.fit(font, tip, w), x + 2, y + 5, Theme.TEXT_FAINT);
 			return;
 		}
@@ -439,6 +448,10 @@ public final class MenuScreen extends UiScreen {
 		hoverName = null;
 		y += 22;
 
+		// against the computer: works offline too
+		drawAiRow(g, x, y, w);
+		y += 22;
+
 		// group lobbies I host or joined
 		for (MinigamesState.Lobby l : state.joinedLobbies()) {
 			int h = 8 + l.members().size() * 11 + 4 + 16 + 6;
@@ -493,13 +506,116 @@ public final class MenuScreen extends UiScreen {
 				float hv = hoverAnim("match:" + s.id(), isHovered(x, y, w, 28));
 				int edge = s.isMyTurn() ? Theme.GREEN : Theme.SURFACE_EDGE;
 				Theme.card(g, x, y, w, 28, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
-				Theme.text(g, font, Theme.fit(font, "vs " + s.opponent(), w - 16), x + 8, y + 5, Theme.TEXT);
+				String who = s.spectating() ? "Watching " + String.join(s.players().size() > 2 ? ", " : " vs ", s.players())
+						: s.kind() == GameSession.Kind.SOLO ? s.game().name() + "  ·  solo"
+						: "vs " + s.opponent();
+				Theme.text(g, font, Theme.fit(font, who, w - 16), x + 8, y + 5, s.spectating() ? Theme.AMBER : Theme.TEXT);
 				Theme.text(g, font, Theme.fit(font, s.isEnded() ? s.endReason() : s.statusLine(), w - 16), x + 8, y + 16,
 						s.isMyTurn() ? Theme.GREEN : Theme.TEXT_DIM);
 				clickable(x, y, w, 28, () -> minecraft.gui.setScreen(s.game().screens().apply(s)));
 				y += 32;
 			}
 		}
+	}
+
+	/** "Play vs AI" with an Easy / Medium / Hard picker; Blackjack plays solo against the house. */
+	private void drawAiRow(GuiGraphicsExtractor g, int x, int y, int w) {
+		MinigamesState state = MinigamesClient.state();
+		if (selectedGame == Games.BLACKJACK) {
+			button(g, "solo", "Play solo vs the house", x, y, w, 16, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(selectedGame, aiLevel));
+			return;
+		}
+		if (!dev.minigames.ai.Bots.supports(selectedGame.id())) return;
+		int bw = 56, h = 16;
+		int sw = w - bw - 4;
+		int seg = (sw - 4) / 3;
+		Theme.beginBatch();
+		Theme.card(g, x, y, sw, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		for (int i = 0; i < 3; i++) {
+			int sx = x + 2 + i * seg;
+			float hv = hoverAnim("ai:" + i, isHovered(sx, y, seg, h));
+			if (i == aiLevel) Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.lerp(selectedGame.accent(), 0xFF000000, 0.35f));
+			else if (hv > 0.01f) Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv));
+		}
+		Theme.endBatch(g);
+		for (int i = 0; i < 3; i++) {
+			int sx = x + 2 + i * seg;
+			String label = Theme.fit(font, dev.minigames.ai.Bots.LEVELS[i], seg - 4);
+			Theme.textCentered(g, font, label, sx + seg / 2, y + (h - 8) / 2, i == aiLevel ? 0xFFFFFFFF : Theme.TEXT_DIM);
+			final int level = i;
+			clickable(sx, y, seg, h, () -> aiLevel = level);
+		}
+		button(g, "vsai", "vs AI", x + w - bw, y, bw, h, UiScreen.Style.PRIMARY, true, () -> state.startVsAi(selectedGame, aiLevel));
+		if (selectedGame == Games.BATTLESHIP && battleship2v2 && isHovered(x + w - bw, y, bw, h)) hoverHint = "The computer plays 1v1 Battleship";
+	}
+
+	// ----- watch tab -----
+
+	/** Matches running on the relay that can be watched. */
+	private void drawWatch(GuiGraphicsExtractor g) {
+		MinigamesState state = MinigamesClient.state();
+		long now = MinigamesClient.now();
+		// refresh every few seconds while the tab is open
+		if (now - state.watchAskedAt() > 5000) state.requestGames();
+		int x = px + 16, w = pw - 32;
+		int y = py + 50;
+		Theme.text(g, font, "MATCHES YOU CAN WATCH", x, y + 4, Theme.TEXT_FAINT);
+		String ago = state.watchListAt() == 0 ? "" : "updated " + Math.max(0, (now - state.watchListAt()) / 1000) + "s ago";
+		int rbw = 58;
+		Theme.text(g, font, ago, x + w - rbw - 8 - font.width(ago), y + 4, Theme.TEXT_FAINT);
+		button(g, "spec:refresh", "Refresh", x + w - rbw, y, rbw, 16, UiScreen.Style.SECONDARY, true, state::requestGames);
+
+		int listY = y + 22, listH = py + ph - 12 - listY;
+		List<MinigamesState.Watchable> rows = new ArrayList<>(state.watchList());
+		if (rows.isEmpty()) {
+			Theme.card(g, x, listY, w, 54, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+			Theme.textCentered(g, font, state.watchListAt() == 0 ? "Looking for matches..." : "No matches running right now", x + w / 2, listY + 15, Theme.TEXT_DIM);
+			Theme.textCentered(g, font, "Games your friends start show up here", x + w / 2, listY + 29, Theme.TEXT_FAINT);
+			return;
+		}
+		int rowH = 30, gap = 4;
+		int contentH = rows.size() * (rowH + gap) - gap;
+		float maxScroll = Math.max(0, contentH - listH);
+		watchScrollTarget = Math.max(0, Math.min(maxScroll, watchScrollTarget));
+		watchScroll = Theme.approach(watchScroll, watchScrollTarget, dt, 20f);
+		int rowW = maxScroll > 0 ? w - 8 : w;
+		g.enableScissor(x, listY, x + rowW, listY + listH);
+		int ry = listY - Math.round(watchScroll);
+		for (MinigamesState.Watchable m : rows) {
+			if (ry + rowH >= listY && ry <= listY + listH) drawWatchRow(g, m, x, ry, rowW, rowH, listY, listH);
+			ry += rowH + gap;
+		}
+		g.disableScissor();
+		if (maxScroll > 0) {
+			int thumbH = Math.max(16, Math.round(listH * (listH / (float) contentH)));
+			int thumbY = listY + Math.round((listH - thumbH) * (watchScroll / maxScroll));
+			Theme.roundRect(g, x + w - 3, thumbY, 3, thumbH, 1, Theme.SURFACE_EDGE);
+		}
+	}
+
+	private void drawWatchRow(GuiGraphicsExtractor g, MinigamesState.Watchable m, int x, int y, int w, int h, int clipY, int clipH) {
+		MinigamesState state = MinigamesClient.state();
+		boolean inClip = mouseY >= clipY && mouseY < clipY + clipH;
+		float hv = hoverAnim("watch:" + m.id(), inClip && isHovered(x, y, w, h));
+		Theme.card(g, x, y, w, h, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, m.game().accent(), 0.25f + 0.4f * hv));
+		drawGameIcon(g, m.game(), x + 16, y + h / 2, 9);
+
+		boolean watching = state.isWatching(m.id());
+		int bw = 56;
+		int bx = x + w - bw - 7, by = y + (h - 16) / 2;
+		String specs = m.spectators() == 0 ? "" : m.spectators() + " watching";
+		int specW = specs.isEmpty() ? 0 : font.width(specs) + 10;
+		int textW = bx - (x + 32) - 6 - specW;
+		String names = m.players().size() > 2 || m.group() ? String.join(", ", m.players()) : String.join(" vs ", m.players());
+		Theme.text(g, font, Theme.fit(font, names, textW), x + 32, y + 6, Theme.TEXT);
+		String sub = m.game().name() + (m.game() == Games.BATTLESHIP && m.players().size() > 2 ? " 2v2" : "") + (m.started() ? "" : "  ·  starting");
+		Theme.text(g, font, Theme.fit(font, sub, textW), x + 32, y + 17, Theme.TEXT_FAINT);
+		if (!specs.isEmpty()) Theme.text(g, font, specs, bx - specW, y + h / 2 - 4, Theme.TEXT_DIM);
+		if (!inClip) return;
+		String label = watching ? "Open" : "Watch";
+		button(g, "spec:watch:" + m.id(), label, bx, by, bw, 16, watching ? UiScreen.Style.SUCCESS : UiScreen.Style.PRIMARY, m.watchable() || watching,
+				() -> state.spectate(m.id()));
+		if (!m.watchable() && isHovered(bx, by, bw, 16)) hoverHint = "This match can't be watched";
 	}
 
 	/** Tiny icon for a game card. */
@@ -539,13 +655,22 @@ public final class MenuScreen extends UiScreen {
 			Theme.dot(g, cx, Math.round(cy - d), r, RpsScreen.CHOICE_COLORS[0]);
 			Theme.dot(g, Math.round(cx - d * 0.87f), Math.round(cy + d * 0.5f), r, RpsScreen.CHOICE_COLORS[1]);
 			Theme.dot(g, Math.round(cx + d * 0.87f), Math.round(cy + d * 0.5f), r, RpsScreen.CHOICE_COLORS[2]);
+		} else if (game == Games.BLACKJACK) {
+			// two small cards, fanned
+			int cw = Math.max(5, Math.round(7 * k)), chh = Math.max(7, Math.round(10 * k));
+			Theme.beginBatch();
+			Theme.card(g, cx - cw + 1, cy - chh / 2 - 1, cw, chh, 2, 0xFFF7F6F1, 0xFFB9BEC8);
+			Theme.dot(g, cx - cw / 2 + 1, cy - 1, Math.max(1, Math.round(1.5f * k)), 0xFF1E2128);
+			Theme.card(g, cx - 1, cy - chh / 2 + 1, cw, chh, 2, 0xFFF7F6F1, 0xFFB9BEC8);
+			Theme.dot(g, cx + cw / 2 - 1, cy + 1, Math.max(1, Math.round(1.5f * k)), 0xFFD63B45);
+			Theme.endBatch(g);
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
 	}
 
-	private void drawOfflineBody(GuiGraphicsExtractor g, RelayConnection.Status status) {
-		int cx = px + pw / 2, cy = py + 40 + (ph - 40) / 2;
+	private void drawOfflineBody(GuiGraphicsExtractor g, RelayConnection.Status status, int cx) {
+		int cy = py + 40 + (ph - 40) / 2;
 		if (status == RelayConnection.Status.CONNECTING) {
 			// spinner
 			float a = (MinigamesClient.now() % 900) / 900f;
@@ -565,16 +690,16 @@ public final class MenuScreen extends UiScreen {
 		String err = MinigamesClient.connection().lastError();
 		Theme.textCentered(g, font, Theme.fit(font, err.isEmpty() ? "Retrying shortly" : err, pw - 40), cx, cy + 12, Theme.TEXT_DIM);
 		button(g, "retry", "Retry now", cx - 66, cy + 30, 62, 18, UiScreen.Style.PRIMARY, true, MinigamesClient::reconnect);
-		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(2));
+		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(3));
 	}
 
 	// ----- header tabs -----
 
 	/** Draws the Play / Scoreboard / Settings segmented control and returns its width. */
-	private static final String[] TABS = {"Play", "Scoreboard", "Settings"};
+	private static final String[] TABS = {"Play", "Watch", "Scoreboard", "Settings"};
 
 	private int currentTab() {
-		return settings ? 2 : scoreboard ? 1 : 0;
+		return settings ? 3 : scoreboard ? 2 : watch ? 1 : 0;
 	}
 
 	private int drawTabs(GuiGraphicsExtractor g, int x, int y) {
@@ -582,7 +707,7 @@ public final class MenuScreen extends UiScreen {
 		int[] w = new int[TABS.length], sx = new int[TABS.length];
 		int total = 4;
 		for (int i = 0; i < TABS.length; i++) {
-			w[i] = font.width(TABS[i]) + 20;
+			w[i] = font.width(TABS[i]) + 16;
 			sx[i] = x + 2 + (total - 4);
 			total += w[i];
 		}
@@ -617,8 +742,10 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	private void openTab(int tab) {
-		scoreboard = tab == 1;
-		setSettings(tab == 2);
+		watch = tab == 1;
+		scoreboard = tab == 2;
+		setSettings(tab == 3);
+		if (watch && MinigamesClient.connection().status() == RelayConnection.Status.ONLINE) MinigamesClient.state().requestGames();
 	}
 
 	// ----- scoreboard view -----
@@ -750,6 +877,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.BATTLESHIP) return "BS";
 		if (game == Games.CHESS) return "CH";
 		if (game == Games.WORDWEAVE) return "WW";
+		if (game == Games.BLACKJACK) return "BJ";
 		return game.name();
 	}
 
@@ -813,6 +941,8 @@ public final class MenuScreen extends UiScreen {
 			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
 		}
 		uy += 20;
+		uy += drawToggle(g, "james", "James Mode", "Upside-down camera, inverted mouse and flipped movement. Just for fun.",
+				cfg.jamesMode, fx, uy, fw, 1, true, () -> cfg.jamesMode = !cfg.jamesMode);
 		if (dev.minigames.TweakerooCompat.PRESENT) {
 			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
 					cfg.tweakerooCompat, fx, uy, fw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
@@ -910,6 +1040,7 @@ public final class MenuScreen extends UiScreen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (scoreboard) boardScrollTarget -= (float) scrollY * 20;
+		else if (watch) watchScrollTarget -= (float) scrollY * 20;
 		else playerScrollTarget -= (float) scrollY * 20;
 		return true;
 	}

@@ -44,6 +44,14 @@ public final class MinigamesConfig {
 	public int pinSize = 1;
 	/** Tweakeroo's periodic/hold attack and use keep running while a game screen is open (needs Tweakeroo). */
 	public boolean tweakerooCompat = false;
+	/** "James Mode": upside-down camera, inverted mouse and flipped movement. Applied live, never written to vanilla options. */
+	public boolean jamesMode = false;
+
+	/** True while James Mode is on (safe to call before the config has loaded). */
+	public static boolean james() {
+		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+		return cfg != null && cfg.jamesMode;
+	}
 
 	public static MinigamesConfig load() {
 		try {

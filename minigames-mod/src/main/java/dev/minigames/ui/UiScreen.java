@@ -92,6 +92,7 @@ public abstract class UiScreen extends Screen {
 		g.pose().scale(scale, scale);
 		g.pose().translate(-width / 2f, -height / 2f);
 		drawContents(g);
+		drawExtras(g);
 		g.pose().popMatrix();
 
 		super.extractRenderState(g, mouseX, mouseY, partialTick); // vanilla widgets such as text boxes
@@ -136,6 +137,25 @@ public abstract class UiScreen extends Screen {
 	/** Draw the screen. Use {@link #button} for anything clickable. */
 	protected abstract void drawContents(GuiGraphicsExtractor g);
 
+	/** Drawn after the contents in the full-size view only (not when pinned). */
+	protected void drawExtras(GuiGraphicsExtractor g) {
+	}
+
+	/** Where this frame's panel is: {x, y, w, h}. */
+	protected int[] panelRect() {
+		return new int[] {panelX, panelY, panelW, panelH};
+	}
+
+	/**
+	 * True when clicks must not change anything (watching someone else's match). Only buttons with
+	 * the keys "leave", "menu" or starting with "spec:" still work then.
+	 */
+	protected boolean blocksInput() {
+		return false;
+	}
+
+	private boolean allowHit;
+
 	protected boolean isHovered(int x, int y, int w, int h) {
 		return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
 	}
@@ -150,6 +170,7 @@ public abstract class UiScreen extends Screen {
 
 	/** Registers a clickable area for this frame. */
 	protected void clickable(int x, int y, int w, int h, Runnable action) {
+		if (blocksInput() && !allowHit) return;
 		hits.add(new Hit(x, y, w, h, action));
 	}
 
@@ -193,7 +214,11 @@ public abstract class UiScreen extends Screen {
 		int lift = Math.round(hv);
 		Theme.card(g, x, y - lift, w, h, h / 2, fill, edge);
 		Theme.textCentered(g, font, label, x + w / 2, y - lift + (h - 8) / 2, textColor);
-		if (enabled) clickable(x, y, w, h, action);
+		if (enabled) {
+			allowHit = key.equals("leave") || key.equals("menu") || key.startsWith("spec:");
+			clickable(x, y, w, h, action);
+			allowHit = false;
+		}
 	}
 
 	@Override

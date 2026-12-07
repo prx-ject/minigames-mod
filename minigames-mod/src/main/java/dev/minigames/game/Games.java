@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 import dev.minigames.ui.BattleshipScreen;
+import dev.minigames.ui.BlackjackScreen;
 import dev.minigames.ui.BattleshipTeamScreen;
 import dev.minigames.ui.ChessScreen;
 import dev.minigames.ui.Connect4Screen;
@@ -66,6 +67,14 @@ public final class Games {
 			0xFFE9C46A,
 			WordweaveSession::new,
 			session -> new WordweaveScreen((WordweaveSession) session)));
+
+	public static final MiniGame BLACKJACK = register(new MiniGame(
+			"blackjack",
+			"Blackjack",
+			"Beat the house to 21",
+			0xFF2EC4B6,
+			BlackjackSession::new,
+			session -> new BlackjackScreen((BlackjackSession) session)));
 
 	private Games() {
 	}

@@ -4,7 +4,10 @@
 	"package": "dev.minigames.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"MinecraftAccessor"
+		"CameraMixin",
+		"KeyboardInputMixin",
+		"MinecraftAccessor",
+		"MouseHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

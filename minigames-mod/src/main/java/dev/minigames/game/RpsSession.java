@@ -42,6 +42,7 @@ public final class RpsSession extends GameSession {
 	private boolean revealSent;
 	private String theirHash;
 	private int theirChoice = -1;
+	private int theirPeek = -1;
 
 	// current match
 	private int match = 1;
@@ -111,7 +112,16 @@ public final class RpsSession extends GameSession {
 	}
 
 	public boolean canPick() {
+		return !spectating() && pickOpen();
+	}
+
+	private boolean pickOpen() {
 		return !isEnded() && !matchOver && myChoice < 0;
+	}
+
+	/** Spectators: the other player's pick for this throw once they've made it, else -1. */
+	public int theirPeek() {
+		return theirPeek;
 	}
 
 	@Override
@@ -131,8 +141,14 @@ public final class RpsSession extends GameSession {
 
 	/** Locks in the local player's choice and sends its commitment. */
 	public void pick(int choice) {
-		if (!canPick() || choice < ROCK || choice > SCISSORS) return;
+		if (!pickOpen() || choice < ROCK || choice > SCISSORS) return;
 		myChoice = choice;
+		// spectators see the pick right away (sent before the commitment, so it always arrives first)
+		JsonObject s = new JsonObject();
+		s.addProperty("type", "pick");
+		s.addProperty("choice", choice);
+		s.addProperty("round", seq);
+		sendSpec(s);
 		byte[] n = new byte[16];
 		RANDOM.nextBytes(n);
 		myNonce = HexFormat.of().formatHex(n);
@@ -188,6 +204,21 @@ public final class RpsSession extends GameSession {
 		}
 	}
 
+	@Override
+	public void onSpec(String from, JsonObject data) {
+		if (!"pick".equals(data.has("type") ? data.get("type").getAsString() : "")) return;
+		if (data.get("round") == null || data.get("round").getAsInt() != seq || !data.has("choice")) return;
+		int c = data.get("choice").getAsInt();
+		if (from.equalsIgnoreCase(me())) pick(c);
+		else if (c >= ROCK && c <= SCISSORS && theirChoice < 0) theirPeek = c;
+	}
+
+	@Override
+	protected void onOwnData(JsonObject data) {
+		if ("rematch".equals(data.has("type") ? data.get("type").getAsString() : "")
+				&& data.get("match") != null && data.get("match").getAsInt() == match) requestRematch();
+	}
+
 	/** Reveals our choice once both commitments are in. */
 	private void maybeReveal() {
 		if (myChoice < 0 || theirHash == null || revealSent) return;
@@ -215,6 +246,7 @@ public final class RpsSession extends GameSession {
 		revealSent = false;
 		theirHash = null;
 		theirChoice = -1;
+		theirPeek = -1;
 
 		if (myScore >= WINS_NEEDED || theirScore >= WINS_NEEDED) {
 			matchOver = true;
@@ -224,7 +256,7 @@ public final class RpsSession extends GameSession {
 			else theirMatchWins++;
 			if (recordedMatch != match && !isEnded()) {
 				recordedMatch = match;
-				Stats.record(opponent(), game().id(), won ? Stats.Result.WIN : Stats.Result.LOSS);
+				recordStat(opponent(), won ? Stats.Result.WIN : Stats.Result.LOSS);
 			}
 		}
 	}

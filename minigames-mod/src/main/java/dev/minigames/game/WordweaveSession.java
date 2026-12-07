@@ -63,6 +63,11 @@ public final class WordweaveSession extends GameSession {
 			return rack.size();
 		}
 
+		/** The tiles on this seat's rack (every client knows them: the bag is shared). */
+		public List<Character> rack() {
+			return Collections.unmodifiableList(rack);
+		}
+
 		public boolean wantsRematch() {
 			return wantRematch;
 		}
@@ -106,7 +111,9 @@ public final class WordweaveSession extends GameSession {
 		super(info);
 		for (String p : info.players()) seats.add(new Seat(p));
 		int mine = indexOf(info.me());
-		if (mine < 0) {
+		if (spectating()) {
+			mine = -1; // watching: no seat of my own
+		} else if (mine < 0) {
 			seats.add(new Seat(info.me()));
 			mine = seats.size() - 1;
 		}
@@ -164,7 +171,16 @@ public final class WordweaveSession extends GameSession {
 	}
 
 	public List<Character> myRack() {
-		return Collections.unmodifiableList(mySeat().rack);
+		return meIdx < 0 ? List.of() : Collections.unmodifiableList(mySeat().rack);
+	}
+
+	/** Copies of the board for the computer player: letters (0 = empty) and which are blanks. */
+	public char[] boardCopy() {
+		return board.clone();
+	}
+
+	public boolean[] blanksCopy() {
+		return blanks.clone();
 	}
 
 	public int rackVersion() {
@@ -176,7 +192,7 @@ public final class WordweaveSession extends GameSession {
 	}
 
 	public int myScore() {
-		return mySeat().score;
+		return meIdx < 0 ? 0 : mySeat().score;
 	}
 
 	public String lastMoveText() {
@@ -204,7 +220,7 @@ public final class WordweaveSession extends GameSession {
 	}
 
 	public boolean iWantRematch() {
-		return mySeat().wantRematch;
+		return meIdx >= 0 && mySeat().wantRematch;
 	}
 
 	/** True when another player still at the table has asked for a rematch. */
@@ -226,7 +242,7 @@ public final class WordweaveSession extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
-		return !isEnded() && phase == Phase.PLAYING && turn == meIdx && mySeat().active;
+		return meIdx >= 0 && !isEnded() && phase == Phase.PLAYING && turn == meIdx && mySeat().active;
 	}
 
 	@Override
@@ -236,6 +252,7 @@ public final class WordweaveSession extends GameSession {
 			case SEEDING -> "Shuffling the bag";
 			case PLAYING -> {
 				String who = isMyTurn() ? "Your turn" : seats.get(turn).name + "'s turn";
+				if (meIdx < 0) yield who;
 				if (seats.size() == 2) yield who + "  ·  " + mySeat().score + "-" + seats.get(1 - meIdx).score;
 				yield who + "  ·  you have " + mySeat().score;
 			}
@@ -258,6 +275,10 @@ public final class WordweaveSession extends GameSession {
 			s.hash = null;
 			s.seed = null;
 			if (s.active) epochSeats.add(s);
+		}
+		if (meIdx < 0) {
+			revealSent = true; // spectators only collect everyone's seeds
+			return;
 		}
 		mySeed = randomHex();
 		myNonce = randomHex();
@@ -381,6 +402,11 @@ public final class WordweaveSession extends GameSession {
 	@Override
 	public void onData(JsonObject data) {
 		onData(opponent(), data);
+	}
+
+	@Override
+	public void onSpectatorData(String from, JsonObject data) {
+		onData(from, data);
 	}
 
 	@Override
@@ -610,7 +636,7 @@ public final class WordweaveSession extends GameSession {
 			MinigamesClient.state().abort(this, "You resigned");
 			return;
 		}
-		if (recordedRound != round) Stats.record(s.name, game().id(), Stats.Result.WIN);
+		if (recordedRound != round && meIdx >= 0) recordStat(s.name, Stats.Result.WIN);
 		lastMoveText = s.name + " resigned";
 		lastMoveAt = MinigamesClient.now();
 		if (phase == Phase.PLAYING) {
@@ -641,12 +667,21 @@ public final class WordweaveSession extends GameSession {
 		}
 		Map<String, Stats.Result> rec = new LinkedHashMap<>();
 		for (Seat s : seats) {
-			if (s == me || !s.active) continue;
+			if (me == null || s == me || !s.active) continue;
 			rec.put(s.name, me.score > s.score ? Stats.Result.WIN : me.score < s.score ? Stats.Result.LOSS : Stats.Result.DRAW);
 		}
 		Outcome o = !top.contains(me) ? Outcome.LOSS : top.size() == 1 ? Outcome.WIN : Outcome.DRAW;
 		String text;
-		if (activeCount() == 2) {
+		if (me == null) {
+			// spectating
+			if (top.size() == 1) text = top.get(0).name + " wins with " + best;
+			else {
+				List<String> names = new ArrayList<>();
+				for (Seat s : top) names.add(s.name);
+				text = "Tie at " + best + ": " + String.join(", ", names);
+			}
+			o = top.size() == 1 ? Outcome.WIN : Outcome.DRAW;
+		} else if (activeCount() == 2) {
 			Seat other = null;
 			for (Seat s : seats) {
 				if (s != me && s.active) other = s;
@@ -677,13 +712,13 @@ public final class WordweaveSession extends GameSession {
 		for (Seat s : seats) s.wantRematch = false;
 		if (recordedRound != round && !isEnded()) {
 			recordedRound = round;
-			for (Map.Entry<String, Stats.Result> e : records.entrySet()) Stats.record(e.getKey(), game().id(), e.getValue());
+			for (Map.Entry<String, Stats.Result> e : records.entrySet()) recordStat(e.getKey(), e.getValue());
 		}
 	}
 
 	/** Starts the next round once everyone still at the table has asked. Returns true if it did. */
 	private boolean checkRematch() {
-		if (phase != Phase.OVER || isEnded() || !mySeat().active) return false;
+		if (phase != Phase.OVER || isEnded() || (meIdx >= 0 && !mySeat().active)) return false;
 		for (Seat s : seats) {
 			if (s.active && !s.wantRematch) return false;
 		}
@@ -719,7 +754,7 @@ public final class WordweaveSession extends GameSession {
 	// ----- helpers -----
 
 	private Seat mySeat() {
-		return seats.get(meIdx);
+		return meIdx < 0 ? null : seats.get(meIdx);
 	}
 
 	private int indexOf(String name) {

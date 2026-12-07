@@ -6,17 +6,30 @@ import java.util.List;
 import com.google.gson.JsonObject;
 
 import dev.minigames.MinigamesClient;
+import dev.minigames.Stats;
 
 /** One live match against other players. Subclasses hold the game's rules and state. */
 public abstract class GameSession {
+	/**
+	 * How this session takes part in its match.
+	 * PLAY: a normal match through the relay. SPECTATE: a read-only copy that follows someone
+	 * else's match. AI: my side of a game against a local computer opponent. BOT: the computer
+	 * opponent's own copy of the rules. SOLO: a game with nobody else (Blackjack against the house).
+	 */
+	public enum Kind { PLAY, SPECTATE, AI, BOT, SOLO }
+
 	/**
 	 * What the relay told us when the match started.
 	 *
 	 * @param players everyone in the match in seat order, starting with the first player (2 for most games)
 	 */
-	public record Info(MiniGame game, String id, String me, String opponent, boolean iStart, List<String> players) {
+	public record Info(MiniGame game, String id, String me, String opponent, boolean iStart, List<String> players, Kind kind) {
 		public Info {
 			players = List.copyOf(players);
+		}
+
+		public Info(MiniGame game, String id, String me, String opponent, boolean iStart, List<String> players) {
+			this(game, id, me, opponent, iStart, players, Kind.PLAY);
 		}
 
 		/** A 1-on-1 match. */
@@ -26,20 +39,37 @@ public abstract class GameSession {
 
 		/** A group match: the opponent label lists everyone else. */
 		public static Info group(MiniGame game, String id, String me, List<String> players) {
+			return group(game, id, me, players, Kind.PLAY);
+		}
+
+		public static Info group(MiniGame game, String id, String me, List<String> players, Kind kind) {
 			List<String> others = new ArrayList<>();
 			for (String p : players) {
 				if (!p.equalsIgnoreCase(me)) others.add(p);
 			}
-			return new Info(game, id, me, String.join(", ", others), !players.isEmpty() && players.get(0).equalsIgnoreCase(me), players);
+			return new Info(game, id, me, String.join(", ", others), !players.isEmpty() && players.get(0).equalsIgnoreCase(me), players, kind);
+		}
+
+		public Info withKind(Kind k) {
+			return new Info(game, id, me, opponent, iStart, players, k);
 		}
 	}
 
 	protected final Info info;
 	private boolean ended;
 	private String endReason = "";
+	/** Who is watching this match (players see "N watching"; spectators see the list). */
+	private List<String> watchers = List.of();
+	/** Spectators: false while the relay is still replaying the match so far. */
+	private boolean live = true;
+
+	// ----- vs AI: the two sessions of a local game pass their messages to each other -----
+	private GameSession peer;
+	private final List<JsonObject> unsent = new ArrayList<>();
 
 	protected GameSession(Info info) {
 		this.info = info;
+		if (info.kind() == Kind.SPECTATE) live = false;
 	}
 
 	public MiniGame game() {
@@ -52,6 +82,20 @@ public abstract class GameSession {
 
 	public String me() {
 		return info.me();
+	}
+
+	public Kind kind() {
+		return info.kind();
+	}
+
+	/** True for a read-only session that follows someone else's match. */
+	public boolean spectating() {
+		return info.kind() == Kind.SPECTATE;
+	}
+
+	/** True for my side of a local game against the computer (or a solo game). */
+	public boolean offline() {
+		return info.kind() == Kind.AI || info.kind() == Kind.SOLO;
 	}
 
 	/** The other player's name; in a group match, everyone else's names joined with commas. */
@@ -72,6 +116,22 @@ public abstract class GameSession {
 		return endReason;
 	}
 
+	public List<String> watchers() {
+		return watchers;
+	}
+
+	public void setWatchers(List<String> names) {
+		watchers = List.copyOf(names);
+	}
+
+	public boolean isLive() {
+		return live;
+	}
+
+	public void setLive() {
+		live = true;
+	}
+
 	/** True when it's the local player's move (shown in the menu's game list). */
 	public abstract boolean isMyTurn();
 
@@ -90,14 +150,89 @@ public abstract class GameSession {
 	public void onMemberLeft(String name) {
 	}
 
-	/** Sends game data to the other players. */
-	protected void sendData(JsonObject data) {
-		if (ended) return;
+	// ----- spectating -----
+
+	/**
+	 * A game message seen as a spectator. 1-on-1 games are followed from the first player's side:
+	 * that player's own messages replay as local moves ({@link #onOwnData}), the other player's
+	 * arrive as usual. Group games override this and take everyone's messages the same way.
+	 */
+	public void onSpectatorData(String from, JsonObject data) {
+		if (from.equalsIgnoreCase(info.me())) onOwnData(data);
+		else onData(from, data);
+	}
+
+	/** Spectators of a 1-on-1 game: replays a message the followed player sent. */
+	protected void onOwnData(JsonObject data) {
+	}
+
+	/** Extra data a player sends only to spectators (hidden information such as a fleet). */
+	public void onSpec(String from, JsonObject data) {
+	}
+
+	/** Sends extra data to spectators only (nothing in local games). */
+	protected void sendSpec(JsonObject data) {
+		if (ended || info.kind() != Kind.PLAY) return;
 		JsonObject msg = new JsonObject();
-		msg.addProperty("t", "game");
+		msg.addProperty("t", "spec");
 		msg.addProperty("id", info.id());
 		msg.add("data", data);
 		MinigamesClient.connection().send(msg);
+	}
+
+	// ----- sending -----
+
+	/** Sends game data to the other players. */
+	protected void sendData(JsonObject data) {
+		if (ended) return;
+		switch (info.kind()) {
+			case PLAY -> {
+				JsonObject msg = new JsonObject();
+				msg.addProperty("t", "game");
+				msg.addProperty("id", info.id());
+				msg.add("data", data);
+				MinigamesClient.connection().send(msg);
+			}
+			case AI, BOT -> {
+				if (peer == null) {
+					unsent.add(data.deepCopy());
+				} else {
+					deliver(data.deepCopy());
+				}
+			}
+			default -> {
+				// spectators never send; solo games have nobody to send to
+			}
+		}
+	}
+
+	private void deliver(JsonObject data) {
+		GameSession to = peer;
+		String from = info.me();
+		// next tick, like a message from the network: never inside the sender's own move
+		MinigamesClient.runLater(0, () -> {
+			if (!to.isEnded()) to.onData(from, data);
+		});
+	}
+
+	/** Connects my session and the computer's copy so they pass messages to each other. */
+	public static void link(GameSession mine, GameSession bot) {
+		mine.peer = bot;
+		bot.peer = mine;
+		for (JsonObject d : mine.unsent) mine.deliver(d);
+		for (JsonObject d : bot.unsent) bot.deliver(d);
+		mine.unsent.clear();
+		bot.unsent.clear();
+	}
+
+	public GameSession peer() {
+		return peer;
+	}
+
+	/** Adds a finished game to the scoreboard, but only for real matches against people. */
+	protected void recordStat(String opponent, Stats.Result result) {
+		if (info.kind() != Kind.PLAY) return;
+		Stats.record(opponent, game().id(), result);
 	}
 
 	/** Called when the relay says the match is over (opponent left or disconnected). */

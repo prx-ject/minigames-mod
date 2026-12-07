@@ -61,7 +61,9 @@ public final class MinigamesClient implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			CONNECTION.drain();
+			runDue();
 			STATE.tick();
+			dev.minigames.ai.Bots.tick();
 			BackgroundInput.tick(client);
 			dev.minigames.ui.Overlay.tick(client);
 			Updater.tick(client);
@@ -90,6 +92,46 @@ public final class MinigamesClient implements ClientModInitializer {
 
 	public static MinigamesState state() {
 		return STATE;
+	}
+
+	private record Later(long at, long seq, Runnable task) {
+	}
+
+	private static final java.util.List<Later> LATER = new java.util.ArrayList<>();
+	private static final java.util.Queue<Runnable> FROM_WORKERS = new java.util.concurrent.ConcurrentLinkedQueue<>();
+	private static long laterSeq;
+
+	/** Runs a task on the game thread after a delay (0 = next tick). Tasks due together run in the order they were added. */
+	public static void runLater(long delayMs, Runnable task) {
+		LATER.add(new Later(now() + Math.max(0, delayMs), laterSeq++, task));
+	}
+
+	/** Hands a task from a background thread to the game thread. */
+	public static void onGameThread(Runnable task) {
+		FROM_WORKERS.add(task);
+	}
+
+	private static void runDue() {
+		Runnable r;
+		while ((r = FROM_WORKERS.poll()) != null) r.run();
+		if (LATER.isEmpty()) return;
+		long t = now();
+		java.util.List<Later> due = new java.util.ArrayList<>();
+		LATER.removeIf(l -> {
+			if (l.at() <= t) {
+				due.add(l);
+				return true;
+			}
+			return false;
+		});
+		due.sort(java.util.Comparator.comparingLong(Later::at).thenComparingLong(Later::seq));
+		for (Later l : due) {
+			try {
+				l.task().run();
+			} catch (Exception e) {
+				LOGGER.error("Minigames: error in a scheduled task", e);
+			}
+		}
 	}
 
 	/** Milliseconds from a steady clock, for animations and timeouts. */

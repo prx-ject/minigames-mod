@@ -76,6 +76,11 @@ public final class WordweaveDictionary {
 		return set;
 	}
 
+	/** The whole word list (upper case), for the computer player. Waits for loading to finish. */
+	public static Set<String> words() {
+		return future().join();
+	}
+
 	public static boolean isReady() {
 		CompletableFuture<Set<String>> f = future();
 		return f.isDone();

@@ -190,23 +190,109 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public void leave(GameSession s) {
 		sessions.remove(s.id());
+		if (s instanceof dev.minigames.game.BlackjackSession bj) bj.onLocalLeave();
+		if (s.spectating()) {
+			send("unspectate", s.id());
+			s.markEnded("You stopped watching");
+			return;
+		}
 		if (!s.isEnded()) {
-			send("leave", s.id());
+			if (s.kind() == GameSession.Kind.PLAY) send("leave", s.id());
 			s.markEnded("You left");
 		}
+		endLocalPeer(s);
 	}
 
 	/** Ends a match because something went wrong (for example a move that didn't verify), keeping it on screen. */
 	public void abort(GameSession s, String reason) {
 		if (s.isEnded()) return;
-		send("leave", s.id());
+		if (s.kind() == GameSession.Kind.PLAY) send("leave", s.id());
 		s.markEnded(reason);
+		endLocalPeer(s);
+		if (s.kind() == GameSession.Kind.BOT || s.spectating()) return;
 		if (!isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
 	}
 
-	/** Removes a finished match from the list without telling anyone. */
+	/** In a game against the computer, ending one side ends the other. */
+	private static void endLocalPeer(GameSession s) {
+		GameSession p = s.peer();
+		if (p != null && !p.isEnded()) p.markEnded(s.kind() == GameSession.Kind.BOT ? "The computer stopped playing" : "Game closed");
+	}
+
+	/** Removes a finished match from the list without telling anyone (stops watching a spectated one). */
 	public void forget(GameSession s) {
 		sessions.remove(s.id());
+		if (s.spectating() && !s.isEnded()) send("unspectate", s.id());
+		endLocalPeer(s);
+	}
+
+	// ----- watching other matches -----
+
+	/** A running match listed in the Watch tab. */
+	public record Watchable(String id, MiniGame game, boolean group, List<String> players, int spectators, boolean started, boolean watchable) {
+	}
+
+	private final List<Watchable> watchList = new ArrayList<>();
+	private long watchListAt = -1;
+	private long watchAskedAt = -1;
+
+	public List<Watchable> watchList() {
+		return watchList;
+	}
+
+	/** When the list last arrived (-1 never). */
+	public long watchListAt() {
+		return watchListAt;
+	}
+
+	public void requestGames() {
+		watchAskedAt = MinigamesClient.now();
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "list_games");
+		MinigamesClient.connection().send(m);
+	}
+
+	public long watchAskedAt() {
+		return watchAskedAt;
+	}
+
+	public boolean isWatching(String id) {
+		GameSession s = sessions.get(id);
+		return s != null && s.spectating();
+	}
+
+	public void spectate(String id) {
+		GameSession s = sessions.get(id);
+		if (s != null) {
+			Minecraft.getInstance().gui.setScreen(s.game().screens().apply(s));
+			return;
+		}
+		send("spectate", id);
+	}
+
+	// ----- games against the computer -----
+
+	private int localGames;
+
+	/** Starts a local game against the computer (Blackjack: alone against the house). */
+	public void startVsAi(MiniGame game, int level) {
+		String id = "local-" + (++localGames);
+		String me = myName();
+		GameSession mine;
+		if (game == Games.BLACKJACK) {
+			mine = game.sessions().apply(GameSession.Info.group(game, id, me, List.of(me), GameSession.Kind.SOLO));
+		} else {
+			String bot = dev.minigames.ai.Bots.LEVELS[Math.max(0, Math.min(2, level))] + " AI";
+			// you start the first game; rematches alternate
+			GameSession.Info mi = new GameSession.Info(game, id, me, bot, true, List.of(me, bot), GameSession.Kind.AI);
+			GameSession.Info bi = new GameSession.Info(game, id, bot, me, false, List.of(me, bot), GameSession.Kind.BOT);
+			mine = game.sessions().apply(mi);
+			GameSession theirs = game.sessions().apply(bi);
+			GameSession.link(mine, theirs);
+			dev.minigames.ai.Bots.start(theirs, level);
+		}
+		sessions.put(id, mine);
+		Minecraft.getInstance().gui.setScreen(game.screens().apply(mine));
 	}
 
 	private static void send(String type, String id) {
@@ -232,8 +318,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 		invites.clear();
 		outgoing.clear();
 		lobbies.clear();
+		watchList.clear();
+		watchListAt = -1;
 		for (GameSession s : sessions.values()) {
-			if (!s.isEnded()) s.markEnded("Lost connection to the relay");
+			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
 		}
 	}
 
@@ -352,8 +440,46 @@ public final class MinigamesState implements RelayConnection.Handler {
 				GameSession s = sessions.get(str(msg, "id"));
 				if (s != null && msg.has("data") && msg.get("data").isJsonObject()) {
 					String from = str(msg, "from");
-					s.onData(from.isEmpty() ? s.opponent() : from, msg.getAsJsonObject("data"));
+					if (s.spectating()) {
+						if (!s.isEnded()) s.onSpectatorData(from, msg.getAsJsonObject("data"));
+					} else {
+						s.onData(from.isEmpty() ? s.opponent() : from, msg.getAsJsonObject("data"));
+					}
 				}
+			}
+			case "spec" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null && s.spectating() && !s.isEnded() && msg.has("data") && msg.get("data").isJsonObject()) {
+					s.onSpec(str(msg, "from"), msg.getAsJsonObject("data"));
+				}
+			}
+			case "games" -> {
+				watchList.clear();
+				if (msg.has("games") && msg.get("games").isJsonArray()) {
+					for (JsonElement e : msg.getAsJsonArray("games")) {
+						if (!e.isJsonObject()) continue;
+						JsonObject o = e.getAsJsonObject();
+						MiniGame game = Games.byId(str(o, "game"));
+						if (game == null) continue;
+						int specs = 0;
+						try {
+							specs = o.has("spectators") ? o.get("spectators").getAsInt() : 0;
+						} catch (RuntimeException ignored) {
+						}
+						watchList.add(new Watchable(str(o, "id"), game, bool(o, "group", false), names(o.get("players")), specs,
+								bool(o, "started", true), bool(o, "watchable", true)));
+					}
+				}
+				watchListAt = MinigamesClient.now();
+			}
+			case "spectate_start" -> onSpectateStart(msg);
+			case "spectate_live" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null && s.spectating()) s.setLive();
+			}
+			case "spectators" -> {
+				GameSession s = sessions.get(str(msg, "id"));
+				if (s != null) s.setWatchers(names(msg.get("names")));
 			}
 			case "member_left" -> {
 				GameSession s = sessions.get(str(msg, "id"));
@@ -361,7 +487,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 					String name = str(msg, "name");
 					s.onMemberLeft(name);
 					String text = name + (str(msg, "reason").equals("disconnected") ? " disconnected" : " left");
-					if (!isShowing(s)) notify(s.game().name(), text, 0xFFFF5C5C);
+					if (!s.spectating() && !isShowing(s)) notify(s.game().name(), text, 0xFFFF5C5C);
 				}
 			}
 			case "ended" -> {
@@ -369,9 +495,15 @@ public final class MinigamesState implements RelayConnection.Handler {
 				if (s != null && !s.isEnded()) {
 					String who = str(msg, "name");
 					if (who.isEmpty()) who = s.opponent();
-					String reason = str(msg, "reason").equals("disconnected") ? who + " disconnected" : who + " left the game";
+					String reason;
+					if (s.spectating()) {
+						reason = who.isEmpty() || who.contains(",") ? "The match is over" : "The match ended: " + who + " left";
+					} else {
+						reason = str(msg, "reason").equals("disconnected") ? who + " disconnected" : who + " left the game";
+					}
+					if (s instanceof dev.minigames.game.BlackjackSession bj) bj.onMemberLeft(who);
 					s.markEnded(reason);
-					if (!isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
+					if (!s.spectating() && !isShowing(s)) notify(s.game().name(), reason, 0xFFFF5C5C);
 				}
 			}
 			case "error" -> {
@@ -383,6 +515,36 @@ public final class MinigamesState implements RelayConnection.Handler {
 		}
 	}
 
+	/** The relay accepted a spectate request: build a read-only copy of the match and open it. */
+	private void onSpectateStart(JsonObject msg) {
+		MiniGame game = Games.byId(str(msg, "game"));
+		String id = str(msg, "id");
+		if (game == null || id.isEmpty()) return;
+		List<String> players = names(msg.get("players"));
+		if (players.isEmpty()) return;
+		String first = str(msg, "first");
+		GameSession.Info info;
+		boolean seatGame = game == Games.WORDWEAVE || game == Games.BLACKJACK || players.size() > 2;
+		if (seatGame) {
+			if (players.size() == 2 && !first.isEmpty() && players.get(1).equalsIgnoreCase(first)) {
+				players = List.of(players.get(1), players.get(0)); // a 1-on-1 game's starter sits first
+			}
+			info = GameSession.Info.group(game, id, myName(), players, GameSession.Kind.SPECTATE);
+		} else {
+			// 1-on-1 games are followed from the first player's side
+			String a = first.isEmpty() ? players.get(0) : first;
+			String b = players.size() > 1 ? (players.get(0).equalsIgnoreCase(a) ? players.get(1) : players.get(0)) : "?";
+			info = new GameSession.Info(game, id, a, b, true, List.of(a, b), GameSession.Kind.SPECTATE);
+		}
+		GameSession old = sessions.remove(id);
+		if (old != null && !old.isEnded()) old.markEnded("Watching again");
+		GameSession session = game.sessions().apply(info);
+		// players who already left are reported by the replayed member_left messages
+		sessions.put(id, session);
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.gui.screen() == null || mc.gui.screen() instanceof MenuScreen) mc.gui.setScreen(game.screens().apply(session));
+	}
+
 	// ----- hooks from games -----
 
 	public void onOpponentMoved(GameSession s) {
@@ -390,6 +552,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	}
 
 	public void onOpponentMoved(GameSession s, String who) {
+		if (s.kind() == GameSession.Kind.BOT || s.spectating()) return;
 		if (!isShowing(s)) {
 			notify(who + " moved", s.game().name() + "  ·  " + s.statusLine(), s.game().accent());
 		}
@@ -401,6 +564,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	}
 
 	public void onRematchRequested(GameSession s, String who) {
+		if (s.kind() == GameSession.Kind.BOT || s.spectating()) return;
 		if (!isShowing(s)) notify(who + " wants a rematch", s.game().name(), s.game().accent());
 	}
 
@@ -437,6 +601,14 @@ public final class MinigamesState implements RelayConnection.Handler {
 			if (n.isJsonPrimitive()) out.add(n.getAsString());
 		}
 		return out;
+	}
+
+	private static boolean bool(JsonObject o, String key, boolean def) {
+		try {
+			return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsBoolean() : def;
+		} catch (RuntimeException e) {
+			return def;
+		}
 	}
 
 	private static String str(JsonObject o, String key) {

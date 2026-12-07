@@ -162,7 +162,7 @@ public final class Overlay {
 			label = "Your turn, press " + key;
 			accent = Theme.GREEN;
 		} else {
-			label = key + " to open";
+			label = (s.spectating() ? "Watching  ·  " : "") + key + " to open";
 			accent = Theme.TEXT_FAINT;
 		}
 		label = Theme.fit(font, label, Math.max(60, w));

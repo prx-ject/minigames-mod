@@ -133,6 +133,10 @@ public final class Connect4Session extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
+		return !spectating() && canMove();
+	}
+
+	private boolean canMove() {
 		return !isEnded() && !isOver() && turn == myDisc();
 	}
 
@@ -149,7 +153,7 @@ public final class Connect4Session extends GameSession {
 
 	/** Drops the local player's disc in a column. Returns false if the move isn't allowed. */
 	public boolean play(int col) {
-		if (!isMyTurn() || landingRow(col) < 0) return false;
+		if (!canMove() || landingRow(col) < 0) return false;
 		drop(col, myDisc());
 		JsonObject d = new JsonObject();
 		d.addProperty("type", "move");
@@ -190,6 +194,22 @@ public final class Connect4Session extends GameSession {
 			default -> {
 			}
 		}
+	}
+
+	@Override
+	protected void onOwnData(JsonObject data) {
+		String type = data.has("type") ? data.get("type").getAsString() : "";
+		int r = data.has("round") ? data.get("round").getAsInt() : -1;
+		if (r != round) return;
+		if (type.equals("move") && data.has("col")) play(data.get("col").getAsInt());
+		else if (type.equals("rematch")) requestRematch();
+	}
+
+	/** A copy of the board (board[col][row], row 0 at the bottom), for the computer player. */
+	public int[][] boardCopy() {
+		int[][] b = new int[COLS][];
+		for (int c = 0; c < COLS; c++) b[c] = board[c].clone();
+		return b;
 	}
 
 	private void drop(int col, int disc) {
@@ -249,7 +269,7 @@ public final class Connect4Session extends GameSession {
 	private void recordRound(Stats.Result result) {
 		if (recordedRound == round || isEnded()) return;
 		recordedRound = round;
-		Stats.record(opponent(), game().id(), result);
+		recordStat(opponent(), result);
 	}
 
 	private void newRound() {

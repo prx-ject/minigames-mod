@@ -70,6 +70,7 @@ public final class WordweaveScreen extends GameScreenBase {
 	private static final int[] SEAT_COLORS = {Theme.X_COLOR, Theme.O_COLOR, 0xFF3DDC97, 0xFFFFB547};
 
 	private int seatColor(int idx) {
+		if (game.meIndex() < 0) return SEAT_COLORS[idx % SEAT_COLORS.length];
 		if (idx == game.meIndex()) return SEAT_COLORS[0];
 		int k = 1;
 		for (int i = 0; i < idx; i++) {
@@ -199,6 +200,10 @@ public final class WordweaveScreen extends GameScreenBase {
 		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
 		header(g, "Wordweave", px, py, pw);
 		drawBoard(g, now);
+		if (spectating()) {
+			drawSpectatorSide(g, now);
+			return;
+		}
 		drawRack(g, now);
 		drawSide(g, now);
 		for (Returning r : returning) {
@@ -507,6 +512,47 @@ public final class WordweaveScreen extends GameScreenBase {
 				resignArmedAt = MinigamesClient.now();
 			}
 		});
+	}
+
+	/** Spectators: every seat with its score and its whole rack, then the last move or the result. */
+	private void drawSpectatorSide(GuiGraphicsExtractor g, long now) {
+		int sx = boardX + board + 14, sw = px + pw - 16 - sx;
+		int y = boardY - 4;
+		boolean playing = game.phase() == WordweaveSession.Phase.PLAYING && !session.isEnded();
+		List<WordweaveSession.Seat> seats = game.seats();
+		int mini = Math.max(9, Math.min(16, (sw - 6 * 2) / 7));
+		for (int i = 0; i < seats.size(); i++) {
+			WordweaveSession.Seat s = seats.get(i);
+			drawScore(g, sx, y, sw, 20, s.name(), Math.round(shown[i]), playing && game.turnIndex() == i, !s.active(), seatColor(i), "seat" + i);
+			y += 22;
+			List<Character> rack = s.rack();
+			if (s.active() && !rack.isEmpty()) {
+				for (int k = 0; k < rack.size(); k++) {
+					char ch = rack.get(k);
+					drawTile(g, sx + 2 + k * (mini + 2), y, mini, ch == WordweaveRules.BLANK ? ' ' : ch, ch == WordweaveRules.BLANK, TILE_EDGE, 1f);
+				}
+				y += mini + 4;
+			}
+		}
+		y += 2;
+		Theme.text(g, font, Theme.fit(font, "Bag: " + game.bagSize() + " tiles left", sw), sx, y, Theme.TEXT_FAINT);
+		y += 12;
+		String dots = ".".repeat((int) ((now / 400) % 4));
+		String text = session.isEnded() ? session.endReason()
+				: game.phase() == WordweaveSession.Phase.SEEDING ? "Shuffling the bag" + dots
+				: game.phase() == WordweaveSession.Phase.OVER ? game.resultText()
+				: game.lastMoveText();
+		int color = session.isEnded() ? Theme.RED : game.phase() == WordweaveSession.Phase.OVER ? Theme.GREEN : Theme.TEXT_DIM;
+		for (String line : wrap(text, sw, 3)) {
+			Theme.text(g, font, line, sx, y, color);
+			y += 10;
+		}
+		if (game.phase() == WordweaveSession.Phase.OVER && !session.isEnded() && !game.lastMoveText().isEmpty()) {
+			for (String line : wrap(game.lastMoveText(), sw, 2)) {
+				Theme.text(g, font, line, sx, y, Theme.TEXT_FAINT);
+				y += 10;
+			}
+		}
 	}
 
 	private void drawScore(GuiGraphicsExtractor g, int x, int y, int w, int h, String name, int score, boolean active, boolean gone, int color,

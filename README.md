@@ -66,7 +66,7 @@ changes.
 
 ## Settings tab
 
-The menu has three tabs: **Play**, **Scoreboard** and **Settings**. Settings holds the relay address
+The menu has four tabs: **Play**, **Watch**, **Scoreboard** and **Settings**. Settings holds the relay address
 and key, plus three switches (all off by default) for while a game is open:
 
 - **Move while playing**: walk, jump, sneak and sprint. The camera stays still, because the mouse
@@ -133,6 +133,71 @@ players need mod 1.12.0.
   relay passes every message to all four players.
 - **Scoreboard:** a win or loss against each player on the other team (never your teammate), under
   Battleship. A team whose players both leave loses, but that isn't recorded.
+
+## Spectating (1.13.0)
+
+**Re-upload the relay:** spectating needs the new `server.js` from `minigames-relay` (1.13.0). Upload
+it to your host and restart it. With an older relay the Watch tab just stays empty; everything else
+works as before.
+
+- Open the **Watch** tab. It lists the matches running on your relay with the game, the players and
+  how many people are watching. It refreshes every few seconds (or click **Refresh**).
+- Click **Watch**. You join at any point: the relay replays the match so far ("catching up"), then
+  you follow it live. The screen is the normal game screen, read-only: clicking the board does
+  nothing. A **Spectating** badge at the top lists everyone else watching. **Leave** stops watching.
+- Spectators see everything the players hide from each other: both Battleship fleets (1v1 and 2v2),
+  every Wordweave rack, Rock Paper Scissors picks as they're made, and the Blackjack dealer's hole
+  card.
+- Players see a small **N watching** badge (hover it for the names).
+- Watching can be pinned over the world like your own matches. Watching never touches your
+  scoreboard.
+
+## Blackjack (1.13.0)
+
+1 to 4 players against the house. Pick **Blackjack**: **Add** 1 to 3 players and invite them (one
+player is a normal 1-on-1 table), or click **Play solo vs the house** to play alone, also offline.
+
+- Everyone starts with **1000 chips**. Each round, build a bet with the 10 / 50 / 100 / 500 chips
+  (minimum 10), **Clear** to start over, and confirm. When everyone has bet, the cards are dealt.
+- Players act in seat order: **Hit**, **Stand**, **Double** (any first two cards, one more card) or
+  **Split** (two cards of the same value, once; split aces get one card each). No insurance or
+  surrender.
+- The dealer plays automatically: hits soft 16 or less, stands on all 17s (printed on the table).
+  Blackjack pays 3:2.
+- 6 decks; the shoe is reshuffled when less than a quarter is left. The order of the cards comes from
+  random seeds every player commits to with their bet and reveals afterwards, so nobody (not even the
+  relay) can know or choose the cards.
+- A player without the minimum bet sits out. In a group, the table ends when only one player still
+  has chips; you can leave at any time.
+- **Scoreboard:** when the table ends (or someone leaves) you get a win against every player you
+  finished above in chips and a loss against everyone above you. Solo games aren't recorded.
+
+## Vs AI (1.13.0)
+
+Play against the computer, also when you're offline. On the **Play** tab, pick a game, choose
+**Easy**, **Medium** or **Hard** and click **vs AI**. The computer answers after a short, natural
+pause and does its thinking in the background, so the game never stutters.
+
+- **Tic Tac Toe:** Easy plays at random, Medium plays well but slips about a third of the time, Hard
+  never loses.
+- **Connect 4:** looks 2, 5 or 8 moves ahead.
+- **Rock Paper Scissors:** Easy and Medium are random; Hard watches what you throw most.
+- **Battleship:** Easy shoots at random, Medium hunts around its hits, Hard shoots where a ship is
+  most likely to be. It places its ships at random. 1v1 only.
+- **Chess:** Easy looks one move ahead with some randomness, Medium three, Hard four to five moves
+  with a capture search (it thinks for at most about 1.5 seconds).
+- **Wordweave:** finds every word it can play; Easy plays a random lower-scoring one, Medium a good
+  one, Hard the best. With nothing to play it swaps or passes.
+- **Blackjack:** **Play solo vs the house**.
+
+Rematches work as usual (the computer always accepts). Games against the computer are never recorded
+on the scoreboard.
+
+## James Mode (1.13.0)
+
+A switch in **Settings**, off by default. For a laugh: the world turns upside down (the HUD stays
+upright), the mouse is inverted both ways, and forward/back and left/right swap. Turn it off and
+everything is back to normal at once. Your controls and video settings are never changed.
 
 ## Wordweave word list
 

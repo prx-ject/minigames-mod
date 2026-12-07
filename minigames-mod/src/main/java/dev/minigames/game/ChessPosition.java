@@ -217,6 +217,11 @@ public final class ChessPosition {
 		return null;
 	}
 
+	/** Moves that may leave the mover's own king in check (for the computer player's search). */
+	public List<Move> pseudoLegalMoves() {
+		return pseudoMoves();
+	}
+
 	private List<Move> pseudoMoves() {
 		List<Move> out = new ArrayList<>();
 		for (int s = 0; s < 64; s++) {

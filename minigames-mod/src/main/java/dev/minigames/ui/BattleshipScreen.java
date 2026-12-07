@@ -46,7 +46,7 @@ public final class BattleshipScreen extends GameScreenBase {
 		Theme.card(g, px, py, pw, ph, 14, Theme.PANEL, Theme.PANEL_EDGE);
 		header(g, "Battleship", px, py, pw);
 		drawPlayers(g);
-		if (game.phase() == Phase.PLACING) drawPlacement(g, now);
+		if (game.phase() == Phase.PLACING && !spectating()) drawPlacement(g, now);
 		else drawBattle(g, now);
 	}
 
@@ -54,7 +54,7 @@ public final class BattleshipScreen extends GameScreenBase {
 		int y = py + 38;
 		int chipW = Math.min(150, (pw - 32 - 60) / 2);
 		int leftX = px + 16, rightX = px + pw - 16 - chipW;
-		chip(g, leftX, y, chipW, "You");
+		chip(g, leftX, y, chipW, you());
 		chip(g, rightX, y, chipW, game.opponent());
 		Theme.dot(g, leftX + 12, y + 11, 4, Theme.X_COLOR);
 		Theme.dot(g, rightX + 12, y + 11, 4, Theme.O_COLOR);
@@ -270,13 +270,21 @@ public final class BattleshipScreen extends GameScreenBase {
 
 		boolean myShot = game.myShot();
 		// labels; the grid whose turn it is gets the accent
-		Theme.text(g, font, "YOUR FLEET", myX - 3, myY - 13, !myShot && game.phase() == Phase.BATTLE ? Theme.O_COLOR : Theme.TEXT_FAINT);
-		Theme.text(g, font, myShot ? "ENEMY WATERS  ·  your shot" : "ENEMY WATERS", enX - 3, enY - 13, myShot ? Theme.X_COLOR : Theme.TEXT_FAINT);
+		if (spectating()) {
+			boolean aShoots = game.firstPlayerShoots();
+			boolean battle = game.phase() == Phase.BATTLE;
+			Theme.text(g, font, Theme.fit(font, (you() + "'s fleet").toUpperCase(), cell * N), myX - 3, myY - 13, battle && !aShoots ? Theme.O_COLOR : Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, (game.opponent() + "'s fleet").toUpperCase(), cell * N), enX - 3, enY - 13, battle && aShoots ? Theme.X_COLOR : Theme.TEXT_FAINT);
+		} else {
+			Theme.text(g, font, "YOUR FLEET", myX - 3, myY - 13, !myShot && game.phase() == Phase.BATTLE ? Theme.O_COLOR : Theme.TEXT_FAINT);
+			Theme.text(g, font, myShot ? "ENEMY WATERS  ·  your shot" : "ENEMY WATERS", enX - 3, enY - 13, myShot ? Theme.X_COLOR : Theme.TEXT_FAINT);
+		}
 
 		// your fleet with their shots
 		drawWater(g, myX - slide, myY, cell);
 		for (int i = 0; i < BattleshipSession.SHIPS; i++) {
 			Ship s = game.ship(i);
+			if (!s.placed()) continue;
 			int color = game.myShipSunk(i) ? Theme.lerp(STEEL, HIT_COLOR, 0.45f) : STEEL;
 			drawShip(g, myX - slide, myY, cell, i, s.x, s.y, s.horizontal, color);
 		}
@@ -290,7 +298,14 @@ public final class BattleshipScreen extends GameScreenBase {
 		// enemy waters with your shots
 		drawWater(g, enX + slide, enY, cell);
 		Ship[] revealed = game.theirShips();
-		if (revealed != null) {
+		Ship[] watched = spectating() ? game.specShips() : null;
+		if (watched != null && revealed == null) {
+			// spectators see the whole fleet from the start
+			for (int i = 0; i < BattleshipSession.SHIPS; i++) {
+				int color = game.enemyShipSunk(i) ? Theme.lerp(STEEL, HIT_COLOR, 0.45f) : Theme.alpha(STEEL, 0.75f);
+				drawShip(g, enX + slide, enY, cell, i, watched[i].x, watched[i].y, watched[i].horizontal, color);
+			}
+		} else if (revealed != null) {
 			float fade = Theme.clamp((now - game.overAt()) / 600f);
 			for (int i = 0; i < BattleshipSession.SHIPS; i++) {
 				if (game.enemyShipSunk(i)) continue;
@@ -374,8 +389,25 @@ public final class BattleshipScreen extends GameScreenBase {
 			return;
 		}
 		String dots = ".".repeat((int) ((now / 400) % 4));
+		if (spectating() && game.phase() != Phase.OVER) {
+			String status;
+			int color = Theme.TEXT_DIM;
+			if (game.phase() == Phase.PLACING) {
+				status = you() + (game.ship(0).placed() ? " is ready" : " is placing") + "  ·  " + game.opponent()
+						+ (game.theyAreReady() ? " is ready" : " is placing") + dots;
+			} else if (game.firstPlayerShoots()) {
+				status = you() + " is aiming" + dots;
+				color = Theme.X_COLOR;
+			} else {
+				status = game.opponent() + " is aiming" + dots;
+				color = Theme.O_COLOR;
+			}
+			Theme.textCentered(g, font, Theme.fit(font, status, pw - 24), cx, sy, color);
+			return;
+		}
 		if (game.phase() == Phase.OVER) {
-			String text = game.iWon() ? "You sank their fleet!" : game.opponent() + " sank your fleet";
+			String text = game.iWon() ? (spectating() ? you() + " sank " + game.opponent() + "'s fleet" : "You sank their fleet!")
+					: game.opponent() + " sank " + (spectating() ? you() + "'s" : "your") + " fleet";
 			int color = game.iWon() ? Theme.GREEN : Theme.RED;
 			if (Boolean.FALSE.equals(game.verified())) {
 				text = "Opponent's board didn't verify (not counted)";

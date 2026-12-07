@@ -55,7 +55,7 @@ public final class TicTacToeScreen extends GameScreenBase {
 		int chipW = (pw - 32 - 40) / 2;
 		int leftX = px + 16, rightX = px + pw - 16 - chipW;
 
-		drawChip(g, leftX, y, chipW, "You", game.myMark());
+		drawChip(g, leftX, y, chipW, you(), game.myMark());
 		drawChip(g, rightX, y, chipW, game.opponent(), game.theirMark());
 
 		String score = game.myWins() + "  -  " + game.theirWins();
@@ -171,7 +171,7 @@ public final class TicTacToeScreen extends GameScreenBase {
 			status = session.endReason();
 			color = Theme.RED;
 		} else if (game.iWon()) {
-			status = "You win!";
+			status = spectating() ? you() + " wins" : "You win!";
 			color = Theme.GREEN;
 		} else if (game.theyWon()) {
 			status = game.opponent() + " wins";
@@ -182,6 +182,10 @@ public final class TicTacToeScreen extends GameScreenBase {
 		} else if (game.isMyTurn()) {
 			status = "Your turn";
 			color = markColor(game.myMark());
+		} else if (spectating()) {
+			boolean first = game.turnMark() == game.myMark();
+			status = (first ? you() : game.opponent()) + "'s turn";
+			color = markColor(game.turnMark());
 		} else {
 			float dots = (now / 400) % 4;
 			status = "Waiting for " + game.opponent() + ".".repeat((int) dots);
@@ -201,6 +205,9 @@ public final class TicTacToeScreen extends GameScreenBase {
 				MinigamesClient.state().forget(session);
 				minecraft.gui.setScreen(new MenuScreen());
 			});
+		} else if (game.isOver() && spectating()) {
+			String w = game.iWantRematch() || game.theyWantRematch() ? "Rematch asked for" : "Waiting for a rematch";
+			Theme.textCentered(g, font, w, cx, by + 6, Theme.TEXT_FAINT);
 		} else if (game.isOver()) {
 			String label;
 			UiScreen.Style style;

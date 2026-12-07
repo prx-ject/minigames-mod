@@ -218,8 +218,10 @@ public final class BattleshipTeamSession extends GameSession {
 		super(info);
 		List<String> names = info.players();
 		for (int i = 0; i < names.size(); i++) members.add(new Member(names.get(i), i));
-		Member mine = find(info.me());
-		if (mine == null) {
+		Member mine = spectating() ? new Member(info.me(), members.size()) : find(info.me());
+		if (spectating()) {
+			// watching: a stand-in that sits on no team and is never in the member list
+		} else if (mine == null) {
 			mine = new Member(info.me(), members.size());
 			members.add(mine);
 		}
@@ -405,7 +407,7 @@ public final class BattleshipTeamSession extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
-		if (isEnded() || !me.active) return false;
+		if (isEnded() || !me.active || spectating()) return false;
 		return switch (phase) {
 			case TEAMS -> !iReady();
 			case PLACING -> !me.locked;
@@ -417,6 +419,14 @@ public final class BattleshipTeamSession extends GameSession {
 	@Override
 	public String statusLine() {
 		if (isEnded()) return "Ended";
+		if (spectating()) {
+			return switch (phase) {
+				case TEAMS -> "Picking teams";
+				case PLACING -> "Placing ships";
+				case BATTLE -> TEAM_NAMES[turnTeam] + "'s turn";
+				case OVER -> winner >= 0 ? TEAM_NAMES[winner] + " won" : "Over";
+			};
+		}
 		return switch (phase) {
 			case TEAMS -> iReady() ? "Waiting for teams" : "Pick a team";
 			case PLACING -> me.locked ? "Waiting for the others" : "Place your ships";
@@ -656,6 +666,9 @@ public final class BattleshipTeamSession extends GameSession {
 		p.addProperty("kind", "lock");
 		p.addProperty("layout", layout(me.ships));
 		p.addProperty("nonce", me.nonce);
+		JsonObject s = data("lock");
+		s.addProperty("layout", layout(me.ships));
+		sendSpec(s); // spectators see every fleet (the nonce stays with the team)
 		sendTeam(p);
 		checkCommit();
 	}
@@ -665,6 +678,9 @@ public final class BattleshipTeamSession extends GameSession {
 		JsonObject p = new JsonObject();
 		p.addProperty("kind", "ships");
 		p.addProperty("layout", layout(me.ships));
+		JsonObject s = data("ships");
+		s.addProperty("layout", layout(me.ships));
+		sendSpec(s);
 		sendTeam(p);
 	}
 
@@ -995,7 +1011,7 @@ public final class BattleshipTeamSession extends GameSession {
 		recordedRound = round;
 		Stats.Result r = winner == me.team ? Stats.Result.WIN : Stats.Result.LOSS;
 		for (Member m : members) {
-			if (m.team == enemyTeam()) Stats.record(m.name, game().id(), r);
+			if (m.team == enemyTeam()) recordStat(m.name, r);
 		}
 	}
 
@@ -1105,7 +1121,7 @@ public final class BattleshipTeamSession extends GameSession {
 				case "commit" -> {
 					if (phase != Phase.PLACING || m.hash != null || !m.active || !data.has("hash")) return;
 					m.hash = str(data, "hash");
-					if (m == mate()) m.locked = true;
+					if (m == mate() || spectating()) m.locked = true;
 					maybeStartBattle();
 				}
 				case "fire" -> onFire(m, data);
@@ -1122,6 +1138,30 @@ public final class BattleshipTeamSession extends GameSession {
 		} catch (GeneralSecurityException | RuntimeException e) {
 			MinigamesClient.LOGGER.warn("Minigames: bad 2v2 Battleship message from {}", from, e);
 		}
+	}
+
+	@Override
+	public void onSpectatorData(String from, JsonObject data) {
+		onData(from, data);
+	}
+
+	/** Spectators: a player's ships while placing ("ships") and when they lock them ("lock"). */
+	@Override
+	public void onSpec(String from, JsonObject data) {
+		Member m = find(from);
+		if (m == null || phase != Phase.PLACING || m.hash != null || intOf(data, "round") != round) return;
+		String kind = str(data, "type");
+		if (!kind.equals("ships") && !kind.equals("lock")) return;
+		Ship[] f = parseLayout(str(data, "layout"), kind.equals("lock"));
+		if (f != null) copyFleet(f, m.ships);
+	}
+
+	/** Spectators: whose ship is on a cell of a team's board, or null. */
+	public Member shipOwnerAt(int team, int cell) {
+		for (Member m : members) {
+			if (m.team == team && (m.active || m.hash != null) && shipAt(m.ships, cell, -1) >= 0) return m;
+		}
+		return null;
 	}
 
 	private void onTeamPrivate(Member m, JsonObject data) {

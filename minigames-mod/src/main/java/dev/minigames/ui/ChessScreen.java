@@ -229,8 +229,8 @@ public final class ChessScreen extends GameScreenBase {
 
 		// opponent at the top, you at the bottom, like the board
 		int theirColor = -game.myColor();
-		drawPlayer(g, sx, top, sw, game.opponent(), theirColor, game.theyCaptured(), !game.isOver() && !game.isMyTurn());
-		drawPlayer(g, sx, bottom - 36, sw, "You", game.myColor(), game.iCaptured(), game.isMyTurn());
+		drawPlayer(g, sx, top, sw, game.opponent(), theirColor, game.theyCaptured(), !game.isOver() && game.position().sideToMove() == theirColor);
+		drawPlayer(g, sx, bottom - 36, sw, you(), game.myColor(), game.iCaptured(), game.isMyTurn() || (spectating() && !game.isOver() && game.position().sideToMove() == game.myColor()));
 
 		// move list
 		int listY = top + 40, listH = bottom - 36 - 70 - listY;
@@ -246,6 +246,17 @@ public final class ChessScreen extends GameScreenBase {
 				MinigamesClient.state().forget(session);
 				minecraft.gui.setScreen(new MenuScreen());
 			});
+			return;
+		}
+		if (spectating()) {
+			String st;
+			if (game.isOver()) st = game.resultText();
+			else if (game.theyOfferedDraw() || game.iOfferedDraw()) st = "Draw offered";
+			else {
+				boolean firstMoves = game.position().sideToMove() == game.myColor();
+				st = (firstMoves ? you() : game.opponent()) + " to move" + (game.position().inCheck(game.position().sideToMove()) ? " (check)" : "");
+			}
+			Theme.textCentered(g, font, Theme.fit(font, st, sw), cx, by + 6, Theme.TEXT_DIM);
 			return;
 		}
 		if (game.isOver()) {

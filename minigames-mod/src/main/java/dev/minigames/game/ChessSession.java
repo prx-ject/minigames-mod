@@ -136,7 +136,16 @@ public final class ChessSession extends GameSession {
 
 	@Override
 	public boolean isMyTurn() {
+		return !spectating() && canMove();
+	}
+
+	private boolean canMove() {
 		return !isEnded() && !over && pos.sideToMove() == myColor();
+	}
+
+	/** "You", or for spectators the name of the player followed. */
+	private String you() {
+		return spectating() ? me() : "you";
 	}
 
 	@Override
@@ -151,7 +160,7 @@ public final class ChessSession extends GameSession {
 
 	/** Plays a local move. Returns false if it isn't legal (or needs a promotion piece). */
 	public boolean play(int from, int to, int promo) {
-		if (!isMyTurn()) return false;
+		if (!canMove()) return false;
 		ChessPosition.Move m = pos.findLegal(from, to, promo);
 		if (m == null) return false;
 		applyMove(m, true);
@@ -169,7 +178,7 @@ public final class ChessSession extends GameSession {
 	public void resign() {
 		if (over || isEnded()) return;
 		send("resign");
-		finish(Outcome.LOSS, "You resigned");
+		finish(Outcome.LOSS, spectating() ? me() + " resigned, " + opponent() + " wins" : "You resigned");
 	}
 
 	public void offerDraw() {
@@ -231,7 +240,7 @@ public final class ChessSession extends GameSession {
 				MinigamesClient.state().onOpponentMoved(this);
 			}
 			case "resign" -> {
-				if (!over) finish(Outcome.WIN, opponent() + " resigned, you win");
+				if (!over) finish(Outcome.WIN, opponent() + " resigned, " + you() + (spectating() ? " wins" : " win"));
 			}
 			case "draw_offer" -> {
 				if (!over) {
@@ -259,6 +268,35 @@ public final class ChessSession extends GameSession {
 		}
 	}
 
+	@Override
+	protected void onOwnData(JsonObject data) {
+		if (!data.has("round") || data.get("round").getAsInt() != round) return;
+		switch (str(data, "type")) {
+			case "move" -> {
+				int promo = switch (str(data, "promo")) {
+					case "q" -> ChessPosition.QUEEN;
+					case "r" -> ChessPosition.ROOK;
+					case "b" -> ChessPosition.BISHOP;
+					case "n" -> ChessPosition.KNIGHT;
+					default -> 0;
+				};
+				play(ChessPosition.parse(str(data, "from")), ChessPosition.parse(str(data, "to")), promo);
+			}
+			case "resign" -> resign();
+			case "draw_offer" -> offerDraw();
+			case "draw_accept" -> acceptDraw();
+			case "draw_decline" -> declineDraw();
+			case "rematch" -> requestRematch();
+			default -> {
+			}
+		}
+	}
+
+	/** Positions so far this game (for the computer player's repetition check). */
+	public List<String> historyCopy() {
+		return new ArrayList<>(history);
+	}
+
 	private static String str(JsonObject o, String key) {
 		return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
 	}
@@ -281,7 +319,7 @@ public final class ChessSession extends GameSession {
 		if (pos.legalMoves().isEmpty()) {
 			if (pos.inCheck(toMove)) {
 				boolean iWon = toMove != myColor();
-				finish(iWon ? Outcome.WIN : Outcome.LOSS, iWon ? "Checkmate, you win" : "Checkmate, " + opponent() + " wins");
+				finish(iWon ? Outcome.WIN : Outcome.LOSS, iWon ? "Checkmate, " + you() + (spectating() ? " wins" : " win") : "Checkmate, " + opponent() + " wins");
 			} else {
 				finish(Outcome.DRAW, "Stalemate");
 			}
@@ -311,7 +349,7 @@ public final class ChessSession extends GameSession {
 		}
 		if (recordedRound != round && !isEnded()) {
 			recordedRound = round;
-			Stats.record(opponent(), game().id(),
+			recordStat(opponent(),
 					o == Outcome.WIN ? Stats.Result.WIN : o == Outcome.LOSS ? Stats.Result.LOSS : Stats.Result.DRAW);
 		}
 	}

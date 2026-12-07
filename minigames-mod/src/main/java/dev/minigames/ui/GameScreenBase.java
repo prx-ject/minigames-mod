@@ -18,6 +18,60 @@ public abstract class GameScreenBase extends UiScreen {
 		return session;
 	}
 
+	/** Watching someone else's match: nothing on the board can be clicked. */
+	protected boolean spectating() {
+		return session.spectating();
+	}
+
+	@Override
+	protected boolean blocksInput() {
+		return session.spectating();
+	}
+
+	/** "You" when playing; the followed player's name when spectating a 1-on-1 match. */
+	protected String you() {
+		return session.spectating() ? session.me() : "You";
+	}
+
+	/** "Spectating" badge and watcher list above the panel; "N watching" for players. */
+	@Override
+	protected void drawExtras(GuiGraphicsExtractor g) {
+		int[] r = panelRect();
+		if (r[2] <= 0) return;
+		java.util.List<String> w = session.watchers();
+		String label;
+		int accent;
+		if (session.spectating()) {
+			String others = w.isEmpty() ? "" : "  ·  watching: " + String.join(", ", w);
+			label = (session.isLive() ? "Spectating" : "Spectating  ·  catching up") + others;
+			accent = Theme.AMBER;
+		} else if (!w.isEmpty()) {
+			label = w.size() + " watching";
+			accent = Theme.TEXT_DIM;
+		} else {
+			return;
+		}
+		label = Theme.fit(font, label, Math.max(80, r[2] - 20));
+		int bw = font.width(label) + 22, bh = 14;
+		int bx = r[0] + (r[2] - bw) / 2;
+		int by = r[1] - bh - 4;
+		if (by < 2) by = r[1] + r[3] + 4; // no room above: below the panel
+		if (by + bh > height) return;
+		float pulse = 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 400.0);
+		Theme.beginBatch();
+		Theme.card(g, bx, by, bw, bh, bh / 2, Theme.PANEL, Theme.lerp(Theme.PANEL_EDGE, accent, 0.5f));
+		Theme.dot(g, bx + 9, by + bh / 2, 3, Theme.lerp(Theme.PANEL_EDGE, accent, session.spectating() ? 0.5f + 0.5f * pulse : 0.8f));
+		Theme.endBatch(g);
+		Theme.text(g, font, label, bx + 16, by + 3, session.spectating() ? Theme.TEXT : Theme.TEXT_DIM);
+		if (!session.spectating() && isHovered(bx, by, bw, bh)) {
+			String names = Theme.fit(font, String.join(", ", w), width - 20);
+			int nw = font.width(names) + 12;
+			int nx = Math.min(mouseX + 8, width - nw - 4);
+			Theme.card(g, nx, mouseY + 10, nw, 14, 6, 0xF0101318, Theme.SURFACE_EDGE);
+			Theme.text(g, font, names, nx + 6, mouseY + 13, Theme.TEXT_DIM);
+		}
+	}
+
 	/** Leave button: quits a running match, or just closes a finished one. */
 	protected void leaveMatch() {
 		if (session.isEnded()) MinigamesClient.state().forget(session);
@@ -85,6 +139,11 @@ public abstract class GameScreenBase extends UiScreen {
 
 	/** Rematch / Accept rematch / Waiting button, with a hint when the opponent asked first. */
 	protected void rematchButton(GuiGraphicsExtractor g, int cx, int by, int maxW, boolean iWant, boolean theyWant, Runnable request) {
+		if (session.spectating()) {
+			String w = iWant && theyWant ? "Starting a rematch" : iWant || theyWant ? "A rematch was asked for" : "Waiting for a rematch";
+			Theme.textCentered(g, font, w, cx, by + 6, Theme.TEXT_FAINT);
+			return;
+		}
 		String label;
 		UiScreen.Style style;
 		if (iWant) {
