@@ -51,17 +51,27 @@ public final class MinigamesClient implements ClientModInitializer {
 				"key.minigames.open", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, category));
 		focusKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.minigames.focus", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, category));
-		// James Mode toggles get their own section in Controls, unbound until the player picks a key (-1 = none)
+		// James Mode toggles get their own section in Controls, unbound until the player picks a key.
+		// Unbound must be InputConstants.UNKNOWN: a raw -1 crashes 26.3 on world join (KeyMapping.setAll
+		// reads the key-state buffer at index -1).
 		KeyMapping.Category james = KeyMapping.Category.register(id("james"));
+		InputConstants.Key none = InputConstants.UNKNOWN;
 		jamesKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-				"key.minigames.james", InputConstants.Type.KEYBOARD, -1, james));
+				"key.minigames.james", none.getType(), none.getValue(), james));
 		jamesWorseKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-				"key.minigames.james_worse", InputConstants.Type.KEYBOARD, -1, james));
+				"key.minigames.james_worse", none.getType(), none.getValue(), james));
 
 		HudElementRegistry.addLast(id("pinned"), dev.minigames.ui.Overlay::render);
 		HudElementRegistry.addLast(id("notices"), NoticeHud::render);
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+			// 1.14.0 registered these at key code -1, which options.txt may have kept: put them back to unbound
+			for (KeyMapping km : new KeyMapping[] {jamesKey, jamesWorseKey}) {
+				InputConstants.Key k = KeyMappingHelper.getBoundKeyOf(km);
+				if (k != null && k != InputConstants.UNKNOWN && k.getType() == InputConstants.Type.KEYBOARD && k.getValue() < 0) {
+					km.setKey(InputConstants.UNKNOWN);
+				}
+			}
 			reconnect();
 			Updater.onStarted();
 		});
