@@ -989,6 +989,7 @@ public final class MenuScreen extends UiScreen {
 			drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
 					cfg.tweakerooCompat, rx, y, rw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
 		}
+	}
 
 	/** One on/off row: title, a short description and an animated switch. Returns the row's height. */
 	private int drawToggle(GuiGraphicsExtractor g, String key, String title, String desc, boolean on, int x, int y, int w, int maxLines,
