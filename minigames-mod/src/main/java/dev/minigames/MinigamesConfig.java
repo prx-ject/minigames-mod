@@ -55,7 +55,16 @@ public final class MinigamesConfig {
 		return cfg != null && (cfg.jamesMode || cfg.jamesWorse);
 	}
 
-	/** True while mouse and movement should be flipped too (James Mode but WORSE only). */
+	/**
+	 * True while plain James Mode is on: mouse look is flipped so it feels normal on the upside-down
+	 * screen. James Mode but WORSE leaves the mouse raw, which feels inverted.
+	 */
+	public static boolean jamesMouseFix() {
+		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+		return cfg != null && cfg.jamesMode && !cfg.jamesWorse;
+	}
+
+	/** True while movement keys should be swapped (James Mode but WORSE only). */
 	public static boolean jamesControls() {
 		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
 		return cfg != null && cfg.jamesWorse;
