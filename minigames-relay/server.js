@@ -3,6 +3,8 @@
 // It knows nothing about the games themselves, so new games need no relay changes.
 // Matches are 1-on-1 (invite/accept), or 2-4 players through a group lobby
 // (group_invite/group_accept/group_start), used by Wordweave.
+// Anyone online can spectate a running match (list_games / spectate): they get a replay
+// of the match so far, then every move live, plus extra "spec" data players send only to spectators.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -33,6 +35,9 @@ const IDLE_TIMEOUT_MS = 90_000;      // clients ping every 20 seconds
 const INVITE_TTL_MS = 60_000;        // invites expire after a minute
 const LOBBY_TTL_MS = 120_000;        // group lobbies expire after two minutes
 const MAX_GROUP = 4;                 // players in a group match, host included
+const MAX_LOG_ENTRIES = 5000;        // moves kept per match so spectators can catch up
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
+const MAX_SPECTATORS = 8;
 const MAX_MSGS_PER_SEC = 40;
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -42,7 +47,7 @@ const GAME_RE = /^[a-z0-9_]{1,32}$/;
 const players = new Map();
 /** inviteId -> {id, from, to, game, created} */
 const invites = new Map();
-/** sessionId -> {id, game, group, players: [client, ...]} (2 players, or 2-4 when group) */
+/** sessionId -> {id, game, group, players: [client, ...], names, first, started, spectators: Set, log, logBytes} */
 const sessions = new Map();
 /** lobbyId -> {id, host, game, created, members: Map<client, 'host'|'waiting'|'accepted'|'declined'>} */
 const lobbies = new Map();
@@ -80,6 +85,11 @@ function endSession(session, reason, leaver) {
     if (p !== leaver) send(p, { t: 'ended', id: session.id, reason, name: leaver ? leaver.name : undefined });
   }
   if (leaver) leaver.sessions.delete(session.id);
+  for (const sp of session.spectators) {
+    sp.watching.delete(session.id);
+    send(sp, { t: 'ended', id: session.id, reason, name: leaver ? leaver.name : undefined, spectating: true });
+  }
+  session.spectators.clear();
   log(`session ${session.id} (${session.game}) ended: ${reason}`);
 }
 
@@ -88,11 +98,54 @@ function leaveSession(session, client, reason) {
   if (session.group && session.players.length > 2) {
     session.players = session.players.filter(p => p !== client);
     client.sessions.delete(session.id);
-    for (const p of session.players) send(p, { t: 'member_left', id: session.id, name: client.name, reason });
+    const msg = { t: 'member_left', id: session.id, name: client.name, reason };
+    for (const p of session.players) send(p, msg);
+    for (const sp of session.spectators) send(sp, msg);
+    record(session, msg);
     log(`session ${session.id}: ${client.name} ${reason}, ${session.players.length} remain`);
   } else {
     endSession(session, reason, client);
   }
+}
+
+// ---------- matches and spectators ----------
+function newSession(id, game, players, first, group) {
+  return {
+    id, game, group: !!group, players, names: players.map(p => p.name), first,
+    started: Date.now(), spectators: new Set(), log: [], logBytes: 0, logFull: false,
+  };
+}
+
+/** Keeps a copy of match traffic so a spectator who joins late can catch up. */
+function record(session, msg) {
+  if (session.logFull) return;
+  const size = JSON.stringify(msg).length;
+  if (session.log.length >= MAX_LOG_ENTRIES || session.logBytes + size > MAX_LOG_BYTES) {
+    session.logFull = true;
+    session.log = [];
+    return;
+  }
+  session.log.push(msg);
+  session.logBytes += size;
+}
+
+function sendSpectators(session) {
+  const names = [...session.spectators].map(c => c.name);
+  for (const p of session.players) send(p, { t: 'spectators', id: session.id, names });
+  for (const sp of session.spectators) send(sp, { t: 'spectators', id: session.id, names });
+}
+
+function gamesList() {
+  return [...sessions.values()].map(s => ({
+    id: s.id, game: s.game, group: s.group, players: s.players.map(p => p.name),
+    spectators: s.spectators.size, started: s.started, watchable: !s.logFull,
+  }));
+}
+
+function stopSpectating(client, id) {
+  const session = sessions.get(id);
+  client.watching.delete(id);
+  if (session && session.spectators.delete(client)) sendSpectators(session);
 }
 
 // ---------- group lobbies ----------
@@ -211,11 +264,11 @@ function handle(client, msg) {
       invites.delete(inv.id);
       const id = newId();
       const pair = [inv.from, inv.to];
-      const session = { id, game: inv.game, players: pair };
-      sessions.set(id, session);
-      pair.forEach(p => p.sessions.add(id));
       // Random first player, decided by the relay so both sides agree.
       const first = pair[crypto.randomInt(2)].name;
+      const session = newSession(id, inv.game, pair, first, false);
+      sessions.set(id, session);
+      pair.forEach(p => p.sessions.add(id));
       for (const p of pair) {
         const opp = p === pair[0] ? pair[1] : pair[0];
         send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first });
@@ -293,9 +346,9 @@ function handle(client, msg) {
       // Random seat order, decided by the relay so everyone agrees on it.
       const seated = shuffle([client, ...joined]);
       const id = newId();
-      const session = { id, game: lobby.game, group: true, players: seated };
-      sessions.set(id, session);
       const names = seated.map(p => p.name);
+      const session = newSession(id, lobby.game, seated, names[0], true);
+      sessions.set(id, session);
       for (const p of seated) {
         p.sessions.add(id);
         send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id });
@@ -308,11 +361,53 @@ function handle(client, msg) {
       // Opaque game data: forwarded to everyone else in the session, saying who sent it.
       const session = sessions.get(msg.id);
       if (!session || !session.players.includes(client)) return;
+      const out = { t: 'game', id: session.id, from: client.name, data: msg.data };
       for (const p of session.players) {
-        if (p !== client) send(p, { t: 'game', id: session.id, from: client.name, data: msg.data });
+        if (p !== client) send(p, out);
       }
+      for (const sp of session.spectators) send(sp, out);
+      record(session, out);
       break;
     }
+
+    case 'spec': {
+      // Extra data for spectators only (for example hidden ships or racks).
+      const session = sessions.get(msg.id);
+      if (!session || !session.players.includes(client)) return;
+      const out = { t: 'spec', id: session.id, from: client.name, data: msg.data };
+      for (const sp of session.spectators) send(sp, out);
+      record(session, out);
+      break;
+    }
+
+    case 'list_games':
+      send(client, { t: 'games', games: gamesList() });
+      break;
+
+    case 'spectate': {
+      const session = sessions.get(msg.id);
+      if (!session) return fail(client, 'That match has ended');
+      if (session.players.includes(client)) return fail(client, "You're playing in that match");
+      if (session.logFull) return fail(client, 'That match is too long to join as a spectator');
+      if (session.spectators.has(client)) return;
+      if (session.spectators.size >= MAX_SPECTATORS) return fail(client, 'Too many spectators');
+      session.spectators.add(client);
+      client.watching.add(session.id);
+      send(client, {
+        t: 'spectate_start', id: session.id, game: session.game, group: session.group,
+        players: session.names, active: session.players.map(p => p.name), first: session.first,
+        replayCount: session.log.length,
+      });
+      for (const m of session.log) send(client, { ...m, replay: true });
+      send(client, { t: 'spectate_live', id: session.id });
+      sendSpectators(session);
+      log(`${client.name} is watching ${session.id} (${session.game})`);
+      break;
+    }
+
+    case 'unspectate':
+      stopSpectating(client, msg.id);
+      break;
 
     case 'leave': {
       const session = sessions.get(msg.id);
@@ -341,6 +436,7 @@ function cleanup(client) {
     broadcastOnline();
   }
   dropInvitesFor(client);
+  for (const id of [...client.watching]) stopSpectating(client, id);
   for (const id of [...client.sessions]) {
     const s = sessions.get(id);
     if (s) leaveSession(s, client, 'disconnected');
@@ -354,7 +450,7 @@ const server = net.createServer(socket => {
   socket.setTimeout(IDLE_TIMEOUT_MS);
 
   const client = {
-    socket, name: null, uuid: '', sessions: new Set(), buf: '',
+    socket, name: null, uuid: '', sessions: new Set(), watching: new Set(), buf: '',
     windowStart: Date.now(), count: 0, cleaned: false,
   };
   client.helloTimer = setTimeout(() => socket.destroy(), HELLO_TIMEOUT_MS);
