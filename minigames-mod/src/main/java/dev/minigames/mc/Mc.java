@@ -103,6 +103,11 @@ public final class Mc {
 		return false;
 	}
 
+	/** The CI screenshot check's chat click: no test world on this build. */
+	public static boolean clickChatItem() {
+		return false;
+	}
+
 	public static void openChat() {
 	}
 

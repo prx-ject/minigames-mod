@@ -117,6 +117,28 @@ public final class Mc {
 	}
 
 	/** Opens Minecraft's chat box. */
+	/**
+	 * The CI screenshot check: finds a showcased item's label in the open chat and clicks it the way
+	 * the mouse does (through Forge's click event). Returns true if a label was found and clicked.
+	 */
+	public static boolean clickChatItem() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.screen == null) return false;
+		int h = mc.getWindow().getGuiScaledHeight();
+		for (int y = h - 20; y > h - 220; y -= 2) {
+			for (int x = 2; x < 330; x += 2) {
+				net.minecraft.network.chat.Style st = mc.gui.getChat().getClickedComponentStyleAt(x, y);
+				if (st == null || st.getInsertion() == null || !st.getInsertion().startsWith(dev.minigames.chat.ItemLinks.PREFIX)) continue;
+				Screen s = mc.screen;
+				if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.MouseButtonPressed.Pre(s, x, y, 0))) {
+					s.mouseClicked(x, y, 0);
+				}
+				return mc.screen instanceof dev.minigames.ui.ItemPopupScreen;
+			}
+		}
+		return false;
+	}
+
 	public static void openChat() {
 		Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.ChatScreen(""));
 	}

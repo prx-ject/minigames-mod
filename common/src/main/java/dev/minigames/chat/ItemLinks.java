@@ -32,11 +32,6 @@ public final class ItemLinks {
 		return key;
 	}
 
-	/** The newest key handed out (the CI screenshot check opens it). */
-	public static synchronized String last() {
-		return PREFIX + next;
-	}
-
 	/** The card for a clicked label's insertion text, or null. */
 	public static synchronized Link find(String insertion) {
 		return insertion == null || !insertion.startsWith(PREFIX) ? null : LINKS.get(insertion);

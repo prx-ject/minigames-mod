@@ -101,7 +101,8 @@ public final class SmokeTest {
 		step(() -> fakeChat(2));
 		step(() -> Mc.openChat());
 		shot("chat-switch");
-		step(() -> dev.minigames.chat.ItemLinks.open(dev.minigames.chat.ItemLinks.last()));
+		step(() -> MinigamesClient.LOGGER.info("Minigames smoke test: clicking the item in Minecraft's chat {}",
+				Mc.clickChatItem() ? "opened the pop-up" : "FAILED"));
 		shot("item-popup-world");
 		step(() -> Mc.setScreen(null));
 		step(() -> MinigamesClient.chat("a line from the mod in Minecraft's chat"));
