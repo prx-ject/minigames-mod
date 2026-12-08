@@ -8,3 +8,6 @@ minigames-relay/leaderboard.json
 minigames-relay/leaderboard.json.tmp
 minigames-relay/chat.json
 minigames-relay/chat.json.tmp
+minigames-forge/build/
+minigames-forge/run/
+minigames-forge/.gradle/

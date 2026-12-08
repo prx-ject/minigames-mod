@@ -1,0 +1,27 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="minigames"
+version="${version}"
+displayName="Minigames"
+authors="Hades"
+description='''
+Challenge friends to live mini games, chat and leaderboards from an in-game menu. Client-side only:
+the Minecraft server doesn't need it. Plays with friends on Fabric 26.3 through the same relay.
+'''
+
+[[dependencies.minigames]]
+	modId="forge"
+	mandatory=true
+	versionRange="[47,)"
+	ordering="NONE"
+	side="CLIENT"
+
+[[dependencies.minigames]]
+	modId="minecraft"
+	mandatory=true
+	versionRange="[1.20.1,1.20.2)"
+	ordering="NONE"
+	side="CLIENT"

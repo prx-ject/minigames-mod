@@ -1,0 +1,81 @@
+plugins {
+	id 'java'
+	id 'net.minecraftforge.gradle' version '[6.0.16,6.2)'
+	id 'org.spongepowered.mixin' version '0.7.+'
+}
+
+// One version number for both builds: read it from the Fabric 26.3 project.
+def shared = new Properties()
+file('../minigames-mod/gradle.properties').withInputStream { shared.load(it) }
+version = shared.getProperty('version')
+group = 'dev.minigames'
+base {
+	// must not start with "minigames-": the 26.3 updater picks release assets by that prefix
+	archivesName = 'Minigames-Forge-1.20.1'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// Code shared with the Fabric 26.3 build lives in ../common; this project adds only the 1.20.1 glue.
+sourceSets {
+	main {
+		java.srcDir '../common/src/main/java'
+		resources.srcDir '../common/src/main/resources'
+	}
+}
+
+minecraft {
+	mappings channel: 'official', version: minecraft_version
+	copyIdeResources = true
+	runs {
+		client {
+			workingDirectory project.file('run')
+			mods {
+				minigames {
+					source sourceSets.main
+				}
+			}
+		}
+	}
+}
+
+mixin {
+	add sourceSets.main, 'minigames.refmap.json'
+	config 'minigames.mixins.json'
+}
+
+repositories {
+}
+
+dependencies {
+	minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+	annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = 17
+}
+
+processResources {
+	def props = [version: project.version]
+	inputs.properties props
+	filesMatching(['META-INF/mods.toml', 'minigames.version']) {
+		expand props
+	}
+}
+
+jar {
+	manifest {
+		attributes([
+			'Specification-Title'     : 'minigames',
+			'Specification-Vendor'    : 'Hades',
+			'Specification-Version'   : '1',
+			'Implementation-Title'    : 'Minigames',
+			'Implementation-Version'  : project.version,
+			'Implementation-Vendor'   : 'Hades',
+			'MixinConfigs'            : 'minigames.mixins.json'
+		])
+	}
+	finalizedBy 'reobfJar'
+}

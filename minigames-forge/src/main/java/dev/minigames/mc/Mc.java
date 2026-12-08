@@ -1,0 +1,91 @@
+package dev.minigames.mc;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+
+import dev.minigames.MinigamesClient;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.forgespi.language.IModFileInfo;
+
+/** The bits of Minecraft and the mod loader that differ between versions (this is the Forge 1.20.1 one). */
+public final class Mc {
+	/**
+	 * Release assets for this build start with this. It must not start with "minigames-": that's
+	 * what the Fabric 26.3 build (including copies already out there) looks for.
+	 */
+	public static final String ASSET_PREFIX = "Minigames-Forge-1.20.1-";
+	/** Shown in Settings next to the version. */
+	public static final String BUILD = "Forge 1.20.1";
+
+	private Mc() {
+	}
+
+	public static Screen screen() {
+		return Minecraft.getInstance().screen;
+	}
+
+	public static void setScreen(Screen screen) {
+		Minecraft.getInstance().setScreen(screen);
+	}
+
+	/** True while a loading overlay covers the game. */
+	public static boolean hasOverlay() {
+		return Minecraft.getInstance().getOverlay() != null;
+	}
+
+	public static boolean inWorld() {
+		return Minecraft.getInstance().player != null;
+	}
+
+	/** Adds a line to Minecraft's chat (only this player sees it). */
+	public static void addChat(Component line) {
+		Minecraft.getInstance().gui.getChat().addMessage(line);
+	}
+
+	public static String userName() {
+		return Minecraft.getInstance().getUser().getName();
+	}
+
+	public static String profileId() {
+		return String.valueOf(Minecraft.getInstance().getUser().getProfileId());
+	}
+
+	/** Draws another screen as a backdrop, with the mouse out of the way. */
+	public static void renderScreen(Screen screen, Gfx g, float partialTick) {
+		screen.render(g.raw(), -10000, -10000, partialTick);
+	}
+
+	public static void resizeScreen(Screen screen, int w, int h) {
+		screen.resize(Minecraft.getInstance(), w, h);
+	}
+
+	public static void cursorToEnd(EditBox box) {
+		box.moveCursorToEnd();
+	}
+
+	public static Path configDir() {
+		return FMLPaths.CONFIGDIR.get();
+	}
+
+	public static String modVersion() {
+		return ModList.get().getModContainerById(MinigamesClient.MOD_ID)
+				.map(c -> c.getModInfo().getVersion().toString()).orElse("?");
+	}
+
+	/** The jar we were loaded from, or null in a dev environment / unusual setup. */
+	public static Path modJar() {
+		if (!FMLEnvironment.production) return null;
+		IModFileInfo info = ModList.get().getModFileById(MinigamesClient.MOD_ID);
+		if (info == null) return null;
+		Path p = info.getFile().getFilePath();
+		if (p != null && Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) return p;
+		return null;
+	}
+}

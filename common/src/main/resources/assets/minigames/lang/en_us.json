@@ -6,5 +6,7 @@
 	"key.minigames.james":"Toggle James Mode",
 	"key.minigames.james_worse": "Toggle James Mode but WORSE",
 	"key.category.minigames.main": "Minigames",
-	"key.category.minigames.james": "James Mode"
+	"key.category.minigames.james": "James Mode",
+	"key.categories.minigames": "Minigames",
+	"key.categories.minigames_james": "James Mode"
 }
