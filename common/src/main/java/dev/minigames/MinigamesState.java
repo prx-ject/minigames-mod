@@ -77,6 +77,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final List<Notice> notices = new ArrayList<>();
 	private final Leaderboards leaderboards = new Leaderboards();
 	private final ChipWallet wallet = new ChipWallet();
+	private final Mines mines = new Mines();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
 	/** Who hosted the lobby each group match started from (session id -> name). */
 	private final Map<String, String> lobbyHosts = new LinkedHashMap<>();
@@ -139,6 +140,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** My casino chips, kept by the relay. */
 	public ChipWallet wallet() {
 		return wallet;
+	}
+
+	/** My Mines game (run by the relay). */
+	public Mines mines() {
+		return mines;
 	}
 
 	public List<Notice> notices() {
@@ -344,6 +350,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		JamesTime.onConnected();
 		leaderboards.onConnected();
 		wallet.onConnected();
+		mines.onConnected();
 	}
 
 	@Override
@@ -356,6 +363,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		watchListAt = -1;
 		leaderboards.onDisconnected();
 		wallet.onDisconnected();
+		mines.onDisconnected();
 		chat.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
@@ -555,10 +563,12 @@ public final class MinigamesState implements RelayConnection.Handler {
 				if (!msg.has("fatal") && chat.takeError(str(msg, "msg"))) return;
 				lastServerError = str(msg, "msg");
 				lastServerErrorAt = MinigamesClient.now();
+				mines.onError();
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
 			case "high_score" -> leaderboards.onHighScore(msg, this);
 			case "chips" -> wallet.onChips(msg, this);
+			case "mines" -> mines.onMines(msg);
 			default -> {
 			}
 		}

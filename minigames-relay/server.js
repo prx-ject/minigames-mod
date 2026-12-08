@@ -12,6 +12,7 @@
 //
 // Casino: each player has one chip wallet on the relay (chips / chips_add), shown as the "casino"
 // leaderboard (top 5). Blackjack tables start from each player's wallet; broke players get 100 chips.
+// Mines (mines_start / mines_pick / mines_cash / mines_resume) is run here, so the mines stay hidden.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -70,6 +71,10 @@ const CHIPS_MIN_BET = 10;            // below this a player can't bet, so counts
 const CHIPS_MAX_DELTA = 10_000_000;
 const CASINO_TOP = 5;                // the Casino leaderboard shows the top 5
 const CHIP_GAMES = new Set(['blackjack']); // relay matches that start from each player's wallet
+// Mines: run by the relay (it hides the mines), so the client only sees what it has uncovered.
+const MINES_TILES = 25;
+const MINES_HOUSE = 0.99;            // payouts are fair odds less 1%
+const MINES_STALE_MS = 60 * 60_000;  // an untouched game is forfeited after an hour
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -203,6 +208,41 @@ function refillIfBroke(e) {
 
 function chipsMsg(e, refilled, extra) {
   return { t: 'chips', chips: e.score, refilled: !!refilled, refill: CHIPS_REFILL, ...extra };
+}
+
+// ---------- mines ----------
+/** name (lower case) -> {id, bet, count, mines: Set, picked: [], state, hit, at} */
+const minesGames = new Map();
+
+/** The payout multiplier after `safe` safe picks with `count` mines, rounded down to 2 decimals. */
+function minesMult(count, safe) {
+  let m = MINES_HOUSE;
+  for (let i = 0; i < safe; i++) m *= (MINES_TILES - i) / (MINES_TILES - count - i);
+  return Math.floor(m * 100 + 1e-9) / 100;
+}
+
+function minesMsg(g) {
+  const over = g.state !== 'playing';
+  const safe = g.picked.length;
+  return {
+    t: 'mines', id: g.id, bet: g.bet, count: g.count, picked: g.picked, state: g.state,
+    mult: safe ? minesMult(g.count, safe) : 1,
+    next: safe < MINES_TILES - g.count ? minesMult(g.count, safe + 1) : null,
+    payout: g.payout || 0,
+    ...(over ? { mines: [...g.mines], hit: g.hit ?? null } : {}),
+  };
+}
+
+function minesCashOut(client, g) {
+  g.state = 'cashed';
+  g.payout = Math.floor(g.bet * minesMult(g.count, g.picked.length));
+  const e = wallet(client.name);
+  e.score = Math.min(2_000_000_000, e.score + g.payout);
+  e.at = Date.now();
+  saveBoardsSoon();
+  minesGames.delete(client.name.toLowerCase());
+  send(client, minesMsg(g));
+  send(client, chipsMsg(e, refillIfBroke(e)));
 }
 
 /** Starting chips for each player of a chip game (broke players get topped up first). */
@@ -868,6 +908,61 @@ function handle(client, msg) {
       // my wallet; a broke wallet is topped back up here (the player isn't mid-hand when asking)
       const e = wallet(client.name);
       send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
+
+    case 'mines_start': {
+      const key = client.name.toLowerCase();
+      const old = minesGames.get(key);
+      if (old && Date.now() - old.at < MINES_STALE_MS) return send(client, minesMsg(old)); // finish that one first
+      minesGames.delete(key);
+      if (!Number.isInteger(msg.count) || msg.count < 1 || msg.count > MINES_TILES - 1) return fail(client, 'Pick 1 to 24 mines');
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.bet > e.score) return fail(client, "You don't have that many chips");
+      e.score -= msg.bet;
+      e.at = Date.now();
+      saveBoardsSoon();
+      const tiles = shuffle([...Array(MINES_TILES).keys()]);
+      const g = { id: newId(), bet: msg.bet, count: msg.count, mines: new Set(tiles.slice(0, msg.count)), picked: [], state: 'playing', at: Date.now() };
+      minesGames.set(key, g);
+      send(client, minesMsg(g));
+      send(client, chipsMsg(e, false));
+      break;
+    }
+
+    case 'mines_pick': {
+      const g = minesGames.get(client.name.toLowerCase());
+      if (!g || g.id !== msg.id) return fail(client, 'That Mines game is over');
+      if (!Number.isInteger(msg.tile) || msg.tile < 0 || msg.tile >= MINES_TILES || g.picked.includes(msg.tile)) return;
+      g.at = Date.now();
+      if (g.mines.has(msg.tile)) {
+        g.state = 'lost';
+        g.hit = msg.tile;
+        minesGames.delete(client.name.toLowerCase());
+        const e = wallet(client.name);
+        send(client, minesMsg(g));
+        send(client, chipsMsg(e, refillIfBroke(e)));
+        return;
+      }
+      g.picked.push(msg.tile);
+      if (g.picked.length === MINES_TILES - g.count) return minesCashOut(client, g); // every safe tile found
+      send(client, minesMsg(g));
+      break;
+    }
+
+    case 'mines_cash': {
+      const g = minesGames.get(client.name.toLowerCase());
+      if (!g || g.id !== msg.id) return fail(client, 'That Mines game is over');
+      if (!g.picked.length) return fail(client, 'Uncover a tile first');
+      minesCashOut(client, g);
+      break;
+    }
+
+    case 'mines_resume': {
+      // after a reconnect: the game in progress, if any
+      const g = minesGames.get(client.name.toLowerCase());
+      if (g && Date.now() - g.at < MINES_STALE_MS) send(client, minesMsg(g));
       break;
     }
 

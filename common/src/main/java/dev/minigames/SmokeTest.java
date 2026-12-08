@@ -76,6 +76,19 @@ public final class SmokeTest {
 		shot("updraft");
 		step(() -> Mc.setScreen(new SnakeScreen()));
 		shot("snake");
+		step(() -> {
+			dev.minigames.ui.MinesScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.MinesScreen());
+		});
+		shot("mines-bet");
+		step(() -> MinigamesClient.state().mines().onMines(com.google.gson.JsonParser.parseString(
+				"{\"t\":\"mines\",\"id\":\"smoke\",\"bet\":100,\"count\":3,\"picked\":[0,6,12,7],\"state\":\"lost\","
+						+ "\"mult\":1.75,\"next\":2.17,\"payout\":0,\"mines\":[8,17,23],\"hit\":8}").getAsJsonObject()));
+		shot("mines-lost");
+		step(() -> {
+			MinigamesClient.state().mines().clear();
+			dev.minigames.ui.MinesScreen.preview = false;
+		});
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {

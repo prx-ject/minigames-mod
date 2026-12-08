@@ -620,6 +620,13 @@ public final class MenuScreen extends UiScreen {
 					() -> dev.minigames.mc.Mc.setScreen(new SnakeScreen()));
 			return;
 		}
+		if (selectedGame == Games.MINES) {
+			dev.minigames.ChipWallet wallet = state.wallet();
+			String label = wallet.known() ? "Play  ·  " + wallet.chips() + " chips" : "Play Mines";
+			button(g, "mines", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
+					() -> dev.minigames.mc.Mc.setScreen(new MinesScreen()));
+			return;
+		}
 		if (selectedGame == Games.COLORBURST) {
 			// the rule you'll use when you host (also switchable in your lobby)
 			stackingToggle(g, "stacking", x, y, w);
@@ -777,6 +784,8 @@ public final class MenuScreen extends UiScreen {
 			ColorCards.burstGui(g, cx, cy, Math.max(3, 4.2f * k));
 		} else if (game == Games.SNAKE) {
 			SnakeScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(13 * k)));
+		} else if (game == Games.MINES) {
+			MinesScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -1051,6 +1060,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.UPDRAFT) return "UD";
 		if (game == Games.COLORBURST) return "CB";
 		if (game == Games.SNAKE) return "SN";
+		if (game == Games.MINES) return "MI";
 		return game.name();
 	}
 

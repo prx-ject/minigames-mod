@@ -10,6 +10,7 @@ import dev.minigames.ui.BattleshipTeamScreen;
 import dev.minigames.ui.ChessScreen;
 import dev.minigames.ui.ColorburstScreen;
 import dev.minigames.ui.SnakeScreen;
+import dev.minigames.ui.MinesScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -109,12 +110,23 @@ public final class Games {
 			},
 			session -> new SnakeScreen()));
 
+	/** Casino, solo: opens straight away; the relay runs it and keeps the chips. */
+	public static final MiniGame MINES = register(new MiniGame(
+			"mines",
+			"Mines",
+			"Find gems, dodge mines, cash out",
+			MinesScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Mines is a solo game");
+			},
+			session -> new MinesScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT || game == SNAKE;
+		return game == UPDRAFT || game == SNAKE || game == MINES;
 	}
 
 	public static MiniGame register(MiniGame game) {
