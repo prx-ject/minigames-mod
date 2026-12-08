@@ -68,7 +68,12 @@ jobs:
           MINIGAMES_SMOKETEST: "1"
         run: |
           chmod +x gradlew
-          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient --no-daemon || echo "client exited with $?"
+          for attempt in 1 2 3; do
+            timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient --no-daemon && break
+            echo "client exited with $?"
+            grep -q "smoke test: done" run/logs/latest.log 2>/dev/null && break
+            sleep 45
+          done
       - name: Report
         if: always()
         working-directory: minigames-forge
@@ -113,7 +118,13 @@ jobs:
               sleep 0.4
             done
           ) &
-          timeout 900 ./gradlew runClient --no-daemon || echo "client exited with $?"
+          # Maven Central sometimes answers 429 to runners: try the setup again before giving up
+          for attempt in 1 2 3; do
+            timeout 900 ./gradlew runClient --no-daemon && break
+            echo "client exited with $?"
+            grep -q "smoke test: done" run/logs/latest.log 2>/dev/null && break
+            sleep 45
+          done
       - name: Report
         if: always()
         working-directory: minigames-mod
