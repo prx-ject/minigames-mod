@@ -99,7 +99,18 @@ public final class SmokeTest {
 			}
 		});
 		shot("plinko");
-		step(() -> dev.minigames.ui.PlinkoScreen.preview = false);
+		step(() -> {
+			dev.minigames.ui.PlinkoScreen.preview = false;
+			dev.minigames.ui.SlotsScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.SlotsScreen());
+			// coins across the middle row, as the relay would send it
+			MinigamesClient.state().slots().onSpin(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"slots\",\"bet\":10,\"stops\":[0,7,12],\"lines\":[{\"line\":0,\"symbol\":2,\"count\":3,\"pay\":50}],"
+							+ "\"payout\":50,\"jackpotWon\":0,\"jackpot\":1234}").getAsJsonObject());
+		});
+		STEPS.add(() -> ++waited > 60); // let the reels stop
+		shot("slots");
+		step(() -> dev.minigames.ui.SlotsScreen.preview = false);
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {

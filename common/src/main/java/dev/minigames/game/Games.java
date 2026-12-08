@@ -12,6 +12,7 @@ import dev.minigames.ui.ColorburstScreen;
 import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.MinesScreen;
 import dev.minigames.ui.PlinkoScreen;
+import dev.minigames.ui.SlotsScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -133,12 +134,23 @@ public final class Games {
 			},
 			session -> new PlinkoScreen()));
 
+	/** Casino, solo, like Mines; the jackpot is shared by everyone on the relay. */
+	public static final MiniGame SLOTS = register(new MiniGame(
+			"slots",
+			"Slots",
+			"Spin for the shared jackpot",
+			SlotsScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Slots is a solo game");
+			},
+			session -> new SlotsScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO;
+		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS;
 	}
 
 	public static MiniGame register(MiniGame game) {

@@ -14,6 +14,7 @@
 // leaderboard (top 5). Blackjack tables start from each player's wallet; broke players get 100 chips.
 // Mines (mines_start / mines_pick / mines_cash / mines_resume) is run here, so the mines stay hidden.
 // Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
+// Slots (slots_spin / slots_info): the relay spins, and keeps a shared jackpot in casino.json.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -85,6 +86,17 @@ const PLINKO_TABLES = {
 };
 const PLINKO_MAX_BET = 100_000;
 function half(h) { return [...h, ...h.slice(0, h.length - 1).reverse()]; }
+// Slots: 3 reels on one strip, 3 rows showing, 5 lines (3 rows and 2 diagonals). Symbols:
+// 0 berry, 1 bell, 2 coin, 3 gem, 4 star, 5 crown. Three in a line pays SLOTS_PAY3 x the line bet
+// (bet / 5); two berries from the left pay 2x; three crowns win the jackpot. About 96% return, and 1%
+// of every bet goes to the jackpot.
+const SLOTS_REEL = [4, 2, 3, 0, 1, 5, 0, 1, 2, 0, 3, 4, 1, 2, 0, 0, 2, 1, 3, 4, 0, 2, 1, 0];
+const SLOTS_LINES = [[1, 1, 1], [0, 0, 0], [2, 2, 2], [0, 1, 2], [2, 1, 0]];
+const SLOTS_PAY3 = [8, 16, 25, 50, 90];
+const SLOTS_PAY2_BERRY = 2;
+const JACKPOT_SEED = 500;
+const JACKPOT_SHARE = 0.01;
+const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -253,6 +265,58 @@ function minesCashOut(client, g) {
   minesGames.delete(client.name.toLowerCase());
   send(client, minesMsg(g));
   send(client, chipsMsg(e, refillIfBroke(e)));
+}
+
+// ---------- slots ----------
+let jackpot = JACKPOT_SEED;
+let casinoSaveTimer = null;
+
+function loadCasino() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CASINO_FILE, 'utf8'));
+    if (Number.isFinite(data.jackpot) && data.jackpot >= JACKPOT_SEED) jackpot = data.jackpot;
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`Could not read ${CASINO_FILE}: ${e.message}`);
+  }
+}
+
+function saveCasinoSoon() {
+  if (casinoSaveTimer) return;
+  casinoSaveTimer = setTimeout(() => {
+    casinoSaveTimer = null;
+    try {
+      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot }));
+      fs.renameSync(CASINO_FILE + '.tmp', CASINO_FILE);
+    } catch (e) {
+      log(`Could not save ${CASINO_FILE}: ${e.message}`);
+    }
+  }, 2000);
+}
+
+/** One spin: reel stops, the 3x3 grid (grid[reel][row]), and which lines paid. */
+function slotsSpin(bet) {
+  const n = SLOTS_REEL.length;
+  const stops = [0, 1, 2].map(() => crypto.randomInt(n));
+  const grid = stops.map(st => [0, 1, 2].map(r => SLOTS_REEL[(st + r) % n]));
+  const lines = [];
+  let units = 0;
+  let jackpotLine = false;
+  SLOTS_LINES.forEach((L, i) => {
+    const a = grid[0][L[0]], b = grid[1][L[1]], c = grid[2][L[2]];
+    if (a === b && b === c) {
+      if (a === 5) {
+        jackpotLine = true;
+        lines.push({ line: i, symbol: a, count: 3, pay: 0, jackpot: true });
+      } else {
+        units += SLOTS_PAY3[a];
+        lines.push({ line: i, symbol: a, count: 3, pay: Math.floor(bet * SLOTS_PAY3[a] / 5) });
+      }
+    } else if (a === 0 && b === 0) {
+      units += SLOTS_PAY2_BERRY;
+      lines.push({ line: i, symbol: 0, count: 2, pay: Math.floor(bet * SLOTS_PAY2_BERRY / 5) });
+    }
+  });
+  return { stops, grid, lines, payout: Math.floor(bet * units / 5), jackpotLine };
 }
 
 /** Starting chips for each player of a chip game (broke players get topped up first). */
@@ -921,6 +985,37 @@ function handle(client, msg) {
       break;
     }
 
+    case 'slots_spin': {
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > PLINKO_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.bet > e.score) return fail(client, "You don't have that many chips");
+      jackpot += msg.bet * JACKPOT_SHARE;
+      const spin = slotsSpin(msg.bet);
+      let won = 0;
+      if (spin.jackpotLine) {
+        won = Math.floor(jackpot);
+        jackpot = JACKPOT_SEED;
+        const out = { t: 'chat', id: newId(), from: client.name, at: Date.now(), text: `${client.name} hit the Slots jackpot: ${won} chips!`, kind: 'win' };
+        chatLog.push(out);
+        if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+        saveChatSoon();
+        for (const c of players.values()) send(c, out);
+        log(`${client.name} won the slots jackpot (${won})`);
+      }
+      saveCasinoSoon();
+      const payout = spin.payout + won;
+      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.at = Date.now();
+      saveBoardsSoon();
+      send(client, { t: 'slots', bet: msg.bet, stops: spin.stops, grid: spin.grid, lines: spin.lines, payout, jackpotWon: won, jackpot: Math.floor(jackpot) });
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
+
+    case 'slots_info':
+      send(client, { t: 'slots_info', jackpot: Math.floor(jackpot) });
+      break;
+
     case 'plinko_drop': {
       // one ball: the relay picks every bounce, pays out and sends the path so the client can animate it
       const table = PLINKO_TABLES[msg.risk];
@@ -1137,6 +1232,7 @@ setInterval(() => {
 
 loadBoards();
 loadChat();
+loadCasino();
 // write pending high scores before the panel stops the relay
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {

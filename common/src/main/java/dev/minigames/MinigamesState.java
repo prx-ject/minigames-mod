@@ -79,6 +79,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final ChipWallet wallet = new ChipWallet();
 	private final Mines mines = new Mines();
 	private final Plinko plinko = new Plinko();
+	private final Slots slots = new Slots();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
 	/** Who hosted the lobby each group match started from (session id -> name). */
 	private final Map<String, String> lobbyHosts = new LinkedHashMap<>();
@@ -141,6 +142,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** My casino chips, kept by the relay. */
 	public ChipWallet wallet() {
 		return wallet;
+	}
+
+	/** My Slots spins and the shared jackpot (run by the relay). */
+	public Slots slots() {
+		return slots;
 	}
 
 	/** My Plinko balls (run by the relay). */
@@ -371,6 +377,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		wallet.onDisconnected();
 		mines.onDisconnected();
 		plinko.onDisconnected();
+		slots.onDisconnected();
 		chat.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
@@ -572,12 +579,15 @@ public final class MinigamesState implements RelayConnection.Handler {
 				lastServerErrorAt = MinigamesClient.now();
 				mines.onError();
 				plinko.onError();
+				slots.onError();
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
 			case "high_score" -> leaderboards.onHighScore(msg, this);
 			case "chips" -> wallet.onChips(msg, this);
 			case "mines" -> mines.onMines(msg);
 			case "plinko" -> plinko.onPlinko(msg);
+			case "slots" -> slots.onSpin(msg);
+			case "slots_info" -> slots.onInfo(msg);
 			default -> {
 			}
 		}

@@ -620,12 +620,12 @@ public final class MenuScreen extends UiScreen {
 					() -> dev.minigames.mc.Mc.setScreen(new SnakeScreen()));
 			return;
 		}
-		if (selectedGame == Games.MINES || selectedGame == Games.PLINKO) {
+		if (selectedGame == Games.MINES || selectedGame == Games.PLINKO || selectedGame == Games.SLOTS) {
 			dev.minigames.ChipWallet wallet = state.wallet();
-			boolean mines = selectedGame == Games.MINES;
-			String label = wallet.known() ? "Play  ·  " + wallet.chips() + " chips" : "Play " + selectedGame.name();
-			button(g, mines ? "mines" : "plinko", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
-					() -> dev.minigames.mc.Mc.setScreen(mines ? new MinesScreen() : new PlinkoScreen()));
+			MiniGame casino = selectedGame;
+			String label = wallet.known() ? "Play  ·  " + wallet.chips() + " chips" : "Play " + casino.name();
+			button(g, "casino:" + casino.id(), Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
+					() -> dev.minigames.mc.Mc.setScreen(casino.screens().apply(null)));
 			return;
 		}
 		if (selectedGame == Games.COLORBURST) {
@@ -789,6 +789,8 @@ public final class MenuScreen extends UiScreen {
 			MinesScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else if (game == Games.PLINKO) {
 			PlinkoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
+		} else if (game == Games.SLOTS) {
+			SlotsScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -1065,6 +1067,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.SNAKE) return "SN";
 		if (game == Games.MINES) return "MI";
 		if (game == Games.PLINKO) return "PL";
+		if (game == Games.SLOTS) return "SL";
 		return game.name();
 	}
 
