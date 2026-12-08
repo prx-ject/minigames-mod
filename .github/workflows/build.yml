@@ -31,7 +31,6 @@ jobs:
 
   forge-1_20_1:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('minigames-forge/build.gradle') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -39,11 +38,13 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Build
-        working-directory: minigames-forge
         run: |
+          if [ ! -f minigames-forge/build.gradle ]; then echo "no Forge project yet"; exit 0; fi
+          cd minigames-forge
           chmod +x gradlew
           ./gradlew build --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: forge-1.20.1
           path: minigames-forge/build/libs/*.jar
+          if-no-files-found: ignore
