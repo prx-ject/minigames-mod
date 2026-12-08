@@ -108,6 +108,10 @@ public final class Mc {
 		return false;
 	}
 
+	/** CI screenshot check only: no test world on this build. */
+	public static void runCommand(String command) {
+	}
+
 	public static void openChat() {
 	}
 

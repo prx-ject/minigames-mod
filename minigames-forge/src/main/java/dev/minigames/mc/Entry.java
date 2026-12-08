@@ -51,6 +51,18 @@ public final class Entry {
 		IEventBus bus = MinecraftForge.EVENT_BUS;
 		bus.addListener(this::tick);
 		bus.addListener((GameShuttingDownEvent e) -> MinigamesClient.onStopping());
+		// "/show [message]": show the held item in Minigames chat (a client command, so it works in any chat mode)
+		bus.addListener((net.minecraftforge.client.event.RegisterClientCommandsEvent e) -> e.getDispatcher().register(
+				net.minecraft.commands.Commands.literal("show")
+						.executes(ctx -> {
+							ItemShare.showCommand(null);
+							return 1;
+						})
+						.then(net.minecraft.commands.Commands.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+								.executes(ctx -> {
+									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
+									return 1;
+								}))));
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		bus.addListener((ScreenEvent.KeyPressed.Pre e) -> {
 			if (e.getScreen() instanceof AbstractContainerScreen<?> && Keys.showItemMatches(e.getKeyCode(), e.getScanCode())

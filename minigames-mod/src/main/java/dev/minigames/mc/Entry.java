@@ -28,6 +28,19 @@ public final class Entry implements ClientModInitializer {
 		HudElementRegistry.addLast(id("pinned"), (g, delta) -> Overlay.render(Gfx.of(g)));
 		HudElementRegistry.addLast(id("notices"), (g, delta) -> NoticeHud.render(Gfx.of(g)));
 		ChatSwitch.init();
+		// "/show [message]": show the held item in Minigames chat (a client command, so it works in any chat mode)
+		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+				net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("show")
+						.executes(ctx -> {
+							ItemShare.showCommand(null);
+							return 1;
+						})
+						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
+								.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+								.executes(ctx -> {
+									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
+									return 1;
+								}))));
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
 			if (!(screen instanceof AbstractContainerScreen<?>)) return;

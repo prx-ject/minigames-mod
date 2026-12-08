@@ -103,6 +103,13 @@ public final class ItemShare {
 	}
 
 	/** Key pressed with no screen open: the main hand item. */
+	/** "/show [message]" typed in Minecraft's chat: the main hand item, with an optional message. */
+	public static void showCommand(String text) {
+		Minecraft mc = Minecraft.getInstance();
+		ItemStack stack = mc.player == null ? ItemStack.EMPTY : mc.player.getMainHandItem();
+		report(share(stack, null, text == null || text.isBlank() ? null : text.trim()), stack);
+	}
+
 	public static void onKey() {
 		Minecraft mc = Minecraft.getInstance();
 		ItemStack stack = mc.player == null ? ItemStack.EMPTY : mc.player.getMainHandItem();
@@ -119,10 +126,10 @@ public final class ItemShare {
 
 	// ----- /mg commands -----
 
-	/** True for "/mg" or "/mg ...". */
+	/** True for "/mg", "/mg ...", "/show" or "/show ...". */
 	public static boolean isMgCommand(String raw) {
 		String t = raw.stripLeading().toLowerCase(Locale.ROOT);
-		return t.equals("/mg") || t.startsWith("/mg ");
+		return t.equals("/mg") || t.startsWith("/mg ") || t.equals("/show") || t.startsWith("/show ");
 	}
 
 	/**
@@ -130,7 +137,12 @@ public final class ItemShare {
 	 * the Chat tab) or "/mg help". Returns a line to show, or null when there's nothing to say.
 	 */
 	public static String runMg(String raw, String to) {
-		String rest = raw.stripLeading().substring(3).trim();
+		String lead = raw.stripLeading();
+		if (lead.toLowerCase(Locale.ROOT).startsWith("/show")) {
+			String msg = lead.substring(5).trim();
+			return shareHeld(to, msg.isEmpty() ? null : msg);
+		}
+		String rest = lead.substring(3).trim();
 		int sp = rest.indexOf(' ');
 		String sub = (sp < 0 ? rest : rest.substring(0, sp)).toLowerCase(Locale.ROOT);
 		String arg = sp < 0 ? "" : rest.substring(sp + 1).trim();
@@ -144,7 +156,7 @@ public final class ItemShare {
 				return null;
 			}
 			default -> {
-				return "/mg item [message]: show your held item  ·  /mg chat: open Minigames chat  ·  /msg Name text: DM";
+				return "/show [message]: show your held item  ·  /mg chat: open Minigames chat  ·  /msg Name text: DM";
 			}
 		}
 	}

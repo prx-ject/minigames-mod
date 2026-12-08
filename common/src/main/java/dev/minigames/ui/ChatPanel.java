@@ -696,8 +696,8 @@ final class ChatPanel {
 		} else {
 			Theme.textCentered(g, font, "+", itemBtnX + 10, inputY + 6 - Math.round(ih), Theme.TEXT_FAINT);
 		}
-		if (itemHov) screen.hint(held.isEmpty() ? "Hold an item to show it in chat (/mg item)"
-				: "Show your " + held.getHoverName().getString() + (dm != null ? " to " + dm : "") + " (/mg item)");
+		if (itemHov) screen.hint(held.isEmpty() ? "Hold an item to show it in chat (/show)"
+				: "Show your " + held.getHoverName().getString() + (dm != null ? " to " + dm : "") + " (/show)");
 		screen.clickable(itemBtnX, inputY, 20, INPUT_H, this::shareHeld);
 
 		boolean gifs = chat().gifsEnabled() && on;

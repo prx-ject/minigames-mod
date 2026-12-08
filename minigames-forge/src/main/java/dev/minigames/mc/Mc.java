@@ -139,6 +139,12 @@ public final class Mc {
 		return false;
 	}
 
+	/** Runs a command the way typing it in chat does (client commands first). CI screenshot check only. */
+	public static void runCommand(String command) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null) mc.player.connection.sendCommand(command);
+	}
+
 	public static void openChat() {
 		Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.ChatScreen(""));
 	}
