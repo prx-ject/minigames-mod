@@ -262,6 +262,11 @@ public final class RpsSession extends GameSession {
 		}
 	}
 
+	@Override
+	protected String winScore() {
+		return myScore + "-" + theirScore;
+	}
+
 	private void newMatch() {
 		match++;
 		myScore = 0;

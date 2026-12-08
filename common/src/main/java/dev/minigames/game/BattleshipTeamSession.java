@@ -406,6 +406,16 @@ public final class BattleshipTeamSession extends GameSession {
 	}
 
 	@Override
+	protected List<String> winTeam() {
+		List<String> out = new ArrayList<>();
+		if (me == null) return out;
+		for (Member m : members) {
+			if (m != me && m.team == me.team && m.team >= 0) out.add(m.name);
+		}
+		return out;
+	}
+
+	@Override
 	public boolean isMyTurn() {
 		if (isEnded() || !me.active || spectating()) return false;
 		return switch (phase) {

@@ -303,17 +303,18 @@ final class ChatPanel {
 		for (ChatState.Msg m : c.messages()) {
 			Block b = new Block();
 			b.m = m;
-			b.mine = !m.system() && m.from().equalsIgnoreCase(me);
-			b.mention = !b.mine && ChatState.mentionsMe(m.text());
-			b.header = !m.system() && (prev == null || prev.system() || !prev.from().equalsIgnoreCase(m.from()) || !prev.to().equalsIgnoreCase(m.to())
-					|| m.at() - prev.at() > 5 * 60_000);
-			yy += prev == null ? 0 : b.header || m.system() ? GROUP_GAP : MSG_GAP;
+			b.mine = !m.system() && !m.win() && m.from().equalsIgnoreCase(me);
+			b.mention = !b.mine && !m.win() && ChatState.mentionsMe(m.text());
+			b.header = !m.system() && !m.win() && (prev == null || prev.system() || prev.win() || !prev.from().equalsIgnoreCase(m.from())
+					|| !prev.to().equalsIgnoreCase(m.to()) || m.at() - prev.at() > 5 * 60_000);
+			yy += prev == null ? 0 : b.header || m.system() || m.win() || prev.win() ? GROUP_GAP : MSG_GAP;
 			b.y = yy;
 			int hh = 2;
 			if (b.header) hh += HEADER_H;
 			b.textTop = hh;
 			if (!m.text().isEmpty()) {
-				b.lines = wrap(b, m.text(), textW, m.system() ? Theme.errorText() : Theme.TEXT);
+				b.lines = m.win() ? wrap(b, "\u2605 " + m.text(), textW, Theme.AMBER)
+						: wrap(b, m.text(), textW, m.system() ? Theme.errorText() : Theme.TEXT);
 				hh += b.lines * LINE_H;
 			}
 			if (m.gif() != null) {
@@ -485,7 +486,7 @@ final class ChatPanel {
 		for (int i = first; i < last; i++) {
 			Block b = blocks.get(i);
 			int by = base + b.y;
-			int tint = b.mention ? Theme.alpha(Theme.AMBER, 0.13f) : b.mine ? Theme.alpha(Theme.ACCENT, 0.13f)
+			int tint = b.m.win() ? Theme.alpha(Theme.AMBER, 0.09f) : b.mention ? Theme.alpha(Theme.AMBER, 0.13f) : b.mine ? Theme.alpha(Theme.ACCENT, 0.13f)
 					: b.m.dm() ? Theme.alpha(Theme.ACCENT_HOVER, 0.08f) : 0;
 			if (tint != 0) {
 				Theme.roundRect(g, listX + 3, by - 1, listW - 6, b.h + 1, 5, tint);
@@ -564,7 +565,15 @@ final class ChatPanel {
 				Theme.text(g, font, name, ix, iy + 4, Theme.rarity(it.rarity()));
 				if (it.count() > 1) Theme.text(g, font, "x" + it.count(), ix + font.width(name) + 4, iy + 4, Theme.TEXT_DIM);
 				Theme.text(g, font, Theme.fit(font, itemSubline(it), b.itemW - 28), ix, iy + 14, Theme.TEXT_FAINT);
-				if (mouseInList && inside(mx, my, left, iy, b.itemW, ITEM_H)) hoveredItem = it;
+				if (mouseInList && inside(mx, my, left, iy, b.itemW, ITEM_H)) {
+					hoveredItem = it;
+					screen.hint("Click to open the item");
+				}
+				if (mouseInList) {
+					String from = b.m.from();
+					clickRect(left, iy, b.itemW, ITEM_H,
+							() -> dev.minigames.mc.Mc.setScreen(new ItemPopupScreen(dev.minigames.mc.Mc.screen(), it, from)));
+				}
 			}
 		}
 

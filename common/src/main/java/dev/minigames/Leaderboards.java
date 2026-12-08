@@ -121,6 +121,26 @@ public final class Leaderboards {
 		pendingWins.clear();
 	}
 
+	/**
+	 * Asks the relay to post the won match in the shared chat ("Name has beaten Name in Game"). The
+	 * relay writes the line from what it knows about the match, once per round. Skipped when offline.
+	 */
+	public void announceWin(String matchId, int round, String score, int points, List<String> team) {
+		if (!online() || matchId == null || matchId.isEmpty()) return;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "result");
+		m.addProperty("id", matchId);
+		if (round > 0) m.addProperty("round", round);
+		if (score != null) m.addProperty("score", score);
+		if (points >= 0) m.addProperty("points", points);
+		if (team != null && !team.isEmpty()) {
+			com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+			for (String n : team) a.add(n);
+			m.add("team", a);
+		}
+		MinigamesClient.connection().send(m);
+	}
+
 	/** Sends a finished run. Returns false when offline (nothing sent). */
 	public boolean submit(String game, int score) {
 		if (!online()) return false;

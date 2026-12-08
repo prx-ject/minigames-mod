@@ -191,6 +191,11 @@ public final class WordweaveSession extends GameSession {
 		return bag == null ? WordweaveRules.fullBag().size() : bag.size();
 	}
 
+	@Override
+	protected int winPoints() {
+		return myScore();
+	}
+
 	public int myScore() {
 		return meIdx < 0 ? 0 : mySeat().score;
 	}

@@ -391,7 +391,7 @@ function newSession(id, game, players, first, group) {
   return {
     id, game, group: !!group, players, names: players.map(p => p.name), first,
     started: Date.now(), spectators: new Set(), log: [], logBytes: 0, logFull: false,
-    counted: new Set(),
+    counted: new Set(), announced: new Set(),
   };
 }
 
@@ -484,6 +484,28 @@ function dropInvitesFor(client) {
     if (lobby.host === client) closeLobby(lobby, 'offline');
     else if (lobby.members.has(client) && lobby.members.get(client) !== 'declined') dropFromLobby(lobby, client);
   }
+}
+
+// ---------- match results in chat ----------
+const GAME_NAMES = {
+  tictactoe: 'Tic Tac Toe', connect4: 'Connect 4', rps: 'Rock Paper Scissors', battleship: 'Battleship',
+  chess: 'Chess', wordweave: 'Wordweave', colorburst: 'Colorburst',
+};
+
+/** "A, B and C" */
+function nameList(names) {
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
+
+/** The chat line for a won match, or null for games that don't get one (Blackjack is against the house). */
+function resultLine(game, team, others, score, points) {
+  const name = GAME_NAMES[game];
+  if (!name) return null;
+  if (team.length > 1) return `${nameList(team)} have beaten ${nameList(others)} in 2v2 ${name}`;
+  const w = team[0];
+  if (game === 'rps') return `${w} has won ${name}${score ? ' ' + score : ''} against ${nameList(others)}`;
+  if (game === 'wordweave') return `${w} just won ${name}${points !== null ? ' with ' + points + ' points' : ''}`;
+  return `${w} has beaten ${nameList(others)} in ${name}`;
 }
 
 // ---------- message handling ----------
@@ -738,6 +760,39 @@ function handle(client, msg) {
       const board = 'wins_' + session.game + (msg.mode ? '_' + msg.mode : '');
       if (!GAME_RE.test(board)) return fail(client, 'Bad game');
       addToBoard(board, client.name, 1);
+      break;
+    }
+
+    case 'result': {
+      // the winner of a relay match asks for a "Name has beaten Name in Game" line in the shared chat.
+      // The relay writes the line itself from what it knows about the match, once per match round.
+      const session = sessions.get(msg.id) || recentSessions.get(msg.id);
+      if (!session) return;
+      const me = session.names.find(n => n.toLowerCase() === client.name.toLowerCase());
+      if (!me) return;
+      const round = msg.round === undefined ? 0 : msg.round;
+      if (!Number.isInteger(round) || round < 0 || round > 10_000) return;
+      if (session.announced.has(round) || session.announced.size >= 500) return;
+      // teammates who won with me (2v2 Battleship): only players from this match
+      const team = [me];
+      if (Array.isArray(msg.team)) {
+        for (const t of msg.team.slice(0, 3)) {
+          const n = typeof t === 'string' && session.names.find(x => x.toLowerCase() === t.toLowerCase());
+          if (n && !team.includes(n)) team.push(n);
+        }
+      }
+      const others = session.names.filter(n => !team.includes(n));
+      if (!others.length) return;
+      const score = typeof msg.score === 'string' && /^\d{1,2}-\d{1,2}$/.test(msg.score) ? msg.score : null;
+      const points = Number.isInteger(msg.points) && msg.points >= 0 && msg.points <= 100000 ? msg.points : null;
+      const text = resultLine(session.game, team, others, score, points);
+      if (!text) return;
+      session.announced.add(round);
+      const out = { t: 'chat', id: newId(), from: me, at: Date.now(), text, kind: 'win' };
+      chatLog.push(out);
+      if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+      saveChatSoon();
+      for (const c of players.values()) send(c, out);
       break;
     }
 

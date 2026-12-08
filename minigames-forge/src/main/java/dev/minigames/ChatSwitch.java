@@ -31,6 +31,7 @@ import net.minecraftforge.common.MinecraftForge;
 public final class ChatSwitch {
 	/** Prefix color of mirrored lines; fixed, since Minecraft's chat is always on a dark background. */
 	private static final int MG_COLOR = 0x9178FF;
+	private static final int WIN_COLOR = 0xFFD24A;
 	private static final String SERVER = "Server", MINIGAMES = "Minigames";
 
 	/** True while Enter sends to the Minigames chat. Starts from the setting, then sticks until switched. */
@@ -94,6 +95,9 @@ public final class ChatSwitch {
 			toggle();
 			return false;
 		}
+		// a showcased item in the chat: open its pop-up
+		Style st = Minecraft.getInstance().gui.getChat().getClickedComponentStyleAt(x, y);
+		if (st != null && dev.minigames.chat.ItemLinks.open(st.getInsertion())) return false;
 		return true;
 	}
 
@@ -184,6 +188,11 @@ public final class ChatSwitch {
 		MutableComponent line = Component.empty();
 		line.append(Component.literal("[MG] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(MG_COLOR))
 				.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Minigames chat  ·  switch with the pill in the chat box")))));
+		if (m.win()) {
+			line.append(Component.literal("\u2605 " + m.text()).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(WIN_COLOR))));
+			mc.gui.getChat().addMessage(line);
+			return;
+		}
 		String who = m.dm() ? (mine ? "you → " + m.to() : m.from() + " → you") : m.from();
 		int nameColor = ChatState.nameColor(m.dm() && mine ? m.to() : m.from()) & 0xFFFFFF;
 		line.append(Component.literal(who).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(nameColor))));
@@ -202,8 +211,10 @@ public final class ChatSwitch {
 				if (i > 0) tip.append(Component.literal("\n"));
 				tip.append(lines.get(i));
 			}
+			tip.append(Component.literal("\nClick to open").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x8FA8FF))));
 			line.append(Component.literal(item.label()).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(ItemShare.vanillaRarity(item.rarity())))
-					.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, tip))));
+					.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, tip))
+					.withInsertion(dev.minigames.chat.ItemLinks.register(item, m.from()))));
 			any = true;
 		}
 		if (m.gif() != null) {

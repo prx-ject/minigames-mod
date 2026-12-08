@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 
 import dev.minigames.game.Games;
 import dev.minigames.mc.Mc;
+import dev.minigames.ui.ItemPopupScreen;
 import dev.minigames.ui.MenuScreen;
 import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.UpdraftScreen;
@@ -55,8 +56,12 @@ public final class SmokeTest {
 		shot("menu-play");
 		step(() -> menu.showTab(2));
 		shot("menu-scoreboard");
+		step(() -> fakeChat(1));
 		step(() -> menu.showTab(3));
 		shot("menu-chat");
+		step(() -> Mc.setScreen(new ItemPopupScreen(menu, sword(), "Steve")));
+		shot("item-popup");
+		step(() -> Mc.setScreen(menu));
 		step(() -> menu.showTab(4));
 		shot("menu-settings");
 		game(Games.TIC_TAC_TOE, "tictactoe");
@@ -93,8 +98,12 @@ public final class SmokeTest {
 		step(() -> Mc.setScreen(null)); // the match stays pinned on the HUD
 		step(() -> MinigamesClient.state().notice("Smoke test", "A notice pops up here", 0xFF3DDC97));
 		shot("pinned-and-notice");
+		step(() -> fakeChat(2));
 		step(() -> Mc.openChat());
 		shot("chat-switch");
+		step(() -> dev.minigames.chat.ItemLinks.open(dev.minigames.chat.ItemLinks.last()));
+		shot("item-popup-world");
+		step(() -> Mc.setScreen(null));
 		step(() -> MinigamesClient.chat("a line from the mod in Minecraft's chat"));
 		shot("chat-line");
 
@@ -103,6 +112,32 @@ public final class SmokeTest {
 			MinigamesClient.LOGGER.info("Minigames smoke test: done");
 			Mc.quit();
 		});
+	}
+
+	private static dev.minigames.chat.ItemCard sword() {
+		return dev.minigames.chat.ItemCard.of("minecraft:diamond_sword", "Excalibur", 1,
+				List.of("Sharpness V", "Unbreaking III", "Mending", "Curse of Vanishing", "", "When in Main Hand:", " 8 Attack Damage", " 1.6 Attack Speed"),
+				310, 1561, "rare", true);
+	}
+
+	/** A win line and a showcased item, as the relay would send them. */
+	private static void fakeChat(int n) {
+		com.google.gson.JsonObject win = new com.google.gson.JsonObject();
+		win.addProperty("t", "chat");
+		win.addProperty("id", "smoke-win-" + n);
+		win.addProperty("from", "Steve");
+		win.addProperty("at", System.currentTimeMillis());
+		win.addProperty("kind", "win");
+		win.addProperty("text", "Steve has won Rock Paper Scissors 2-1 against Alex");
+		MinigamesClient.state().chat().onChat(win);
+		com.google.gson.JsonObject item = new com.google.gson.JsonObject();
+		item.addProperty("t", "chat");
+		item.addProperty("id", "smoke-item-" + n);
+		item.addProperty("from", "Steve");
+		item.addProperty("at", System.currentTimeMillis());
+		item.addProperty("text", "look what I found");
+		item.add("item", sword().toJson());
+		MinigamesClient.state().chat().onChat(item);
 	}
 
 	static void tick() {

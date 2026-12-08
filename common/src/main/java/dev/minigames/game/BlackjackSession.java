@@ -28,6 +28,12 @@ import dev.minigames.Stats;
  * insurance or surrender. Everyone starts with 1000 chips; a player without the minimum bet sits out.
  */
 public final class BlackjackSession extends GameSession {
+	/** Blackjack is against the house: hands won aren't announced in chat. */
+	@Override
+	protected boolean announcesWins() {
+		return false;
+	}
+
 	public static final int START_CHIPS = 1000, MIN_BET = 10;
 	public static final int DECKS = 6, SHOE = 52 * DECKS, RESHUFFLE_BELOW = SHOE / 4;
 	/** Time between cards in the opening deal and between the dealer's draws (ms), for the screen. */

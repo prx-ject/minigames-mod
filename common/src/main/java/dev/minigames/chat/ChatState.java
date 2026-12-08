@@ -30,8 +30,11 @@ public final class ChatState {
 	public record Gif(String id, String title, Media preview, Media full) {
 	}
 
-	/** One chat line. to is empty for the shared room; system lines are local notes such as errors. */
-	public record Msg(String id, String from, long at, String text, Gif gif, ItemCard item, String to, boolean system) {
+	/**
+	 * One chat line. to is empty for the shared room; system lines are local notes such as errors;
+	 * win lines are the relay's "Name has beaten Name in Game" announcements.
+	 */
+	public record Msg(String id, String from, long at, String text, Gif gif, ItemCard item, String to, boolean system, boolean win) {
 		public boolean dm() {
 			return !to.isEmpty();
 		}
@@ -299,14 +302,14 @@ public final class ChatState {
 		boolean mine = m.from().equalsIgnoreCase(MinigamesState.myName());
 		MinigamesConfig cfg = MinigamesClient.config();
 		// mirrored into Minecraft's chat; my own lines come back from the relay once, so they show once
-		if (cfg.mirrorChat || (mine && dev.minigames.ChatSwitch.sentRecently())) dev.minigames.ChatSwitch.mirror(m, mine);
+		if (cfg.mirrorChat || (mine && (m.win() || dev.minigames.ChatSwitch.sentRecently()))) dev.minigames.ChatSwitch.mirror(m, mine);
 		if (mine) return;
 		boolean mention = mentionsMe(m.text());
 		boolean seen = visible();
 		if (!seen) unread++;
 		if (mention) ding();
 		if (!seen && cfg.chatNotifications) {
-			String title = m.dm() ? m.from() + " messaged you" : mention ? m.from() + " mentioned you" : m.from() + " in Minigames chat";
+			String title = m.win() ? "Match result" : m.dm() ? m.from() + " messaged you" : mention ? m.from() + " mentioned you" : m.from() + " in Minigames chat";
 			String body = m.item() != null ? "showed " + m.item().label() + (m.text().isEmpty() ? "" : "  " + m.text())
 					: m.gif() != null ? "sent a GIF" : m.text();
 			MinigamesClient.state().notice(title, body + "  ·  " + MinigamesClient.chatKeyHint(), nameColor(m.from()));
@@ -346,7 +349,7 @@ public final class ChatState {
 
 	/** A local note in the message list, such as an error. */
 	public void system(String text) {
-		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, null, "", true);
+		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, null, "", true, false);
 		ids.add(m.id());
 		messages.add(m);
 		trim();
@@ -376,7 +379,8 @@ public final class ChatState {
 		ItemCard item = o.has("item") && o.get("item").isJsonObject() ? ItemCard.fromJson(o.getAsJsonObject("item")) : null;
 		String text = str(o, "text");
 		if (text.isEmpty() && gif == null && item == null) return null;
-		return new Msg(id, from, at, text, gif, item, str(o, "to"), false);
+		boolean win = "win".equals(str(o, "kind")) && !text.isEmpty() && gif == null && item == null;
+		return new Msg(id, from, at, text, gif, item, win ? "" : str(o, "to"), false, win);
 	}
 
 	private static Gif parseGif(JsonObject o) {

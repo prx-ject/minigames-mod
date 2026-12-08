@@ -253,6 +253,27 @@ public abstract class GameSession {
 	protected void reportWin(int round, String mode) {
 		if (info.kind() != Kind.PLAY) return;
 		MinigamesClient.state().leaderboards().reportWin(game().id(), info.id(), mode, round);
+		if (announcesWins()) MinigamesClient.state().leaderboards().announceWin(info.id(), round, winScore(), winPoints(), winTeam());
+	}
+
+	/** Whether a won match gets a "Name has beaten Name in Game" line in the shared chat. */
+	protected boolean announcesWins() {
+		return true;
+	}
+
+	/** The match score for the chat line, such as "2-1" (null: none). */
+	protected String winScore() {
+		return null;
+	}
+
+	/** Points for the chat line (-1: none). */
+	protected int winPoints() {
+		return -1;
+	}
+
+	/** Teammates who won with me, for the chat line (empty: just me). */
+	protected java.util.List<String> winTeam() {
+		return java.util.List.of();
 	}
 
 	/** Called when the relay says the match is over (opponent left or disconnected). */
