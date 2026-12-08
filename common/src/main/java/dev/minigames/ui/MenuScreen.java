@@ -620,7 +620,7 @@ public final class MenuScreen extends UiScreen {
 					() -> dev.minigames.mc.Mc.setScreen(new SnakeScreen()));
 			return;
 		}
-		if (selectedGame == Games.MINES || selectedGame == Games.PLINKO || selectedGame == Games.SLOTS) {
+		if (selectedGame == Games.MINES || selectedGame == Games.PLINKO || selectedGame == Games.SLOTS || selectedGame == Games.ROULETTE) {
 			dev.minigames.ChipWallet wallet = state.wallet();
 			MiniGame casino = selectedGame;
 			String label = wallet.known() ? "Play  ·  " + wallet.chips() + " chips" : "Play " + casino.name();
@@ -791,6 +791,8 @@ public final class MenuScreen extends UiScreen {
 			PlinkoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else if (game == Games.SLOTS) {
 			SlotsScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
+		} else if (game == Games.ROULETTE) {
+			RouletteScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -1068,6 +1070,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.MINES) return "MI";
 		if (game == Games.PLINKO) return "PL";
 		if (game == Games.SLOTS) return "SL";
+		if (game == Games.ROULETTE) return "RO";
 		return game.name();
 	}
 

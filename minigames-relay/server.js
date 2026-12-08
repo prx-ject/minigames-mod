@@ -15,6 +15,7 @@
 // Mines (mines_start / mines_pick / mines_cash / mines_resume) is run here, so the mines stay hidden.
 // Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
 // Slots (slots_spin / slots_info): the relay spins, and keeps a shared jackpot in casino.json.
+// Roulette (roulette_join / _bet / _clear / _leave): one shared table, everyone bets on the same spin.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -96,6 +97,12 @@ const SLOTS_PAY3 = [8, 16, 25, 50, 90];
 const SLOTS_PAY2_BERRY = 2;
 const JACKPOT_SEED = 500;
 const JACKPOT_SHARE = 0.01;
+// Roulette: one table shared by everyone who has it open. Single zero; bets are placed during a
+// betting window, then the relay spins once for the whole table.
+const ROULETTE_BET_MS = parseInt(process.env.ROULETTE_BET_MS || '15000', 10);
+const ROULETTE_SPIN_MS = parseInt(process.env.ROULETTE_SPIN_MS || '6500', 10);
+const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const ROULETTE_MAX_BETS = 40;        // per player per spin
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
@@ -317,6 +324,103 @@ function slotsSpin(bet) {
     }
   });
   return { stops, grid, lines, payout: Math.floor(bet * units / 5), jackpotLine };
+}
+
+// ---------- roulette ----------
+const roulette = { round: 0, phase: 'idle', endsAt: 0, bets: [], last: [], number: null, payouts: [], timer: null, seats: new Set() };
+
+/** What a bet returns (stake included) per chip for the number spun, or 0. */
+function rouletteMult(kind, value, n) {
+  const red = ROULETTE_RED.has(n);
+  switch (kind) {
+    case 'number': return n === value ? 36 : 0;
+    case 'red': return n > 0 && red ? 2 : 0;
+    case 'black': return n > 0 && !red ? 2 : 0;
+    case 'odd': return n > 0 && n % 2 === 1 ? 2 : 0;
+    case 'even': return n > 0 && n % 2 === 0 ? 2 : 0;
+    case 'low': return n >= 1 && n <= 18 ? 2 : 0;
+    case 'high': return n >= 19 ? 2 : 0;
+    case 'dozen': return n > 0 && Math.floor((n - 1) / 12) === value ? 3 : 0;
+    case 'column': return n > 0 && (n - 1) % 3 === value ? 3 : 0;
+    default: return 0;
+  }
+}
+
+function rouletteBetValid(kind, value) {
+  if (kind === 'number') return Number.isInteger(value) && value >= 0 && value <= 36;
+  if (kind === 'dozen' || kind === 'column') return Number.isInteger(value) && value >= 0 && value <= 2;
+  return ['red', 'black', 'odd', 'even', 'low', 'high'].includes(kind);
+}
+
+function rouletteState() {
+  return {
+    t: 'roulette', round: roulette.round, phase: roulette.phase, left: Math.max(0, roulette.endsAt - Date.now()),
+    bets: roulette.bets.map(b => ({ name: b.name, kind: b.kind, value: b.value, amount: b.amount })),
+    players: [...roulette.seats].map(c => c.name), last: roulette.last,
+    ...(roulette.phase === 'spin' ? { number: roulette.number, payouts: roulette.payouts } : {}),
+  };
+}
+
+function broadcastRoulette() {
+  const msg = rouletteState();
+  for (const c of roulette.seats) send(c, msg);
+}
+
+function rouletteRound() {
+  clearTimeout(roulette.timer);
+  roulette.round++;
+  roulette.phase = 'betting';
+  roulette.bets = [];
+  roulette.number = null;
+  roulette.payouts = [];
+  roulette.endsAt = Date.now() + ROULETTE_BET_MS;
+  roulette.timer = setTimeout(rouletteSpin, ROULETTE_BET_MS);
+  broadcastRoulette();
+}
+
+function rouletteIdle() {
+  clearTimeout(roulette.timer);
+  roulette.phase = 'idle';
+  roulette.bets = [];
+  roulette.endsAt = 0;
+}
+
+function rouletteSpin() {
+  if (!roulette.bets.length) {
+    // nobody bet: keep the betting window open while anyone is at the table
+    return roulette.seats.size ? rouletteRound() : rouletteIdle();
+  }
+  const n = crypto.randomInt(37);
+  roulette.number = n;
+  roulette.phase = 'spin';
+  roulette.endsAt = Date.now() + ROULETTE_SPIN_MS;
+  roulette.last = [n, ...roulette.last].slice(0, 12);
+  const won = new Map(); // name lower case -> {name, payout}
+  for (const b of roulette.bets) {
+    const key = b.name.toLowerCase();
+    const w = won.get(key) || { name: b.name, payout: 0, bet: 0 };
+    w.payout += b.amount * rouletteMult(b.kind, b.value, n);
+    w.bet += b.amount;
+    won.set(key, w);
+  }
+  roulette.payouts = [...won.values()].map(w => ({ name: w.name, payout: w.payout, bet: w.bet }));
+  for (const w of won.values()) {
+    const e = wallet(w.name);
+    e.score = Math.min(2_000_000_000, e.score + w.payout);
+    e.at = Date.now();
+    const refilled = refillIfBroke(e);
+    const c = findPlayer(w.name);
+    if (c) send(c, chipsMsg(e, refilled));
+  }
+  saveBoardsSoon();
+  broadcastRoulette();
+  roulette.timer = setTimeout(() => (roulette.seats.size ? rouletteRound() : rouletteIdle()), ROULETTE_SPIN_MS);
+}
+
+function rouletteLeave(client) {
+  if (!roulette.seats.delete(client)) return;
+  if (!roulette.seats.size && roulette.phase === 'betting' && !roulette.bets.length) rouletteIdle();
+  broadcastRoulette();
 }
 
 /** Starting chips for each player of a chip game (broke players get topped up first). */
@@ -985,6 +1089,54 @@ function handle(client, msg) {
       break;
     }
 
+    case 'roulette_join':
+      roulette.seats.add(client);
+      if (roulette.phase === 'idle') rouletteRound();
+      else broadcastRoulette();
+      break;
+
+    case 'roulette_leave':
+      rouletteLeave(client);
+      break;
+
+    case 'roulette_bet': {
+      if (!roulette.seats.has(client)) return fail(client, 'Open the roulette table first');
+      if (roulette.phase !== 'betting' || msg.round !== roulette.round) return fail(client, 'Bets are closed for this spin');
+      if (typeof msg.kind !== 'string' || !rouletteBetValid(msg.kind, msg.value)) return fail(client, 'Bad bet');
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.amount) || msg.amount < CHIPS_MIN_BET || msg.amount > PLINKO_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.amount > e.score) return fail(client, "You don't have that many chips");
+      const mine = roulette.bets.filter(b => b.name.toLowerCase() === client.name.toLowerCase());
+      if (mine.length >= ROULETTE_MAX_BETS) return fail(client, 'That is a lot of bets: clear some first');
+      e.score -= msg.amount;
+      e.at = Date.now();
+      saveBoardsSoon();
+      const value = msg.kind === 'number' || msg.kind === 'dozen' || msg.kind === 'column' ? msg.value : null;
+      // the same spot again adds to that bet
+      const same = mine.find(b => b.kind === msg.kind && b.value === value);
+      if (same) same.amount += msg.amount;
+      else roulette.bets.push({ name: client.name, kind: msg.kind, value, amount: msg.amount });
+      send(client, chipsMsg(e, false));
+      broadcastRoulette();
+      break;
+    }
+
+    case 'roulette_clear': {
+      // take back my bets while the window is open
+      if (roulette.phase !== 'betting') return;
+      const key = client.name.toLowerCase();
+      const back = roulette.bets.filter(b => b.name.toLowerCase() === key).reduce((a, b) => a + b.amount, 0);
+      if (!back) return;
+      roulette.bets = roulette.bets.filter(b => b.name.toLowerCase() !== key);
+      const e = wallet(client.name);
+      e.score += back;
+      e.at = Date.now();
+      saveBoardsSoon();
+      send(client, chipsMsg(e, false));
+      broadcastRoulette();
+      break;
+    }
+
     case 'slots_spin': {
       const e = wallet(client.name);
       if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > PLINKO_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
@@ -1166,6 +1318,7 @@ function cleanup(client) {
     broadcastOnline();
   }
   dropInvitesFor(client);
+  rouletteLeave(client);
   for (const id of [...client.watching]) stopSpectating(client, id);
   for (const id of [...client.sessions]) {
     const s = sessions.get(id);

@@ -13,6 +13,7 @@ import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.MinesScreen;
 import dev.minigames.ui.PlinkoScreen;
 import dev.minigames.ui.SlotsScreen;
+import dev.minigames.ui.RouletteScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -145,12 +146,23 @@ public final class Games {
 			},
 			session -> new SlotsScreen()));
 
+	/** Casino: one table on the relay shared by everyone who has it open. */
+	public static final MiniGame ROULETTE = register(new MiniGame(
+			"roulette",
+			"Roulette",
+			"Bet with friends on the same spin",
+			RouletteScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Roulette has no matches");
+			},
+			session -> new RouletteScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS;
+		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS || game == ROULETTE;
 	}
 
 	public static MiniGame register(MiniGame game) {

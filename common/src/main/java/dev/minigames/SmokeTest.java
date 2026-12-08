@@ -110,7 +110,22 @@ public final class SmokeTest {
 		});
 		STEPS.add(() -> ++waited > 60); // let the reels stop
 		shot("slots");
-		step(() -> dev.minigames.ui.SlotsScreen.preview = false);
+		step(() -> {
+			dev.minigames.ui.SlotsScreen.preview = false;
+			dev.minigames.ui.RouletteScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.RouletteScreen());
+			// a betting window with my bets and a friend's, as the relay would send it
+			String me = MinigamesState.myName();
+			MinigamesClient.state().roulette().onRoulette(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"roulette\",\"round\":4,\"phase\":\"betting\",\"left\":9000,\"players\":[\"" + me + "\",\"Alex\"],"
+							+ "\"bets\":[{\"name\":\"" + me + "\",\"kind\":\"number\",\"value\":17,\"amount\":50},"
+							+ "{\"name\":\"" + me + "\",\"kind\":\"red\",\"value\":null,\"amount\":100},"
+							+ "{\"name\":\"Alex\",\"kind\":\"dozen\",\"value\":1,\"amount\":200},"
+							+ "{\"name\":\"Alex\",\"kind\":\"number\",\"value\":17,\"amount\":10}],"
+							+ "\"last\":[32,0,17,8,21,13,4,26]}").getAsJsonObject());
+		});
+		shot("roulette");
+		step(() -> dev.minigames.ui.RouletteScreen.preview = false);
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {
