@@ -223,7 +223,7 @@ public final class MenuScreen extends UiScreen {
 		switch (status) {
 			case ONLINE -> {
 				int n = MinigamesClient.state().online().size();
-				label = "Online" + (n > 0 ? "  Â·  " + n + (n == 1 ? " friend" : " friends") : "");
+				label = "Online" + (n > 0 ? "  ·  " + n + (n == 1 ? " friend" : " friends") : "");
 				color = Theme.GREEN;
 			}
 			case CONNECTING -> {
@@ -247,7 +247,7 @@ public final class MenuScreen extends UiScreen {
 		int tabsRight = tabsX + drawTabs(g, tabsX, py + 12);
 		if (gx - font.width(label) - 24 - 6 < tabsRight + 6) {
 			// not enough room: drop the friend count from the status pill
-			int dot = label.indexOf("  Â·");
+			int dot = label.indexOf("  ·");
 			if (dot > 0) label = label.substring(0, dot);
 		}
 
@@ -543,7 +543,7 @@ public final class MenuScreen extends UiScreen {
 			if (y + 18 + h > py + ph - 8) break;
 			y += 4;
 			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
-			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  Â·  " + gameLabel : "LOBBY  Â·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
 			y += 14;
 			y += drawLobby(g, l, x, y, w) + 4;
 		}
@@ -592,7 +592,7 @@ public final class MenuScreen extends UiScreen {
 				int edge = s.isMyTurn() ? Theme.GREEN : Theme.SURFACE_EDGE;
 				Theme.card(g, x, y, w, 28, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
 				String who = s.spectating() ? "Watching " + String.join(s.players().size() > 2 ? ", " : " vs ", s.players())
-						: s.kind() == GameSession.Kind.SOLO ? s.game().name() + "  Â·  solo"
+						: s.kind() == GameSession.Kind.SOLO ? s.game().name() + "  ·  solo"
 						: "vs " + s.opponent();
 				Theme.text(g, font, Theme.fit(font, who, w - 16), x + 8, y + 5, s.spectating() ? Theme.AMBER : Theme.TEXT);
 				Theme.text(g, font, Theme.fit(font, s.isEnded() ? s.endReason() : s.statusLine(), w - 16), x + 8, y + 16,
@@ -608,14 +608,14 @@ public final class MenuScreen extends UiScreen {
 		MinigamesState state = MinigamesClient.state();
 		if (selectedGame == Games.UPDRAFT) {
 			int best = MinigamesClient.config().updraftBest;
-			String label = best > 0 ? "Play  Â·  best " + best : "Play Updraft";
+			String label = best > 0 ? "Play  ·  best " + best : "Play Updraft";
 			button(g, "updraft", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
 					() -> dev.minigames.mc.Mc.setScreen(new UpdraftScreen()));
 			return;
 		}
 		if (selectedGame == Games.SNAKE) {
 			int best = SnakeScreen.bestShown();
-			String label = best > 0 ? "Play  Â·  best " + best : "Play Snake";
+			String label = best > 0 ? "Play  ·  best " + best : "Play Snake";
 			button(g, "snake", Theme.fit(font, label, w - 12), x, y, w, 16, UiScreen.Style.PRIMARY, true,
 					() -> dev.minigames.mc.Mc.setScreen(new SnakeScreen()));
 			return;
@@ -712,7 +712,7 @@ public final class MenuScreen extends UiScreen {
 		int textW = bx - (x + 32) - 6 - specW;
 		String names = m.players().size() > 2 || m.group() ? String.join(", ", m.players()) : String.join(" vs ", m.players());
 		Theme.text(g, font, Theme.fit(font, names, textW), x + 32, y + 6, Theme.TEXT);
-		String sub = m.game().name() + (m.game() == Games.BATTLESHIP && m.players().size() > 2 ? " 2v2" : "") + (m.started() ? "" : "  Â·  starting");
+		String sub = m.game().name() + (m.game() == Games.BATTLESHIP && m.players().size() > 2 ? " 2v2" : "") + (m.started() ? "" : "  ·  starting");
 		Theme.text(g, font, Theme.fit(font, sub, textW), x + 32, y + 17, Theme.TEXT_FAINT);
 		if (!specs.isEmpty()) Theme.text(g, font, specs, bx - specW, y + h / 2 - 4, Theme.TEXT_DIM);
 		if (!inClip) return;
@@ -904,7 +904,7 @@ public final class MenuScreen extends UiScreen {
 		float big = 1.5f;
 		int pctW = Math.round(font.width(pct) * big);
 		Theme.textScaled(g, font, pct, x + w - 12 - pctW, y + 9, big, Theme.TEXT);
-		String sub = all.total() + (all.total() == 1 ? " game" : " games") + "  Â·  win rate";
+		String sub = all.total() + (all.total() == 1 ? " game" : " games") + "  ·  win rate";
 		Theme.text(g, font, sub, x + w - 12 - font.width(sub), y + 25, Theme.TEXT_FAINT);
 		drawRateBar(g, x + 10, y + cardH - 4, w - 20, 2, all);
 
@@ -1025,14 +1025,14 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, Theme.fit(font, subLine(o), nameW), x + 30, y + 17, Theme.TEXT_FAINT);
 	}
 
-	/** "2h ago  Â·  TTT 3-1  C4 1-0" : last played plus a per-game breakdown. */
+	/** "2h ago  ·  TTT 3-1  C4 1-0" : last played plus a per-game breakdown. */
 	private static String subLine(Stats.Opponent o) {
 		StringBuilder sb = new StringBuilder(Stats.ago(o.lastPlayed));
 		boolean first = true;
 		for (MiniGame game : Games.all()) {
 			Stats.Record r = o.games.get(game.id());
 			if (r == null || r.wins + r.losses + r.draws == 0) continue;
-			sb.append(first ? "  Â·  " : "  ");
+			sb.append(first ? "  ·  " : "  ");
 			first = false;
 			sb.append(shortName(game)).append(' ').append(r.wins).append('-').append(r.losses);
 			if (r.draws > 0) sb.append('-').append(r.draws);
