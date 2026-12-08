@@ -112,7 +112,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri > /dev/null
           Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset &
           export DISPLAY=:99
-          # The mod saves its own screenshots (Xvfb shows only black for 26.3's Vulkan window)
+          # Runtime check only: Xvfb shows only black for 26.3's Vulkan window, so no screenshots here
           # Maven Central sometimes answers 429 to runners: try the setup again before giving up
           for attempt in 1 2 3; do
             timeout 900 ./gradlew runClient --no-daemon && break
@@ -120,6 +120,7 @@ jobs:
             grep -q "smoke test: done" run/logs/latest.log 2>/dev/null && break
             sleep 45
           done
+          grep -q "smoke test: done" run/logs/latest.log
       - name: Report
         if: always()
         working-directory: minigames-mod

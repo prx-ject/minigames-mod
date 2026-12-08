@@ -93,60 +93,9 @@ public final class Mc {
 		return null;
 	}
 
-	/**
-	 * Saves a screenshot of the last frame to screenshots/name.png (the CI screenshot check only).
-	 * Found by reflection so a change to Screenshot.grab's parameters can't break the normal build.
-	 */
+	/** The CI screenshot check only takes screenshots on the Forge build so far. */
 	public static void screenshot(String name) {
-		Minecraft mc = Minecraft.getInstance();
-		try {
-			for (java.lang.reflect.Method m : Class.forName("net.minecraft.client.Screenshot").getMethods()) {
-				if (!m.getName().equals("grab") || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
-				Class<?>[] types = m.getParameterTypes();
-				Object[] args = new Object[types.length];
-				boolean ok = true;
-				for (int i = 0; i < types.length && ok; i++) {
-					Class<?> t = types[i];
-					if (t == java.io.File.class) args[i] = mc.gameDirectory;
-					else if (t == String.class) args[i] = name + ".png";
-					else if (t == int.class) args[i] = 1;
-					else if (t == java.util.function.Consumer.class) args[i] = (java.util.function.Consumer<Object>) msg -> { };
-					else {
-						// the main render target: a Minecraft getter or field of this type
-						Object v = findOfType(mc, t);
-						if (v == null) ok = false;
-						else args[i] = v;
-					}
-				}
-				if (!ok) continue;
-				m.invoke(null, args);
-				return;
-			}
-			for (java.lang.reflect.Method m : Class.forName("net.minecraft.client.Screenshot").getMethods())
-				MinigamesClient.LOGGER.warn("Minigames: Screenshot method {}", m);
-			MinigamesClient.LOGGER.warn("Minigames: no usable Screenshot.grab for {}", name);
-		} catch (Throwable t) {
-			MinigamesClient.LOGGER.warn("Minigames: screenshot {} failed", name, t);
-		}
-	}
-
-	private static Object findOfType(Object owner, Class<?> type) throws ReflectiveOperationException {
-		if (owner == null) return null;
-		for (java.lang.reflect.Method g : owner.getClass().getMethods()) {
-			if (g.getParameterCount() == 0 && !java.lang.reflect.Modifier.isStatic(g.getModifiers()) && type.isAssignableFrom(g.getReturnType())) {
-				Object v = g.invoke(owner);
-				if (v != null) return v;
-			}
-		}
-		for (Class<?> c = owner.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
-				if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || !type.isAssignableFrom(f.getType())) continue;
-				f.setAccessible(true);
-				Object v = f.get(owner);
-				if (v != null) return v;
-			}
-		}
-		return null;
+		MinigamesClient.LOGGER.info("Minigames: no screenshot support on this build ({})", name);
 	}
 
 	/** The CI screenshot check's throwaway world: not done on this build yet. */
