@@ -151,14 +151,22 @@ public final class ItemShare {
 
 	// ----- showing cards -----
 
-	/** An icon stack for a card (with the enchantment glint when it had one); barrier if the id is unknown here. */
+	/**
+	 * An icon stack for a card (with the enchantment glint when it had one); barrier if the id is unknown
+	 * here; empty before any world has loaded.
+	 */
 	public static ItemStack icon(ItemCard card) {
 		String key = card.id() + (card.glint() ? "#g" : "");
 		ItemStack s = ICONS.get(key);
 		if (s == null) {
 			Identifier id = Identifier.tryParse(card.id());
 			Item item = id != null && BuiltInRegistries.ITEM.containsKey(id) ? BuiltInRegistries.ITEM.getValue(id) : Items.BARRIER;
-			s = new ItemStack(item);
+			try {
+				s = new ItemStack(item);
+			} catch (RuntimeException e) {
+				// 26.3 binds item components only once a world loads: on the title screen there's no icon yet
+				return ItemStack.EMPTY;
+			}
 			if (card.glint()) s.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 			if (ICONS.size() > 256) ICONS.clear();
 			ICONS.put(key, s);
