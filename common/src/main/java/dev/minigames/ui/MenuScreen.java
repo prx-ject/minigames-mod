@@ -1081,7 +1081,7 @@ public final class MenuScreen extends UiScreen {
 		int uy = py + 172;
 		uy += drawToggle(g, "updates", "Check for updates at launch", "Looks for new versions on GitHub and asks before installing one.",
 				cfg.checkUpdates, fx, uy, fw, 1, true, () -> cfg.checkUpdates = !cfg.checkUpdates);
-		String st = "v" + Updater.currentVersion() + ": " + Updater.status();
+		String st = "v" + Updater.currentVersion() + " (" + dev.minigames.mc.Mc.BUILD + "): " + Updater.status();
 		// one button: Restart now once downloaded, Update while one is available, otherwise Check now
 		Updater.Phase phase = Updater.phase();
 		String bl;
