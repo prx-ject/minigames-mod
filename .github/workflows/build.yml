@@ -25,6 +25,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew build updraftSimTest snakeSimTest colorburstTest chatTest themeTest itemTest --no-daemon --stacktrace
+      - name: API peek
+        working-directory: minigames-mod
+        run: |
+          J=$(find .gradle/loom-cache ~/.gradle/caches -name "minecraft-merged*26.3*.jar" 2>/dev/null | grep -v sources | head -1); echo "jar $J"
+          for c in net.minecraft.client.gui.components.ChatComponent net.minecraft.client.gui.screens.ChatScreen net.minecraft.network.chat.Style net.minecraft.client.gui.screens.Screen; do echo "== $c"; javap -p -cp "$J" $c | grep -iE "style|click|insertion|mouse" ; done
+          echo "== ChatComponent all"; javap -p -cp "$J" net.minecraft.client.gui.components.ChatComponent
       - uses: actions/upload-artifact@v4
         with:
           name: fabric-26.3
