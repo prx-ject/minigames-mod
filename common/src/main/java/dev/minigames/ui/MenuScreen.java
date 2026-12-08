@@ -869,6 +869,12 @@ public final class MenuScreen extends UiScreen {
 		return total;
 	}
 
+	/** Opens a tab right away (0 Play, 1 Watch, 2 Scoreboard, 3 Chat, 4 Settings). Used by the screenshot check. */
+	public void showTab(int tab) {
+		openTab(tab);
+		tabAnim = tab;
+	}
+
 	private void openTab(int tab) {
 		watch = tab == 1;
 		scoreboard = tab == 2;

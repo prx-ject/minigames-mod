@@ -88,4 +88,16 @@ public final class Mc {
 		if (p != null && Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) return p;
 		return null;
 	}
+
+	/** Saves a screenshot of the last frame to screenshots/name.png (the CI screenshot check). */
+	public static void screenshot(String name) {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.client.Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {
+		});
+	}
+
+	/** Closes Minecraft the normal way. */
+	public static void quit() {
+		Minecraft.getInstance().stop();
+	}
 }

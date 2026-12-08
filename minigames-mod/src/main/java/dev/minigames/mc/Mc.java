@@ -87,4 +87,14 @@ public final class Mc {
 		}
 		return null;
 	}
+
+	/** The CI screenshot check only takes screenshots on the Forge build so far. */
+	public static void screenshot(String name) {
+		MinigamesClient.LOGGER.info("Minigames: no screenshot support on this build ({})", name);
+	}
+
+	/** Closes Minecraft the normal way. */
+	public static void quit() {
+		Minecraft.getInstance().stop();
+	}
 }

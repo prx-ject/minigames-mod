@@ -38,6 +38,7 @@ public final class MinigamesClient {
 
 	/** The game finished starting: connect to the relay and check for updates. */
 	public static void onStarted() {
+		if (SmokeTest.ON) return; // the screenshot check stays offline
 		reconnect();
 		Updater.onStarted();
 	}
@@ -57,6 +58,7 @@ public final class MinigamesClient {
 		BackgroundInput.tick();
 		dev.minigames.ui.Overlay.tick();
 		Updater.tick();
+		SmokeTest.tick();
 	}
 
 	// ----- key binds (the entry point reads the keys and calls these) -----
