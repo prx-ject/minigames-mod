@@ -25,7 +25,11 @@ import dev.minigames.Stats;
  *
  * <p>House rules: 6 decks (the shoe is refilled when under a quarter is left), dealer hits soft 16 or
  * less and stands on all 17s, blackjack pays 3:2, double on any first two cards, split once, no
- * insurance or surrender. Everyone starts with 1000 chips; a player without the minimum bet sits out.
+ * insurance or surrender. A player without the minimum bet sits out.
+ *
+ * <p>Chips: with the updated relay, every seat starts from that player's chip wallet (sent in the start
+ * message), and my bets and payouts go back to my wallet as they happen, so leaving mid-hand forfeits the
+ * bet. With an older relay (or offline) everyone starts with 1000 practice chips that aren't kept.
  */
 public final class BlackjackSession extends GameSession {
 	/** Blackjack is against the house: hands won aren't announced in chat. */
@@ -165,6 +169,8 @@ public final class BlackjackSession extends GameSession {
 	private long messageAt;
 	private long phaseAt = MinigamesClient.now();
 	private boolean dealt;
+	/** My chips are my relay wallet: bets and payouts are sent to it. */
+	private boolean wallet;
 
 	public BlackjackSession(Info info) {
 		super(info);
@@ -178,6 +184,35 @@ public final class BlackjackSession extends GameSession {
 		}
 		meIdx = mine;
 		refillShoe();
+	}
+
+	/**
+	 * Seats start from each player's wallet ({name lower case: chips}; missing players keep the default).
+	 * linked: my own chips are my wallet (false for spectators).
+	 */
+	public void useWallet(java.util.Map<String, Integer> start, boolean linked) {
+		if (dealt || round > 1) return;
+		java.util.Map<String, Integer> lower = new java.util.HashMap<>();
+		start.forEach((k, v) -> lower.put(k.toLowerCase(java.util.Locale.ROOT), v));
+		for (Seat s : seats) {
+			Integer c = lower.get(s.name.toLowerCase(java.util.Locale.ROOT));
+			if (c != null && c >= 0) s.chips = c;
+		}
+		Seat me = mySeat();
+		wallet = linked && me != null && lower.containsKey(me.name.toLowerCase(java.util.Locale.ROOT))
+				&& (kind() == Kind.PLAY || kind() == Kind.SOLO);
+		checkTableOver();
+	}
+
+	/** True when my chips are kept by the relay (they carry over to the next table). */
+	public boolean usesWallet() {
+		return wallet;
+	}
+
+	/** Sends a change to my seat's chips to my wallet. */
+	private void walletAdd(Seat st, int delta, boolean settled) {
+		if (!wallet || st != mySeat() || (delta == 0 && !settled)) return;
+		MinigamesClient.state().wallet().add(game().id(), delta, settled);
 	}
 
 	// ----- state for the screen -----
@@ -378,6 +413,7 @@ public final class BlackjackSession extends GameSession {
 	private void applyBet(Seat s, int amount, String hash) {
 		s.bet = amount;
 		s.chips -= amount;
+		walletAdd(s, -amount, false);
 		s.hash = hash;
 		s.seed = null;
 		checkAllBet();
@@ -534,6 +570,7 @@ public final class BlackjackSession extends GameSession {
 		int dt = dealer.total();
 		for (Seat st : seats) {
 			int before = st.chips + totalBets(st);
+			int chipsBefore = st.chips;
 			for (Hand h : st.hands) {
 				if (!st.active) {
 					h.result = Result.LOSE;
@@ -562,6 +599,7 @@ public final class BlackjackSession extends GameSession {
 				}
 			}
 			st.lastDelta = st.chips - before;
+			if (!st.hands.isEmpty()) walletAdd(st, st.chips - chipsBefore, true);
 		}
 		dealer.result = dealerBj ? Result.BLACKJACK : dt > 21 ? Result.BUST : Result.NONE;
 		// wins leaderboard: one per hand of mine that beat the house (a split makes at most two hands)
@@ -680,6 +718,7 @@ public final class BlackjackSession extends GameSession {
 			case "stand" -> h.done = true;
 			case "double" -> {
 				st.chips -= h.bet;
+				walletAdd(st, -h.bet, false);
 				h.bet *= 2;
 				h.doubled = true;
 				h.cards.add(draw());
@@ -688,6 +727,7 @@ public final class BlackjackSession extends GameSession {
 			}
 			case "split" -> {
 				st.chips -= h.bet;
+				walletAdd(st, -h.bet, false);
 				Hand b = new Hand();
 				b.bet = h.bet;
 				b.fromSplit = true;
@@ -793,11 +833,19 @@ public final class BlackjackSession extends GameSession {
 		recordAll();
 	}
 
-	/** Solo: starts over with a fresh 1000 chips. */
+	/** Solo: starts over, with my wallet (topped up when broke) or a fresh 1000 practice chips. */
 	public void newTable() {
 		if (!solo() || phase != Phase.OVER) return;
 		Seat me = mySeat();
-		me.chips = START_CHIPS;
+		dev.minigames.ChipWallet w = MinigamesClient.state().wallet();
+		if (wallet && w.known()) {
+			// the relay tops a broke wallet up when asked; do the same here so the table can start now
+			me.chips = w.chips() >= MIN_BET ? w.chips() : w.refill();
+			if (w.chips() < MIN_BET) w.request();
+		} else {
+			wallet = false;
+			me.chips = START_CHIPS;
+		}
 		me.hands.clear();
 		dealt = false;
 		dealer.cards.clear();

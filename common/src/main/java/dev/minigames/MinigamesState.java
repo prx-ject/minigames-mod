@@ -76,6 +76,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Map<String, GameSession> sessions = new LinkedHashMap<>();
 	private final List<Notice> notices = new ArrayList<>();
 	private final Leaderboards leaderboards = new Leaderboards();
+	private final ChipWallet wallet = new ChipWallet();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
 	/** Who hosted the lobby each group match started from (session id -> name). */
 	private final Map<String, String> lobbyHosts = new LinkedHashMap<>();
@@ -133,6 +134,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** High score tables for solo games such as Updraft. */
 	public Leaderboards leaderboards() {
 		return leaderboards;
+	}
+
+	/** My casino chips, kept by the relay. */
+	public ChipWallet wallet() {
+		return wallet;
 	}
 
 	public List<Notice> notices() {
@@ -303,6 +309,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 		GameSession mine;
 		if (game == Games.BLACKJACK) {
 			mine = game.sessions().apply(GameSession.Info.group(game, id, me, List.of(me), GameSession.Kind.SOLO));
+			if (mine instanceof dev.minigames.game.BlackjackSession bj && wallet.known()) {
+				bj.useWallet(java.util.Map.of(me, wallet.chips()), true);
+			}
 		} else {
 			String bot = dev.minigames.ai.Bots.LEVELS[Math.max(0, Math.min(2, level))] + " AI";
 			// you start the first game; rematches alternate
@@ -334,6 +343,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		lobbies.clear();
 		JamesTime.onConnected();
 		leaderboards.onConnected();
+		wallet.onConnected();
 	}
 
 	@Override
@@ -345,6 +355,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		watchList.clear();
 		watchListAt = -1;
 		leaderboards.onDisconnected();
+		wallet.onDisconnected();
 		chat.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
@@ -455,6 +466,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 					info = new GameSession.Info(game, str(msg, "id"), myName(), opponent, str(msg, "first").equalsIgnoreCase(myName()));
 				}
 				GameSession session = game.sessions().apply(info);
+				if (session instanceof dev.minigames.game.BlackjackSession bj && msg.has("chips")) bj.useWallet(chipMap(msg), true);
 				sessions.put(session.id(), session);
 				dev.minigames.Sounds.invite();
 				Minecraft mc = Minecraft.getInstance();
@@ -546,9 +558,20 @@ public final class MinigamesState implements RelayConnection.Handler {
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
 			case "high_score" -> leaderboards.onHighScore(msg, this);
+			case "chips" -> wallet.onChips(msg, this);
 			default -> {
 			}
 		}
+	}
+
+	/** A start message's {name: chips} for Blackjack tables. */
+	private static java.util.Map<String, Integer> chipMap(JsonObject msg) {
+		java.util.Map<String, Integer> out = new java.util.HashMap<>();
+		try {
+			for (var e : msg.getAsJsonObject("chips").entrySet()) out.put(e.getKey().toLowerCase(java.util.Locale.ROOT), e.getValue().getAsInt());
+		} catch (RuntimeException ignored) {
+		}
+		return out;
 	}
 
 	/** The relay accepted a spectate request: build a read-only copy of the match and open it. */
@@ -575,6 +598,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		GameSession old = sessions.remove(id);
 		if (old != null && !old.isEnded()) old.markEnded("Watching again");
 		GameSession session = game.sessions().apply(info);
+		if (session instanceof dev.minigames.game.BlackjackSession bj && msg.has("chips")) bj.useWallet(chipMap(msg), false);
 		// players who already left are reported by the replayed member_left messages
 		sessions.put(id, session);
 		Minecraft mc = Minecraft.getInstance();

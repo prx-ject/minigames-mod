@@ -18,13 +18,16 @@ import dev.minigames.mc.Gfx;
  * from {@link #drawMenu}; a click anywhere else or Esc closes it.
  */
 final class LeaderboardView {
-	enum Kind { WINS, BEST, SECONDS }
+	enum Kind { WINS, BEST, SECONDS, CHIPS }
 
 	/** One board in the dropdown. group: the list's small heading; item: its row; title: the closed button. */
 	record Choice(String board, String group, String item, String title, Kind kind, int accent) {
 	}
 
 	private static final int JAMES_ACCENT = 0xFFB388FF;
+	/** The relay's chip wallets, richest first (it sends the top 5). */
+	static final String CASINO = "casino";
+	private static final int CASINO_ACCENT = 0xFFFFC145;
 	static final List<Choice> CHOICES = List.of(
 			wins("wins_all", "All games", Theme.ACCENT),
 			wins("wins_tictactoe", Games.TIC_TAC_TOE.name(), Games.TIC_TAC_TOE.accent()),
@@ -38,7 +41,8 @@ final class LeaderboardView {
 			wins("wins_colorburst", Games.COLORBURST.name(), Games.COLORBURST.accent()),
 			new Choice(UpdraftScreen.GAME_ID, "High scores", "Updraft", "Updraft high score", Kind.BEST, UpdraftScreen.ACCENT),
 			new Choice(SnakeScreen.GAME_ID, "High scores", "Snake", "Snake high score", Kind.BEST, SnakeScreen.ACCENT),
-			new Choice(JamesTime.BOARD, "Time", "James Mode", "James Mode time", Kind.SECONDS, JAMES_ACCENT));
+			new Choice(JamesTime.BOARD, "Time", "James Mode", "James Mode time", Kind.SECONDS, JAMES_ACCENT),
+			new Choice(CASINO, "Casino", "Most chips", "Casino: most chips", Kind.CHIPS, CASINO_ACCENT));
 
 	private static Choice wins(String board, String item, int accent) {
 		return new Choice(board, "Most wins", item, "Most wins: " + item, Kind.WINS, accent);
@@ -117,6 +121,8 @@ final class LeaderboardView {
 			mine = "Your best " + best;
 		} else if (c.kind() == Kind.SECONDS) {
 			mine = "You: " + LeaderboardPanel.time(JamesTime.localSeconds());
+		} else if (c.kind() == Kind.CHIPS && MinigamesClient.state().wallet().known()) {
+			mine = "You: " + MinigamesClient.state().wallet().chips() + " chips";
 		}
 		if (mine != null && right - font.width(mine) > bx + bw + 8) {
 			Theme.text(g, font, mine, right - font.width(mine), by + 5, Theme.TEXT_DIM);
@@ -142,7 +148,7 @@ final class LeaderboardView {
 				String label = valueLabel(c);
 				Theme.text(g, font, label, tx + tw - font.width(label), ty, Theme.TEXT_FAINT);
 				int rowsY = ty + 12;
-				int top = Math.max(1, Math.min(10, (bottom - rowsY - ROW_H - 3) / ROW_H));
+				int top = Math.max(1, Math.min(c.kind() == Kind.CHIPS ? 5 : 10, (bottom - rowsY - ROW_H - 3) / ROW_H));
 				LeaderboardPanel.rows(g, font, b, tx, rowsY, tw, top, ROW_H, c.kind() == Kind.BEST, format(c), c.accent());
 			}
 		}
@@ -183,8 +189,8 @@ final class LeaderboardView {
 		// lay out the rows
 		int n = CHOICES.size();
 		int[] ix = new int[n], iy = new int[n], iw = new int[n];
-		int[] heads = new int[6]; // x, y pairs for up to three headings
-		String[] headText = new String[3];
+		int[] heads = new int[8]; // x, y pairs for up to four headings
+		String[] headText = new String[4];
 		int hn = 0;
 		int lx = mx + PAD, rx = mx + PAD + leftW + 6;
 		int ly = my + PAD, ry = my + PAD;
@@ -284,6 +290,7 @@ final class LeaderboardView {
 		return switch (c.kind()) {
 			case BEST -> "SCORE";
 			case SECONDS -> "TIME";
+			case CHIPS -> "CHIPS";
 			case WINS -> c.board().equals("wins_blackjack") ? "HANDS" : "WINS";
 		};
 	}
@@ -292,7 +299,7 @@ final class LeaderboardView {
 		return switch (c.kind()) {
 			case BEST -> "Your best on this computer: " + localBest(c, lb);
 			case SECONDS -> "Your time on this computer: " + LeaderboardPanel.time(JamesTime.localSeconds());
-			case WINS -> null;
+			case WINS, CHIPS -> null;
 		};
 	}
 
@@ -301,6 +308,7 @@ final class LeaderboardView {
 			case BEST -> "No scores yet";
 			case SECONDS -> "No time yet";
 			case WINS -> "No wins yet";
+			case CHIPS -> "Nobody has chips yet";
 		};
 	}
 
@@ -308,6 +316,7 @@ final class LeaderboardView {
 		return switch (c.kind()) {
 			case BEST -> "Finish a run to take #1";
 			case SECONDS -> "Turn on James Mode in Settings to start the clock";
+			case CHIPS -> "Play Blackjack to get on the board";
 			case WINS -> c.board().equals("wins_blackjack") ? "Beat the house in a table with friends to take #1"
 					: "Beat a friend through the relay to take #1";
 		};

@@ -105,6 +105,12 @@ public final class BlackjackScreen extends GameScreenBase {
 
 		// ----- text -----
 		Theme.textScaled(g, font, "Blackjack", px + 16, py + 14, 1.35f, Theme.TEXT);
+		if (!spectating() && game.mySeat() != null) {
+			// whether these chips carry over (relay wallet) or are practice chips (offline / older relay)
+			String note = game.usesWallet() ? "Chips are saved" : "Practice chips";
+			Theme.text(g, font, note, px + 16 + Math.round(font.width("Blackjack") * 1.35f) + 10, py + 17,
+					game.usesWallet() ? Theme.AMBER : Theme.TEXT_FAINT);
+		}
 		String shoe = game.shoeLeft() + " cards in the shoe";
 		Theme.text(g, font, shoe, px + pw - 16 - 50 - 10 - font.width(shoe), py + 17, Theme.TEXT_FAINT);
 		button(g, "leave", session.isEnded() ? "Close" : "Leave", px + pw - 16 - 50, py + 12, 50, 16, UiScreen.Style.DANGER, true, this::leaveMatch);

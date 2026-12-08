@@ -10,6 +10,9 @@
 // GIFs: the relay searches KLIPY for players (gif_search / gif_trending) so the API key stays on
 // the server; chat GIFs are sent by id and the relay fills in the KLIPY media links.
 //
+// Casino: each player has one chip wallet on the relay (chips / chips_add), shown as the "casino"
+// leaderboard (top 5). Blackjack tables start from each player's wallet; broke players get 100 chips.
+//
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
 
@@ -59,6 +62,14 @@ const GIF_CACHE_MS = 10 * 60_000;
 const GIF_MEDIA_MAX = 5000;          // gif ids the relay remembers so chat can refer to them
 const RECENT_SESSION_MS = 10 * 60_000; // wins can still be reported this long after a match ends
 const STAT_BOARDS = new Set(['james_time']); // running totals a client may add to (seconds)
+// Casino chips: one wallet per player, kept in the 'casino' board (score = chips right now).
+const CHIPS_BOARD = 'casino';
+const CHIPS_START = 1000;            // a new player's wallet
+const CHIPS_REFILL = 100;            // what a broke player gets to build back up
+const CHIPS_MIN_BET = 10;            // below this a player can't bet, so counts as broke
+const CHIPS_MAX_DELTA = 10_000_000;
+const CASINO_TOP = 5;                // the Casino leaderboard shows the top 5
+const CHIP_GAMES = new Set(['blackjack']); // relay matches that start from each player's wallet
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -155,13 +166,54 @@ function allWins() {
 function leaderboardFor(game, name) {
   const all = game === 'wins_all' ? allWins() : ranked(game);
   const i = all.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+  const size = game === CHIPS_BOARD ? CASINO_TOP : LEADERBOARD_SIZE;
   return {
     t: 'leaderboard', game,
-    entries: all.slice(0, LEADERBOARD_SIZE).map((e, k) => ({ rank: k + 1, name: e.name, score: e.score, at: e.at })),
+    entries: all.slice(0, size).map((e, k) => ({ rank: k + 1, name: e.name, score: e.score, at: e.at })),
     you: i >= 0 ? { rank: i + 1, score: all[i].score } : null,
     total: all.length,
-    kind: game === 'james_time' ? 'seconds' : game.startsWith('wins_') ? 'total' : 'best',
+    kind: game === CHIPS_BOARD ? 'chips' : game === 'james_time' ? 'seconds' : game.startsWith('wins_') ? 'total' : 'best',
   };
+}
+
+// ---------- casino chips ----------
+/** A player's wallet entry, made with the starting chips the first time. */
+function wallet(name) {
+  let m = boards.get(CHIPS_BOARD);
+  if (!m) boards.set(CHIPS_BOARD, m = new Map());
+  const key = name.toLowerCase();
+  let e = m.get(key);
+  if (!e) {
+    e = { name, score: CHIPS_START, at: Date.now() };
+    m.set(key, e);
+    saveBoardsSoon();
+  }
+  e.name = name;
+  return e;
+}
+
+/** Tops a broke wallet (can't make the minimum bet) back up. Only call when no chips are on a table. */
+function refillIfBroke(e) {
+  if (e.score >= CHIPS_MIN_BET) return false;
+  e.score = CHIPS_REFILL;
+  e.at = Date.now();
+  saveBoardsSoon();
+  return true;
+}
+
+function chipsMsg(e, refilled, extra) {
+  return { t: 'chips', chips: e.score, refilled: !!refilled, refill: CHIPS_REFILL, ...extra };
+}
+
+/** Starting chips for each player of a chip game (broke players get topped up first). */
+function startChips(seated) {
+  const out = {};
+  for (const p of seated) {
+    const e = wallet(p.name);
+    if (refillIfBroke(e)) send(p, chipsMsg(e, true));
+    out[p.name] = e.score;
+  }
+  return out;
 }
 
 // ---------- chat ----------
@@ -609,11 +661,12 @@ function handle(client, msg) {
       // Random first player, decided by the relay so both sides agree.
       const first = pair[crypto.randomInt(2)].name;
       const session = newSession(id, inv.game, pair, first, false);
+      if (CHIP_GAMES.has(inv.game)) session.chips = startChips(pair);
       sessions.set(id, session);
       pair.forEach(p => p.sessions.add(id));
       for (const p of pair) {
         const opp = p === pair[0] ? pair[1] : pair[0];
-        send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first });
+        send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first, ...(session.chips ? { chips: session.chips } : {}) });
       }
       log(`session ${id} (${inv.game}) started: ${pair[0].name} vs ${pair[1].name}`);
       break;
@@ -690,10 +743,12 @@ function handle(client, msg) {
       const id = newId();
       const names = seated.map(p => p.name);
       const session = newSession(id, lobby.game, seated, names[0], true);
+      if (CHIP_GAMES.has(lobby.game)) session.chips = startChips(seated);
       sessions.set(id, session);
       for (const p of seated) {
         p.sessions.add(id);
-        send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id });
+        send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id,
+          ...(session.chips ? { chips: session.chips } : {}) });
       }
       log(`session ${id} (${lobby.game}) started: ${names.join(', ')}`);
       break;
@@ -726,7 +781,7 @@ function handle(client, msg) {
       // a finished solo run; the relay keeps each player's best. Friends-only relay, so scores are trusted.
       if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Bad game');
       if (!Number.isInteger(msg.score) || msg.score < 0 || msg.score > MAX_SCORE) return fail(client, 'Bad score');
-      if (msg.game.startsWith('wins_') || STAT_BOARDS.has(msg.game)) return fail(client, 'Bad game');
+      if (msg.game.startsWith('wins_') || STAT_BOARDS.has(msg.game) || msg.game === CHIPS_BOARD) return fail(client, 'Bad game');
       let m = boards.get(msg.game);
       if (!m) boards.set(msg.game, m = new Map());
       const key = client.name.toLowerCase();
@@ -809,6 +864,26 @@ function handle(client, msg) {
       break;
     }
 
+    case 'chips': {
+      // my wallet; a broke wallet is topped back up here (the player isn't mid-hand when asking)
+      const e = wallet(client.name);
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
+
+    case 'chips_add': {
+      // chips won or lost at a table. settled: nothing of mine is left on the table, so a broke wallet
+      // can be topped up. Friends-only relay, so the amounts are trusted, but a wallet never goes below 0.
+      if (!Number.isInteger(msg.delta) || Math.abs(msg.delta) > CHIPS_MAX_DELTA) return fail(client, 'Bad chips');
+      if (typeof msg.game !== 'string' || !CHIP_GAMES.has(msg.game)) return fail(client, 'Bad game');
+      const e = wallet(client.name);
+      e.score = Math.max(0, Math.min(2_000_000_000, e.score + msg.delta));
+      e.at = Date.now();
+      saveBoardsSoon();
+      send(client, chipsMsg(e, msg.settled === true && refillIfBroke(e), { delta: msg.delta }));
+      break;
+    }
+
     case 'leaderboard': {
       if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return fail(client, 'Bad game');
       send(client, leaderboardFor(msg.game, client.name));
@@ -831,7 +906,7 @@ function handle(client, msg) {
       send(client, {
         t: 'spectate_start', id: session.id, game: session.game, group: session.group,
         players: session.names, active: session.players.map(p => p.name), first: session.first,
-        replayCount: session.log.length,
+        replayCount: session.log.length, ...(session.chips ? { chips: session.chips } : {}),
       });
       for (const m of session.log) send(client, { ...m, replay: true });
       send(client, { t: 'spectate_live', id: session.id });
