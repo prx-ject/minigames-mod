@@ -52,8 +52,9 @@ public final class Shapes {
 	}
 
 	/** Submits everything collected so far as one element using the current pose and scissor, then clears. */
-	public void flush(GuiGraphicsExtractor g) {
+	public void flush(dev.minigames.mc.Gfx gfx) {
 		if (len == 0) return;
+		GuiGraphicsExtractor g = gfx.raw();
 		GuiRenderState state = renderState(g);
 		if (state == null) {
 			// fallback: plain fills (slow but correct)

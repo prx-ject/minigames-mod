@@ -6,6 +6,17 @@ base {
 	archivesName = project.archives_base_name
 }
 
+// Code shared with the Forge 1.20.1 build lives in ../common; this project adds only the 26.3 glue.
+sourceSets {
+	main {
+		java.srcDir '../common/src/main/java'
+		resources.srcDir '../common/src/main/resources'
+	}
+	test {
+		java.srcDir '../common/src/test/java'
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -16,7 +27,7 @@ processResources {
 	def version = project.version
 	inputs.property "version", version
 
-	filesMatching("fabric.mod.json") {
+	filesMatching(["fabric.mod.json", "minigames.version"]) {
 		expand "version": version
 	}
 }

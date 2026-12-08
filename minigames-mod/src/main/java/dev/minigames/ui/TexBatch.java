@@ -46,8 +46,11 @@ final class TexBatch {
 	}
 
 	/** Submits the collected quads as one element with the current pose and scissor, then clears. */
-	void flush(GuiGraphicsExtractor g, GpuTextureView view, GpuSampler sampler) {
+	void flush(dev.minigames.mc.Gfx gfx, dev.minigames.mc.Tex tex) {
 		if (len == 0) return;
+		GuiGraphicsExtractor g = gfx.raw();
+		GpuTextureView view = tex.raw().getTextureView();
+		GpuSampler sampler = tex.raw().getSampler();
 		GuiRenderState state = Shapes.renderState(g);
 		if (state == null) {
 			for (int i = 0; i < len; i += 8) {

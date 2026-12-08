@@ -1,0 +1,53 @@
+package dev.minigames.mc;
+
+import dev.minigames.ChatSwitch;
+import dev.minigames.MinigamesClient;
+import dev.minigames.chat.ItemShare;
+import dev.minigames.ui.NoticeHud;
+import dev.minigames.ui.Overlay;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.resources.Identifier;
+
+/** Fabric (26.3) entry point: registers key binds, HUD elements and events, then hands over to {@link MinigamesClient}. */
+public final class Entry implements ClientModInitializer {
+	private static Identifier id(String path) {
+		return Identifier.fromNamespaceAndPath(MinigamesClient.MOD_ID, path);
+	}
+
+	@Override
+	public void onInitializeClient() {
+		MinigamesClient.init();
+		Keys.register();
+
+		HudElementRegistry.addLast(id("pinned"), (g, delta) -> Overlay.render(Gfx.of(g)));
+		HudElementRegistry.addLast(id("notices"), (g, delta) -> NoticeHud.render(Gfx.of(g)));
+		ChatSwitch.init();
+		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
+		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+			if (!(screen instanceof AbstractContainerScreen<?>)) return;
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, event) -> !Keys.showItemMatches(event) || !ItemShare.onScreenKey(s));
+		});
+
+		ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+			Keys.fixBrokenBindings();
+			MinigamesClient.onStarted();
+		});
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> MinigamesClient.onStopping());
+
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			MinigamesClient.tick();
+			while (Keys.open.consumeClick()) MinigamesClient.onOpenKey();
+			while (Keys.chat.consumeClick()) MinigamesClient.onChatKey();
+			while (Keys.focus.consumeClick()) MinigamesClient.onFocusKey();
+			while (Keys.showItem.consumeClick()) MinigamesClient.onShowItemKey();
+			while (Keys.james.consumeClick()) MinigamesClient.toggleJames(false);
+			while (Keys.jamesWorse.consumeClick()) MinigamesClient.toggleJames(true);
+		});
+	}
+}

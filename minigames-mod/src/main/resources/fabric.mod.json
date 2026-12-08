@@ -9,7 +9,7 @@
 	"environment": "client",
 	"mixins": ["minigames.mixins.json", "minigames.compat.mixins.json"],
 	"entrypoints": {
-		"client": ["dev.minigames.MinigamesClient"]
+		"client": ["dev.minigames.mc.Entry"]
 	},
 	"depends": {
 		"fabricloader": ">=0.20.1",

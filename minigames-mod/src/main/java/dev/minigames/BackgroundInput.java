@@ -32,7 +32,8 @@ public final class BackgroundInput {
 	}
 
 	/** Called at the end of every client tick. */
-	public static void tick(Minecraft mc) {
+	public static void tick() {
+		Minecraft mc = Minecraft.getInstance();
 		MinigamesConfig cfg = MinigamesClient.config();
 		boolean ourScreen = mc.gui.screen() instanceof UiScreen;
 		boolean active = cfg != null && cfg.moveWhilePlaying && ourScreen && mc.player != null

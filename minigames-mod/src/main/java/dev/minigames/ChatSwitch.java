@@ -96,7 +96,8 @@ public final class ChatSwitch {
 		ScreenKeyboardEvents.allowKeyPress(screen).register((s, event) -> keyPressed(s, event));
 	}
 
-	private static void draw(Screen screen, GuiGraphicsExtractor g, int mx, int my) {
+	private static void draw(Screen screen, GuiGraphicsExtractor raw, int mx, int my) {
+		dev.minigames.mc.Gfx g = dev.minigames.mc.Gfx.of(raw);
 		Font font = Minecraft.getInstance().font;
 		long now = MinigamesClient.now();
 		float dt = Math.min(0.1f, (now - lastFrame) / 1000f);

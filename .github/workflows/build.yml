@@ -1,0 +1,49 @@
+name: Build
+
+# Compile check for every push to a branch other than main: builds the Fabric 26.3 and Forge 1.20.1
+# jars and runs the headless tests. Publishes nothing; the jars are kept as workflow artifacts.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fabric-26_3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Build
+        working-directory: minigames-mod
+        run: |
+          chmod +x gradlew
+          ./gradlew build updraftSimTest snakeSimTest colorburstTest chatTest themeTest itemTest --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabric-26.3
+          path: minigames-mod/build/libs/*.jar
+
+  forge-1_20_1:
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('minigames-forge/build.gradle') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        working-directory: minigames-forge
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-1.20.1
+          path: minigames-forge/build/libs/*.jar
