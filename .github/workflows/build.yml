@@ -19,6 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
       - name: Build
         working-directory: minigames-mod
         run: |
@@ -37,6 +38,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Build
         run: |
           if [ ! -f minigames-forge/build.gradle ]; then echo "no Forge project yet"; exit 0; fi
@@ -60,6 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Virtual screen
         run: which xvfb-run || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null)
       - name: Run the client
@@ -83,7 +86,7 @@ jobs:
           for f in run/screenshots/*.png; do
             [ -f "$f" ] || continue
             img="$f"
-            if command -v convert > /dev/null; then convert "$f" -quality 85 "$f.jpg" && img="$f.jpg"; fi
+            if command -v ffmpeg > /dev/null; then ffmpeg -loglevel error -y -i "$f" -q:v 4 "$f.jpg" && img="$f.jpg"; fi
             echo "==SHOT $(basename "$f") $(base64 -w0 "$img")"
           done
 
@@ -98,6 +101,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
       - name: Run the client
         working-directory: minigames-mod
         env:
@@ -105,7 +109,9 @@ jobs:
         run: |
           chmod +x gradlew
           # 26.3 renders through OpenGL or Vulkan; give it Mesa's software drivers for both
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri imagemagick > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri > /dev/null
+          # screen grabs use ffmpeg's x11grab (preinstalled on the runner image; install only if missing, never hang on it)
+          command -v ffmpeg > /dev/null || timeout 300 sudo apt-get install -y -qq ffmpeg > /dev/null || true
           Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset &
           export DISPLAY=:99
           mkdir -p run/screenshots
@@ -113,7 +119,7 @@ jobs:
             for i in $(seq 1 2400); do
               if [ -f run/logs/latest.log ]; then
                 grep -o "smoke test: screenshot [a-z0-9-]*" run/logs/latest.log | awk '{print $4}' | while read n; do
-                  [ -f "run/screenshots/minigames-$n.png" ] || import -display :99 -window root "run/screenshots/minigames-$n.png" || true
+                  [ -f "run/screenshots/minigames-$n.png" ] || ffmpeg -loglevel error -f x11grab -video_size 1280x720 -i :99 -frames:v 1 "run/screenshots/minigames-$n.png" || true
                 done
               fi
               sleep 0.4
@@ -134,6 +140,6 @@ jobs:
           for f in run/screenshots/*.png; do
             [ -f "$f" ] || continue
             img="$f"
-            if command -v convert > /dev/null; then convert "$f" -quality 85 "$f.jpg" && img="$f.jpg"; fi
+            if command -v ffmpeg > /dev/null; then ffmpeg -loglevel error -y -i "$f" -q:v 4 "$f.jpg" && img="$f.jpg"; fi
             echo "==SHOT $(basename "$f") $(base64 -w0 "$img")"
           done
