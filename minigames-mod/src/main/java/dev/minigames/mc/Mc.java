@@ -111,13 +111,25 @@ public final class Mc {
 					else if (t == String.class) args[i] = name + ".png";
 					else if (t == int.class) args[i] = 1;
 					else if (t == java.util.function.Consumer.class) args[i] = (java.util.function.Consumer<Object>) msg -> { };
-					else if (t.isInstance(mc.getMainRenderTarget())) args[i] = mc.getMainRenderTarget();
-					else ok = false;
+					else {
+						// the main render target: whatever no-arg Minecraft getter returns this type
+						Object v = null;
+						for (java.lang.reflect.Method g : Minecraft.class.getMethods()) {
+							if (g.getParameterCount() == 0 && !java.lang.reflect.Modifier.isStatic(g.getModifiers()) && t.isAssignableFrom(g.getReturnType())) {
+								v = g.invoke(mc);
+								if (v != null) break;
+							}
+						}
+						if (v == null) ok = false;
+						else args[i] = v;
+					}
 				}
 				if (!ok) continue;
 				m.invoke(null, args);
 				return;
 			}
+			for (java.lang.reflect.Method m : Class.forName("net.minecraft.client.Screenshot").getMethods())
+				MinigamesClient.LOGGER.warn("Minigames: Screenshot method {}", m);
 			MinigamesClient.LOGGER.warn("Minigames: no usable Screenshot.grab for {}", name);
 		} catch (Throwable t) {
 			MinigamesClient.LOGGER.warn("Minigames: screenshot {} failed", name, t);
