@@ -22,6 +22,9 @@ public final class HoldemScreen extends GameScreenBase {
 	private final HoldemSession game;
 	private int raiseTo;
 	private int px, py, pw, ph, fx, fy, fw, fh;
+	/** Short windows: smaller seat boxes, pot and status beside the board instead of above and below. */
+	private boolean compact;
+	private int oh, myh;
 
 	public HoldemScreen(HoldemSession session) {
 		super(session);
@@ -38,6 +41,9 @@ public final class HoldemScreen extends GameScreenBase {
 		fy = py + 36;
 		fw = pw - 24;
 		fh = ph - 36 - 40;
+		compact = fh < 180;
+		oh = compact ? 38 : 50;
+		myh = compact ? 36 : 42;
 	}
 
 	@Override
@@ -65,11 +71,12 @@ public final class HoldemScreen extends GameScreenBase {
 		int rowW = n * sw + (n - 1) * 8;
 		int sx0 = fx + (fw - rowW) / 2, sy = fy + 8;
 		Cards.begin();
-		for (int i = 0; i < others.size(); i++) drawSeatBox(g, others.get(i), sx0 + i * (sw + 8), sy, sw, 50, now, false);
+		for (int i = 0; i < others.size(); i++) drawSeatBox(g, others.get(i), sx0 + i * (sw + 8), sy, sw, oh, now, false);
 
 		// the board and the pot
 		int boardW = 5 * BW + 4 * 5;
-		int bx = fx + (fw - boardW) / 2, by = fy + 70;
+		int myY = fy + fh - myh - 6;
+		int bx = fx + (fw - boardW) / 2, by = compact ? sy + oh + (myY - sy - oh - BH) / 2 : fy + 70;
 		Theme.beginBatch();
 		for (int i = 0; i < 5; i++) {
 			if (i >= game.board().size()) Theme.card(g, bx + i * (BW + 5), by, BW, BH, 3, 0x22000000, 0x332A6B55);
@@ -80,22 +87,24 @@ public final class HoldemScreen extends GameScreenBase {
 		}
 
 		// my seat at the bottom
-		int myY = fy + fh - 48;
-		if (me != null) drawSeatBox(g, me, fx + (fw - 200) / 2, myY, 200, 42, now, true);
+		if (me != null) drawSeatBox(g, me, fx + (fw - 200) / 2, myY, 200, myh, now, true);
 		Cards.flush(g, font);
 		seatTexts(g, others, sx0, sy, sw, now);
 		if (me != null) seatText(g, me, fx + (fw - 200) / 2, myY, 200, now, true);
 
 		String potLine = game.phase() == Phase.BETTING ? "Pot " + game.pot() : "";
-		Theme.textCentered(g, font, potLine, fx + fw / 2, by - 11, Theme.AMBER);
+		int side = (fw - boardW) / 2 - 14;
+		if (compact) Theme.text(g, font, potLine, bx - 10 - font.width(potLine), by + BH / 2 - 4, Theme.AMBER);
+		else Theme.textCentered(g, font, potLine, fx + fw / 2, by - 11, Theme.AMBER);
 		String center = switch (game.phase()) {
 			case WAITING -> "Shuffling up...";
 			case BETTING -> game.isMyTurn() ? "Your turn" : spectating() || me == null ? game.toAct() + " to act" : "Waiting for " + game.toAct();
-			case RESULT -> game.resultLine();
+			case RESULT -> compact ? "Next hand soon" : game.resultLine(); // the action bar has the whole line
 			case OVER -> game.tableWinner().isEmpty() ? "The table closed" : game.tableWinner() + " won the table!";
 		};
 		int ccol = game.phase() == Phase.RESULT || game.phase() == Phase.OVER ? Theme.AMBER : game.isMyTurn() ? Theme.GREEN : FELT_TEXT;
-		Theme.textCentered(g, font, Theme.fit(font, center, fw - 20), fx + fw / 2, by + BH + 6, ccol);
+		if (compact) Theme.text(g, font, Theme.fit(font, center, side), bx + boardW + 10, by + BH / 2 - 4, ccol);
+		else Theme.textCentered(g, font, Theme.fit(font, center, fw - 20), fx + fw / 2, by + BH + 6, ccol);
 
 		drawControls(g, me);
 	}
@@ -113,12 +122,12 @@ public final class HoldemScreen extends GameScreenBase {
 		if (s.name().equalsIgnoreCase(game.button())) {
 			Theme.dot(g, x + w - 9, y + 9, 5, 0xFFF2F2F2);
 		}
-		if (s.bet() > 0) Theme.dot(g, x + w - 9, y + h - 12, 4, ACCENT);
+		if (s.bet() > 0 && !mine) Theme.dot(g, x + w - 9, y + h - (compact ? 10 : 12), 4, ACCENT);
 		Theme.endBatch(g);
 		// cards: my own big and face up; others face down until the showdown
 		List<Integer> cards = s.cards();
-		int cw = mine ? CW : 16, chh = mine ? CH : 22;
-		int cx = mine ? x + w - 2 * cw - 30 : x + 6, cy = mine ? y + (h - chh) / 2 : y + h - chh - 6;
+		int cw = mine ? CW : compact ? 13 : 16, chh = mine ? CH : compact ? 18 : 22;
+		int cx = mine ? x + w - 2 * cw - 30 : x + 6, cy = mine ? y + (h - chh) / 2 : y + h - chh - (compact ? 4 : 6);
 		for (int i = 0; i < cards.size(); i++) {
 			int c = cards.get(i);
 			if (s.folded() && !mine) continue;
@@ -135,17 +144,18 @@ public final class HoldemScreen extends GameScreenBase {
 		if (dealer) Theme.textCentered(g, font, "D", x + w - 9, y + 5, 0xFF15171C);
 		int tx = mine ? x + 8 : x + 6;
 		String name = mine ? "You" : s.name();
-		Theme.text(g, font, Theme.fit(font, name, w - 24), tx, y + 5, s.folded() || s.left() ? Theme.TEXT_FAINT : Theme.TEXT);
+		Theme.text(g, font, Theme.fit(font, name, w - 24), tx, y + (compact && mine ? 4 : 5), s.folded() || s.left() ? Theme.TEXT_FAINT : Theme.TEXT);
 		String status = s.left() ? "left" : s.allin() ? "All in" : s.folded() && s.inHand() ? "Folded" : !s.inHand() && s.stack() == 0 && game.hand() > 0 ? "Out" : s.stack() + " chips";
 		int scol = s.allin() ? Theme.AMBER : Theme.TEXT_DIM;
 		if (mine) {
-			Theme.text(g, font, Theme.fit(font, status, w - 2 * CW - 40), tx, y + 17, scol);
-			if (s.bet() > 0) Theme.text(g, font, "Bet " + s.bet(), tx, y + 28, ACCENT);
+			Theme.text(g, font, Theme.fit(font, status, w - 2 * CW - 40), tx, y + (compact ? 15 : 17), scol);
+			if (s.bet() > 0) Theme.text(g, font, "Bet " + s.bet(), tx, y + (compact ? 26 : 28), ACCENT);
 		} else {
-			Theme.text(g, font, Theme.fit(font, status, w - 50), x + 6 + 2 * 19 + 4, y + 22, scol);
+			int sx = x + 6 + 2 * (compact ? 16 : 19) + 4;
+			Theme.text(g, font, Theme.fit(font, status, x + w - 6 - sx), sx, y + (compact ? 14 : 22), scol);
 			if (s.bet() > 0) {
 				String b = String.valueOf(s.bet());
-				Theme.text(g, font, b, x + w - 16 - font.width(b), y + 50 - 16, ACCENT);
+				Theme.text(g, font, b, x + w - 16 - font.width(b), y + oh - (compact ? 14 : 16), ACCENT);
 			}
 		}
 	}
@@ -184,12 +194,12 @@ public final class HoldemScreen extends GameScreenBase {
 		String call = toCall > 0 ? (toCall >= me.stack() ? "Call all in" : "Call " + toCall) : "Check";
 		button(g, "call", call, x, by, callW, 20, UiScreen.Style.SECONDARY, true, game::checkOrCall);
 		x += callW + gap;
-		button(g, "minus", "-", x, by, minusW, 20, UiScreen.Style.GHOST, canRaise && raiseTo > min, () -> raiseTo = Math.max(min, raiseTo - step));
+		button(g, "minus", "-", x, by, minusW, 20, UiScreen.Style.SECONDARY, canRaise && raiseTo > min, () -> raiseTo = Math.max(min, raiseTo - step));
 		x += minusW + 2;
 		String r = raiseTo >= max ? "All in " + max : (game.currentBet() == 0 ? "Bet " : "Raise to ") + raiseTo;
 		button(g, "raise", Theme.fit(font, r, raiseW - 6), x, by, raiseW, 20, UiScreen.Style.SUCCESS, canRaise, () -> game.raiseTo(raiseTo));
 		x += raiseW + 2;
-		button(g, "plus", "+", x, by, minusW, 20, UiScreen.Style.GHOST, canRaise && raiseTo < max, () -> raiseTo = Math.min(max, raiseTo + step));
+		button(g, "plus", "+", x, by, minusW, 20, UiScreen.Style.SECONDARY, canRaise && raiseTo < max, () -> raiseTo = Math.min(max, raiseTo + step));
 		x += minusW + gap;
 		button(g, "allin", "All in", x, by, allW, 20, UiScreen.Style.PRIMARY, true, game::allIn);
 	}

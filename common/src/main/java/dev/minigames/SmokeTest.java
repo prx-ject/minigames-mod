@@ -142,6 +142,21 @@ public final class SmokeTest {
 			Mc.setScreen(new dev.minigames.ui.HoldemScreen(th));
 		});
 		shot("holdem");
+		step(() -> {
+			// the showdown: everyone still in shows their cards, the winner's hand is named
+			String me = MinigamesState.myName();
+			if (Mc.screen() instanceof dev.minigames.ui.HoldemScreen hs && hs.session() instanceof dev.minigames.game.HoldemSession th) {
+				th.onTable(com.google.gson.JsonParser.parseString(
+						"{\"t\":\"holdem\",\"id\":\"smoke-holdem\",\"hand\":3,\"phase\":\"result\",\"street\":\"river\",\"pot\":0,"
+								+ "\"currentBet\":0,\"minRaise\":10,\"toAct\":\"\",\"button\":\"Alex\",\"turnLeft\":0,"
+								+ "\"board\":[12,49,36,8,3],"
+								+ "\"seats\":[{\"name\":\"" + me + "\",\"stack\":1350,\"bet\":0,\"total\":190,\"inHand\":true,\"cards\":[25,51]},"
+								+ "{\"name\":\"Alex\",\"stack\":1090,\"bet\":0,\"total\":190,\"inHand\":true,\"cards\":[7,20]},"
+								+ "{\"name\":\"Steve\",\"stack\":580,\"bet\":0,\"total\":140,\"folded\":true,\"inHand\":true,\"cards\":[-1,-1]}],"
+								+ "\"result\":{\"showdown\":true,\"winners\":[{\"name\":\"" + me + "\",\"amount\":520,\"hand\":\"Full house\"}]}}").getAsJsonObject());
+			}
+		});
+		shot("holdem-result");
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {
