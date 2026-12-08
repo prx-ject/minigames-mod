@@ -17,6 +17,18 @@ sourceSets {
 	}
 }
 
+// CI screenshot check: opens each screen, logs each step, then quits (see SmokeTest)
+loom {
+	runs {
+		client {
+			if (System.getenv('MINIGAMES_SMOKETEST')) {
+				vmArg '-Dminigames.smoketest=true'
+				programArgs '--width', '1280', '--height', '720'
+			}
+		}
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"

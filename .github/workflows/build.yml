@@ -81,3 +81,47 @@ jobs:
             if command -v convert > /dev/null; then convert "$f" -quality 85 "$f.jpg" && img="$f.jpg"; fi
             echo "==SHOT $(basename "$f") $(base64 -w0 "$img")"
           done
+
+  # The same screenshot check on Fabric 26.3. The screen is captured from outside the game (X display)
+  # each time the check logs a step.
+  fabric-26_3-screens:
+    runs-on: ubuntu-latest
+    needs: fabric-26_3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Run the client
+        working-directory: minigames-mod
+        env:
+          MINIGAMES_SMOKETEST: "1"
+        run: |
+          chmod +x gradlew
+          which Xvfb || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null)
+          Xvfb :99 -screen 0 1280x720x24 &
+          export DISPLAY=:99
+          mkdir -p run/screenshots
+          (
+            for i in $(seq 1 2400); do
+              if [ -f run/logs/latest.log ]; then
+                grep -o "smoke test: screenshot [a-z0-9-]*" run/logs/latest.log | awk '{print $4}' | while read n; do
+                  [ -f "run/screenshots/minigames-$n.png" ] || import -display :99 -window root "run/screenshots/minigames-$n.png" || true
+                done
+              fi
+              sleep 0.4
+            done
+          ) &
+          timeout 900 ./gradlew runClient --no-daemon || echo "client exited with $?"
+      - name: Report
+        if: always()
+        working-directory: minigames-mod
+        run: |
+          echo "== log"; grep -iE "minigames|mixin|exception|error" run/logs/latest.log | grep -v "DEBUG" | head -150 || true
+          for f in run/screenshots/*.png; do
+            [ -f "$f" ] || continue
+            img="$f"
+            if command -v convert > /dev/null; then convert "$f" -quality 85 "$f.jpg" && img="$f.jpg"; fi
+            echo "==SHOT $(basename "$f") $(base64 -w0 "$img")"
+          done
