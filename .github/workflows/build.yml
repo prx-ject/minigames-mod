@@ -105,7 +105,7 @@ jobs:
         run: |
           chmod +x gradlew
           # 26.3 renders through OpenGL or Vulkan; give it Mesa's software drivers for both
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri imagemagick > /dev/null
           Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset &
           export DISPLAY=:99
           mkdir -p run/screenshots
