@@ -13,6 +13,7 @@
 // Casino: each player has one chip wallet on the relay (chips / chips_add), shown as the "casino"
 // leaderboard (top 5). Blackjack tables start from each player's wallet; broke players get 100 chips.
 // Mines (mines_start / mines_pick / mines_cash / mines_resume) is run here, so the mines stay hidden.
+// Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -75,6 +76,15 @@ const CHIP_GAMES = new Set(['blackjack']); // relay matches that start from each
 const MINES_TILES = 25;
 const MINES_HOUSE = 0.99;            // payouts are fair odds less 1%
 const MINES_STALE_MS = 60 * 60_000;  // an untouched game is forfeited after an hour
+// Plinko: 12 rows of pegs, 13 slots. Payouts in tenths, edge to edge (about 99% return each).
+const PLINKO_ROWS = 12;
+const PLINKO_TABLES = {
+  low: half([80, 30, 16, 14, 11, 10, 5]),
+  medium: half([220, 80, 40, 20, 11, 6, 4]),
+  high: half([1100, 210, 70, 25, 8, 2, 2]),
+};
+const PLINKO_MAX_BET = 100_000;
+function half(h) { return [...h, ...h.slice(0, h.length - 1).reverse()]; }
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -907,6 +917,26 @@ function handle(client, msg) {
     case 'chips': {
       // my wallet; a broke wallet is topped back up here (the player isn't mid-hand when asking)
       const e = wallet(client.name);
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
+
+    case 'plinko_drop': {
+      // one ball: the relay picks every bounce, pays out and sends the path so the client can animate it
+      const table = PLINKO_TABLES[msg.risk];
+      if (!table) return fail(client, 'Pick Low, Medium or High');
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > PLINKO_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.bet > e.score) return fail(client, "You don't have that many chips");
+      const path = [];
+      for (let i = 0; i < PLINKO_ROWS; i++) path.push(crypto.randomInt(2));
+      const slot = path.reduce((a, b) => a + b, 0);
+      const payout = Math.floor(msg.bet * table[slot] / 10);
+      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.at = Date.now();
+      saveBoardsSoon();
+      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
+      send(client, { t: 'plinko', seq, bet: msg.bet, risk: msg.risk, path, slot, mult: table[slot] / 10, payout });
       send(client, chipsMsg(e, refillIfBroke(e)));
       break;
     }

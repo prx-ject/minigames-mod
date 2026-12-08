@@ -88,7 +88,18 @@ public final class SmokeTest {
 		step(() -> {
 			MinigamesClient.state().mines().clear();
 			dev.minigames.ui.MinesScreen.preview = false;
+			dev.minigames.ui.PlinkoScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.PlinkoScreen());
+			// three balls from the relay, as it would send them
+			String[] paths = {"[0,1,1,0,1,0,0,1,1,0,1,1]", "[1,1,1,1,0,1,1,1,0,1,1,1]", "[0,0,1,0,0,0,1,0,0,0,0,0]"};
+			for (int i = 0; i < paths.length; i++) {
+				MinigamesClient.state().plinko().onPlinko(com.google.gson.JsonParser.parseString(
+						"{\"t\":\"plinko\",\"seq\":" + (900 + i) + ",\"bet\":10,\"risk\":\"medium\",\"path\":" + paths[i] + ",\"payout\":10}")
+						.getAsJsonObject());
+			}
 		});
+		shot("plinko");
+		step(() -> dev.minigames.ui.PlinkoScreen.preview = false);
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {

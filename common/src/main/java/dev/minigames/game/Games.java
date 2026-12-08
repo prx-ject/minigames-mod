@@ -11,6 +11,7 @@ import dev.minigames.ui.ChessScreen;
 import dev.minigames.ui.ColorburstScreen;
 import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.MinesScreen;
+import dev.minigames.ui.PlinkoScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -121,12 +122,23 @@ public final class Games {
 			},
 			session -> new MinesScreen()));
 
+	/** Casino, solo, like Mines. */
+	public static final MiniGame PLINKO = register(new MiniGame(
+			"plinko",
+			"Plinko",
+			"Drop balls through the pegs",
+			PlinkoScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Plinko is a solo game");
+			},
+			session -> new PlinkoScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT || game == SNAKE || game == MINES;
+		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO;
 	}
 
 	public static MiniGame register(MiniGame game) {
