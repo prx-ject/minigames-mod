@@ -23,7 +23,8 @@ final class BattleshipAi {
 		for (int i = 0; i < N * N; i++) if (shots[i] == BattleshipSession.NONE) free.add(i);
 		if (free.isEmpty()) return 0;
 		if (level == Bots.EASY) return free.get(rnd.nextInt(free.size()));
-		if (level == Bots.MEDIUM) return hunt(shots, sunk, free, rnd);
+		// Medium hunts sensibly but fires a stray shot now and then
+		if (level == Bots.MEDIUM) return rnd.nextFloat() < 0.15f ? free.get(rnd.nextInt(free.size())) : hunt(shots, sunk, free, rnd);
 		return density(shots, sunk, left, free, rnd);
 	}
 

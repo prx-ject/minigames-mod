@@ -180,7 +180,7 @@ public final class Bots {
 			for (int i = 0; i < 9; i++) {
 				if (b[i] == TicTacToeSession.EMPTY) free.add(i);
 			}
-			if (level == EASY || (level == MEDIUM && rnd.nextFloat() < 0.35f)) return free.get(rnd.nextInt(free.size()));
+			if (level == EASY || (level == MEDIUM && rnd.nextFloat() < 0.45f)) return free.get(rnd.nextInt(free.size()));
 			int best = Integer.MIN_VALUE;
 			List<Integer> bests = new ArrayList<>();
 			for (int i : free) {
@@ -234,14 +234,14 @@ public final class Bots {
 				for (int v : col) if (v != 0) filled++;
 			}
 			int me = s.myDisc(), them = s.theirDisc();
-			int depth = new int[] {2, 5, 8}[bot.level];
+			int depth = new int[] {2, 4, 8}[bot.level];
 			// Hard looks further once the board fills up, where Connect 4's long parity traps decide games
 			int empty = Connect4Session.COLS * Connect4Session.ROWS - filled;
 			if (bot.level == HARD && empty <= 22) depth = Math.max(depth, Math.min(empty, 12));
 			final int searchDepth = depth;
 			Random rnd = bot.rnd;
 			bot.want("move" + s.roundStartedAt() + ":" + filled, bot.thinkTime(500, 1100), () -> {
-				int col = Connect4Ai.best(b, me, them, searchDepth, rnd, bot.level == EASY ? 0.25f : 0f);
+				int col = Connect4Ai.best(b, me, them, searchDepth, rnd, bot.level == EASY ? 0.25f : bot.level == MEDIUM ? 0.08f : 0f);
 				return () -> s.play(col);
 			});
 		}

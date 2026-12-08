@@ -108,7 +108,7 @@ final class ChessAi {
 		if (legal.size() == 1) return legal.get(0);
 		return switch (level) {
 			case Bots.EASY -> new ChessAi(Long.MAX_VALUE, false, history).root(pos, legal, 1, rnd, 90);
-			case Bots.MEDIUM -> new ChessAi(Long.MAX_VALUE, true, history).root(pos, legal, 3, rnd, 8);
+			case Bots.MEDIUM -> new ChessAi(Long.MAX_VALUE, true, history).root(pos, legal, 3, rnd, 25);
 			default -> {
 				ChessAi ai = new ChessAi(System.nanoTime() + HARD_BUDGET_NS, true, history);
 				Move best = ai.root(pos, legal, 2, rnd, 0);

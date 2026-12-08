@@ -129,7 +129,7 @@ final class WordweaveAi {
 			case Bots.HARD -> scored.get(0).move();
 			case Bots.MEDIUM -> {
 				List<Scored> good = new ArrayList<>();
-				for (Scored s : scored) if (s.score() >= best * 0.6 && s.score() <= best * 0.9) good.add(s);
+				for (Scored s : scored) if (s.score() >= best * 0.5 && s.score() <= best * 0.8) good.add(s);
 				yield (good.isEmpty() ? scored.get(Math.min(scored.size() - 1, scored.size() / 8)) : good.get(rnd.nextInt(good.size()))).move();
 			}
 			default -> {
