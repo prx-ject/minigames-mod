@@ -16,6 +16,7 @@
 // Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
 // Slots (slots_spin / slots_info): the relay spins, and keeps a shared jackpot in casino.json.
 // Roulette (roulette_join / _bet / _clear / _leave): one shared table, everyone bets on the same spin.
+// Texas Hold'em ('holdem' matches, holdem_act): the relay deals and runs the table; stacks come from wallets.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -103,6 +104,13 @@ const ROULETTE_BET_MS = parseInt(process.env.ROULETTE_BET_MS || '15000', 10);
 const ROULETTE_SPIN_MS = parseInt(process.env.ROULETTE_SPIN_MS || '6500', 10);
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const ROULETTE_MAX_BETS = 40;        // per player per spin
+// Texas Hold'em: the relay deals (each player only ever gets their own cards), runs the betting and
+// splits the pots. Each player buys in from their wallet and gets their stack back when they leave.
+const HOLDEM_BUYIN = 1000;
+const HOLDEM_SB = 5, HOLDEM_BB = 10;
+const HOLDEM_TURN_MS = parseInt(process.env.HOLDEM_TURN_MS || '30000', 10);
+const HOLDEM_NEXT_MS = parseInt(process.env.HOLDEM_NEXT_MS || '5000', 10);
+const HOLDEM_HANDS = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
@@ -423,6 +431,350 @@ function rouletteLeave(client) {
   broadcastRoulette();
 }
 
+// ---------- texas hold'em ----------
+// Cards are 0-51: rank = c % 13 (0 = two ... 12 = ace), suit = floor(c / 13).
+
+/** A 5-card hand as a sortable number: category, then the ranks that break ties. */
+function score5(cards) {
+  const ranks = cards.map(c => c % 13).sort((a, b) => b - a);
+  const flush = cards.every(c => Math.floor(c / 13) === Math.floor(cards[0] / 13));
+  const uniq = [...new Set(ranks)];
+  let straightHigh = -1;
+  if (uniq.length === 5) {
+    if (uniq[0] - uniq[4] === 4) straightHigh = uniq[0];
+    else if (uniq[0] === 12 && uniq[1] === 3) straightHigh = 3; // A-2-3-4-5
+  }
+  const counts = new Map();
+  for (const r of ranks) counts.set(r, (counts.get(r) || 0) + 1);
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  const shape = groups.map(g => g[1]).join('');
+  let cat;
+  let order = groups.map(g => g[0]);
+  if (straightHigh >= 0 && flush) { cat = 8; order = [straightHigh]; }
+  else if (shape === '41') cat = 7;
+  else if (shape === '32') cat = 6;
+  else if (flush) { cat = 5; order = ranks; }
+  else if (straightHigh >= 0) { cat = 4; order = [straightHigh]; }
+  else if (shape === '311') cat = 3;
+  else if (shape === '221') cat = 2;
+  else if (shape === '2111') cat = 1;
+  else { cat = 0; order = ranks; }
+  let v = cat;
+  for (let i = 0; i < 5; i++) v = v * 13 + (order[i] ?? 0);
+  return v;
+}
+
+/** The best 5 of up to 7 cards: {score, cat}. */
+function bestHand(cards) {
+  let best = -1;
+  const n = cards.length;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    const five = cards.filter((_, i) => i !== a && i !== b);
+    if (n === 7) { const sc = score5(five); if (sc > best) best = sc; }
+  }
+  if (n === 5) best = score5(cards);
+  if (n === 6) for (let a = 0; a < 6; a++) { const sc = score5(cards.filter((_, i) => i !== a)); if (sc > best) best = sc; }
+  return { score: best, cat: Math.floor(best / 13 ** 5) };
+}
+
+function holdemNew(session) {
+  const seats = session.players.map(p => {
+    const e = wallet(p.name);
+    const refilled = refillIfBroke(e);
+    const stack = Math.min(e.score, HOLDEM_BUYIN);
+    e.score -= stack;
+    e.at = Date.now();
+    send(p, chipsMsg(e, refilled));
+    return { name: p.name, stack, hole: [], bet: 0, total: 0, folded: true, allin: false, acted: false, left: false, inHand: false, show: false };
+  });
+  saveBoardsSoon();
+  session.holdem = {
+    seats, button: crypto.randomInt(seats.length), hand: 0, phase: 'waiting', street: '', board: [], deck: [],
+    currentBet: 0, minRaise: HOLDEM_BB, toAct: -1, turnEndsAt: 0, timer: null, result: null, startCount: seats.length,
+  };
+  session.holdem.timer = setTimeout(() => holdemDeal(session), 1500);
+}
+
+function holdemSeat(h, name) {
+  return h.seats.find(s => s.name.toLowerCase() === name.toLowerCase());
+}
+
+function holdemNext(h, from, pred) {
+  const n = h.seats.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (from + k) % n;
+    if (pred(h.seats[i])) return i;
+  }
+  return -1;
+}
+
+function holdemPut(s, amount) {
+  const n = Math.max(0, Math.min(amount, s.stack));
+  s.stack -= n;
+  s.bet += n;
+  s.total += n;
+  if (s.stack === 0) s.allin = true;
+}
+
+function holdemDeal(session) {
+  const h = session.holdem;
+  if (!h || !sessions.has(session.id)) return;
+  clearTimeout(h.timer);
+  const able = h.seats.filter(s => !s.left && s.stack > 0);
+  if (able.length < 2) return holdemFinish(session);
+  h.hand++;
+  h.deck = shuffle([...Array(52).keys()]);
+  h.board = [];
+  h.result = null;
+  for (const s of h.seats) {
+    s.inHand = !s.left && s.stack > 0;
+    s.folded = !s.inHand;
+    s.hole = s.inHand ? [h.deck.pop(), h.deck.pop()] : [];
+    s.bet = 0; s.total = 0; s.allin = false; s.acted = false; s.show = false;
+  }
+  h.button = holdemNext(h, h.button, s => s.inHand);
+  const headsUp = able.length === 2;
+  const sb = headsUp ? h.button : holdemNext(h, h.button, s => s.inHand);
+  const bb = holdemNext(h, sb, s => s.inHand);
+  holdemPut(h.seats[sb], HOLDEM_SB);
+  holdemPut(h.seats[bb], HOLDEM_BB);
+  h.sb = sb; h.bb = bb;
+  h.currentBet = HOLDEM_BB;
+  h.minRaise = HOLDEM_BB;
+  h.street = 'preflop';
+  h.phase = 'betting';
+  h.toAct = bb;
+  holdemAdvance(session, true);
+}
+
+/** Moves the hand on after an action (or the blinds): next player, next street, or the showdown. */
+function holdemAdvance(session, fromBlinds) {
+  const h = session.holdem;
+  clearTimeout(h.timer);
+  const live = h.seats.filter(s => s.inHand && !s.folded);
+  if (live.length === 1) return holdemEndHand(session, false);
+  const canAct = live.filter(s => !s.allin);
+  const roundDone = canAct.every(s => s.acted && s.bet === h.currentBet) || (canAct.length <= 1 && canAct.every(s => s.bet >= h.currentBet));
+  if (!roundDone || fromBlinds && canAct.length > 1) {
+    const next = holdemNext(h, h.toAct, s => s.inHand && !s.folded && !s.allin && (!s.acted || s.bet < h.currentBet));
+    if (next >= 0) {
+      h.toAct = next;
+      h.turnEndsAt = Date.now() + HOLDEM_TURN_MS;
+      h.timer = setTimeout(() => holdemTimeout(session, next), HOLDEM_TURN_MS);
+      return holdemBroadcast(session);
+    }
+  }
+  // the betting round is over: next street
+  for (const s of h.seats) { s.bet = 0; s.acted = false; }
+  h.currentBet = 0;
+  h.minRaise = HOLDEM_BB;
+  const deal = n => { for (let i = 0; i < n; i++) h.board.push(h.deck.pop()); };
+  if (h.street === 'preflop') { h.street = 'flop'; deal(3); }
+  else if (h.street === 'flop') { h.street = 'turn'; deal(1); }
+  else if (h.street === 'turn') { h.street = 'river'; deal(1); }
+  else return holdemEndHand(session, true);
+  if (canAct.length <= 1) {
+    // everyone (or all but one) is all in: run the board out
+    h.toAct = -1;
+    holdemBroadcast(session);
+    h.timer = setTimeout(() => holdemAdvance(session, false), 1200);
+    return;
+  }
+  h.toAct = h.button;
+  const next = holdemNext(h, h.button, s => s.inHand && !s.folded && !s.allin);
+  h.toAct = next;
+  h.turnEndsAt = Date.now() + HOLDEM_TURN_MS;
+  h.timer = setTimeout(() => holdemTimeout(session, next), HOLDEM_TURN_MS);
+  holdemBroadcast(session);
+}
+
+function holdemTimeout(session, seat) {
+  const h = session.holdem;
+  if (!h || h.phase !== 'betting' || h.toAct !== seat) return;
+  const s = h.seats[seat];
+  if (s.bet >= h.currentBet) s.acted = true;
+  else s.folded = true;
+  holdemAdvance(session, false);
+}
+
+function holdemAct(session, client, msg) {
+  const h = session.holdem;
+  if (!h || h.phase !== 'betting') return fail(client, 'Wait for the next hand');
+  const i = h.seats.findIndex(s => s.name.toLowerCase() === client.name.toLowerCase());
+  if (i < 0 || i !== h.toAct) return fail(client, "It isn't your turn");
+  const s = h.seats[i];
+  const toCall = h.currentBet - s.bet;
+  switch (msg.action) {
+    case 'fold': s.folded = true; break;
+    case 'check':
+      if (toCall > 0) return fail(client, `You need to call ${toCall}`);
+      break;
+    case 'call': holdemPut(s, toCall); break;
+    case 'raise': {
+      // amount: what my bet on this street becomes
+      const to = msg.amount;
+      if (!Number.isInteger(to)) return fail(client, 'Bad raise');
+      const max = s.bet + s.stack;
+      if (to > max) return fail(client, "You don't have that many chips");
+      if (to < h.currentBet + h.minRaise && to < max) return fail(client, `Raise to at least ${h.currentBet + h.minRaise}`);
+      if (to <= h.currentBet) return fail(client, 'That is not a raise');
+      const size = to - h.currentBet;
+      holdemPut(s, to - s.bet);
+      if (size >= h.minRaise) {
+        h.minRaise = size;
+        for (const o of h.seats) if (o !== s) o.acted = false;
+      }
+      h.currentBet = to;
+      break;
+    }
+    case 'allin': {
+      const to = s.bet + s.stack;
+      holdemPut(s, s.stack);
+      if (to > h.currentBet) {
+        const size = to - h.currentBet;
+        if (size >= h.minRaise) {
+          h.minRaise = size;
+          for (const o of h.seats) if (o !== s) o.acted = false;
+        }
+        h.currentBet = to;
+      }
+      break;
+    }
+    default: return fail(client, 'Bad action');
+  }
+  s.acted = true;
+  holdemAdvance(session, false);
+}
+
+/** Pays the pots: side pots for all-ins, split ties evenly (odd chips to the first winner after the button). */
+function holdemEndHand(session, showdown) {
+  const h = session.holdem;
+  clearTimeout(h.timer);
+  for (const s of h.seats) s.bet = 0;
+  const live = h.seats.filter(s => s.inHand && !s.folded);
+  const won = new Map();
+  const handOf = new Map();
+  if (!showdown || live.length === 1) {
+    const total = h.seats.reduce((a, s) => a + s.total, 0);
+    live[0].stack += total;
+    won.set(live[0].name, total);
+  } else {
+    for (const s of live) handOf.set(s, bestHand([...s.hole, ...h.board]));
+    const levels = [...new Set(live.map(s => s.total))].sort((a, b) => a - b);
+    // chips folded players put in above every live player's total go to the top level
+    const most = Math.max(...h.seats.map(s => s.total));
+    if (most > levels[levels.length - 1]) levels[levels.length - 1] = most;
+    let prev = 0;
+    for (const lvl of levels) {
+      let pot = 0;
+      for (const s of h.seats) pot += Math.max(0, Math.min(s.total, lvl) - prev);
+      const eligible = live.filter(s => s.total >= Math.min(lvl, Math.max(...live.map(x => x.total))));
+      prev = lvl;
+      if (!pot || !eligible.length) continue;
+      const top = Math.max(...eligible.map(s => handOf.get(s).score));
+      const winners = eligible.filter(s => handOf.get(s).score === top);
+      // order winners from the first seat after the button
+      winners.sort((a, b) => ((h.seats.indexOf(a) - h.button - 1 + h.seats.length) % h.seats.length) - ((h.seats.indexOf(b) - h.button - 1 + h.seats.length) % h.seats.length));
+      const share = Math.floor(pot / winners.length);
+      let rest = pot - share * winners.length;
+      for (const w of winners) {
+        const amt = share + (rest-- > 0 ? 1 : 0);
+        w.stack += amt;
+        won.set(w.name, (won.get(w.name) || 0) + amt);
+      }
+    }
+    for (const s of live) s.show = true;
+  }
+  h.phase = 'result';
+  h.toAct = -1;
+  h.result = {
+    showdown: showdown && live.length > 1,
+    winners: [...won.entries()].map(([name, amount]) => {
+      const s = holdemSeat(h, name);
+      const hd = handOf.get(s);
+      return { name, amount, hand: hd ? HOLDEM_HANDS[hd.cat] : null };
+    }),
+  };
+  holdemBroadcast(session);
+  h.timer = setTimeout(() => holdemDeal(session), HOLDEM_NEXT_MS);
+}
+
+/** Cashes a seat's stack out to its wallet. */
+function holdemCashOut(s) {
+  if (s.stack <= 0) return;
+  const e = wallet(s.name);
+  e.score = Math.min(2_000_000_000, e.score + s.stack);
+  e.at = Date.now();
+  s.stack = 0;
+  saveBoardsSoon();
+  const c = findPlayer(s.name);
+  if (c) send(c, chipsMsg(e, false));
+}
+
+/** The table is over (one player has every chip, or everyone left): everyone cashes out. */
+function holdemFinish(session) {
+  const h = session.holdem;
+  if (!h || h.phase === 'over') return;
+  clearTimeout(h.timer);
+  const winner = h.seats.filter(s => !s.left && s.stack > 0);
+  h.phase = 'over';
+  h.toAct = -1;
+  h.result = { ...(h.result || {}), tableWinner: winner.length === 1 ? winner[0].name : null };
+  holdemBroadcast(session);
+  for (const s of h.seats) holdemCashOut(s);
+  if (winner.length === 1 && h.startCount >= 2) {
+    const out = { t: 'chat', id: newId(), from: winner[0].name, at: Date.now(), text: `${winner[0].name} won a Texas Hold'em table`, kind: 'win' };
+    chatLog.push(out);
+    if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+    saveChatSoon();
+    for (const c of players.values()) send(c, out);
+  }
+}
+
+/** A player leaves: they fold any hand they're in and take their stack back to their wallet. */
+function holdemLeave(session, client) {
+  const h = session.holdem;
+  if (!h) return;
+  const s = holdemSeat(h, client.name);
+  if (!s || s.left) return;
+  s.left = true;
+  const wasTurn = h.phase === 'betting' && h.seats[h.toAct] === s;
+  if (h.phase === 'betting' && s.inHand && !s.folded) s.folded = true;
+  holdemCashOut(s);
+  if (h.phase === 'over') return;
+  const able = h.seats.filter(x => !x.left && (x.stack > 0 || x.inHand && !x.folded));
+  if (h.phase === 'betting' && (wasTurn || h.seats.filter(x => x.inHand && !x.folded).length <= 1)) holdemAdvance(session, false);
+  else holdemBroadcast(session);
+  if (able.length < 2 && h.phase !== 'betting') holdemFinish(session);
+}
+
+function holdemPublic(session, forName) {
+  const h = session.holdem;
+  const me = forName ? holdemSeat(h, forName) : null;
+  const out = {
+    t: 'holdem', id: session.id, hand: h.hand, phase: h.phase, street: h.street, board: h.board,
+    pot: h.phase === 'betting' ? h.seats.reduce((a, s) => a + s.total, 0) : 0, currentBet: h.currentBet, minRaise: h.minRaise,
+    toAct: h.toAct >= 0 ? h.seats[h.toAct].name : null, turnLeft: h.toAct >= 0 ? Math.max(0, h.turnEndsAt - Date.now()) : 0,
+    button: h.seats[h.button] ? h.seats[h.button].name : null, sb: HOLDEM_SB, bb: HOLDEM_BB,
+    seats: h.seats.map(s => ({
+      name: s.name, stack: s.stack, bet: s.bet, total: s.total, folded: s.folded, allin: s.allin, left: s.left, inHand: s.inHand,
+      cards: s.show || (me === s) ? s.hole : s.hole.length ? [-1, -1] : [],
+    })),
+    result: h.result,
+  };
+  if (me && h.phase === 'betting') {
+    out.you = { toCall: Math.max(0, Math.min(h.currentBet - me.bet, me.stack)), minRaiseTo: h.currentBet + h.minRaise, maxRaiseTo: me.bet + me.stack };
+  }
+  return out;
+}
+
+function holdemBroadcast(session) {
+  if (!session.holdem) return;
+  for (const p of session.players) send(p, holdemPublic(session, p.name));
+  const pub = holdemPublic(session, null);
+  for (const sp of session.spectators) send(sp, pub);
+}
+
 /** Starting chips for each player of a chip game (broke players get topped up first). */
 function startChips(seated) {
   const out = {};
@@ -626,6 +978,12 @@ const recentSessions = new Map();
 
 function endSession(session, reason, leaver) {
   if (!sessions.delete(session.id)) return;
+  if (session.holdem) {
+    // whoever is still seated takes their stack home
+    clearTimeout(session.holdem.timer);
+    session.holdem.phase = 'over';
+    for (const s of session.holdem.seats) holdemCashOut(s);
+  }
   session.endedAt = Date.now();
   recentSessions.set(session.id, session);
   for (const p of session.players) {
@@ -643,6 +1001,7 @@ function endSession(session, reason, leaver) {
 
 /** A player leaves a session: group matches go on while 2 or more remain. */
 function leaveSession(session, client, reason) {
+  holdemLeave(session, client);
   if (session.group && session.players.length > 2) {
     session.players = session.players.filter(p => p !== client);
     client.sessions.delete(session.id);
@@ -886,6 +1245,7 @@ function handle(client, msg) {
         const opp = p === pair[0] ? pair[1] : pair[0];
         send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first, ...(session.chips ? { chips: session.chips } : {}) });
       }
+      if (inv.game === 'holdem') holdemNew(session);
       log(`session ${id} (${inv.game}) started: ${pair[0].name} vs ${pair[1].name}`);
       break;
     }
@@ -968,6 +1328,7 @@ function handle(client, msg) {
         send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id,
           ...(session.chips ? { chips: session.chips } : {}) });
       }
+      if (lobby.game === 'holdem') holdemNew(session);
       log(`session ${id} (${lobby.game}) started: ${names.join(', ')}`);
       break;
     }
@@ -1086,6 +1447,13 @@ function handle(client, msg) {
       // my wallet; a broke wallet is topped back up here (the player isn't mid-hand when asking)
       const e = wallet(client.name);
       send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
+
+    case 'holdem_act': {
+      const session = sessions.get(msg.id);
+      if (!session || !session.holdem || !session.players.includes(client)) return fail(client, 'That table has closed');
+      holdemAct(session, client, msg);
       break;
     }
 
@@ -1282,6 +1650,7 @@ function handle(client, msg) {
       });
       for (const m of session.log) send(client, { ...m, replay: true });
       send(client, { t: 'spectate_live', id: session.id });
+      if (session.holdem) send(client, holdemPublic(session, null));
       sendSpectators(session);
       log(`${client.name} is watching ${session.id} (${session.game})`);
       break;

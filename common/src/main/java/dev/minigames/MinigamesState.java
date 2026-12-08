@@ -597,6 +597,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "slots" -> slots.onSpin(msg);
 			case "slots_info" -> slots.onInfo(msg);
 			case "roulette" -> roulette.onRoulette(msg);
+			case "holdem" -> {
+				GameSession hs = sessions.get(str(msg, "id"));
+				if (hs instanceof dev.minigames.game.HoldemSession h) h.onTable(msg);
+			}
 			default -> {
 			}
 		}
@@ -621,7 +625,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 		if (players.isEmpty()) return;
 		String first = str(msg, "first");
 		GameSession.Info info;
-		boolean seatGame = game == Games.WORDWEAVE || game == Games.BLACKJACK || game == Games.COLORBURST || players.size() > 2;
+		boolean seatGame = game == Games.WORDWEAVE || game == Games.BLACKJACK || game == Games.COLORBURST || game == Games.HOLDEM
+				|| players.size() > 2;
 		if (seatGame) {
 			if (players.size() == 2 && !first.isEmpty() && players.get(1).equalsIgnoreCase(first)) {
 				players = List.of(players.get(1), players.get(0)); // a 1-on-1 game's starter sits first
@@ -666,7 +671,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		if (!isShowing(s)) notify(who + " wants a rematch", s.game().name(), s.game().accent());
 	}
 
-	private static boolean isShowing(GameSession s) {
+	public static boolean isShowing(GameSession s) {
 		Screen screen = dev.minigames.mc.Mc.screen();
 		return screen instanceof GameScreenBase g && g.session() == s;
 	}

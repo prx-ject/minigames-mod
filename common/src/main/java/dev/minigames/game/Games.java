@@ -14,6 +14,7 @@ import dev.minigames.ui.MinesScreen;
 import dev.minigames.ui.PlinkoScreen;
 import dev.minigames.ui.SlotsScreen;
 import dev.minigames.ui.RouletteScreen;
+import dev.minigames.ui.HoldemScreen;
 import dev.minigames.ui.Connect4Screen;
 import dev.minigames.ui.RpsScreen;
 import dev.minigames.ui.TicTacToeScreen;
@@ -156,6 +157,15 @@ public final class Games {
 				throw new IllegalStateException("Roulette has no matches");
 			},
 			session -> new RouletteScreen()));
+
+	/** Casino, group: 2 to 4 players at one table; each buys in from their wallet and cashes out on leaving. */
+	public static final MiniGame HOLDEM = register(new MiniGame(
+			"holdem",
+			"Texas Hold'em",
+			"Play poker with friends' chips",
+			HoldemScreen.ACCENT,
+			HoldemSession::new,
+			session -> new HoldemScreen((HoldemSession) session)));
 
 	private Games() {
 	}

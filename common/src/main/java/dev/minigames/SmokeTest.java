@@ -126,6 +126,22 @@ public final class SmokeTest {
 		});
 		shot("roulette");
 		step(() -> dev.minigames.ui.RouletteScreen.preview = false);
+		step(() -> {
+			// a Hold'em table on the turn, my move, as the relay would send it (others' cards hidden)
+			String me = MinigamesState.myName();
+			dev.minigames.game.HoldemSession th = (dev.minigames.game.HoldemSession) Games.HOLDEM.sessions().apply(
+					dev.minigames.game.GameSession.Info.group(Games.HOLDEM, "smoke-holdem", me, List.of(me, "Alex", "Steve")));
+			th.onTable(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"holdem\",\"id\":\"smoke-holdem\",\"hand\":3,\"phase\":\"betting\",\"street\":\"turn\",\"pot\":340,"
+							+ "\"currentBet\":60,\"minRaise\":60,\"toAct\":\"" + me + "\",\"button\":\"Alex\",\"turnLeft\":24000,"
+							+ "\"board\":[12,49,36,8],"
+							+ "\"seats\":[{\"name\":\"" + me + "\",\"stack\":870,\"bet\":0,\"total\":70,\"inHand\":true,\"cards\":[25,51]},"
+							+ "{\"name\":\"Alex\",\"stack\":1210,\"bet\":60,\"total\":130,\"inHand\":true,\"cards\":[-1,-1]},"
+							+ "{\"name\":\"Steve\",\"stack\":580,\"bet\":0,\"total\":140,\"folded\":true,\"inHand\":true,\"cards\":[-1,-1]}],"
+							+ "\"you\":{\"toCall\":60,\"minRaiseTo\":120,\"maxRaiseTo\":870}}").getAsJsonObject());
+			Mc.setScreen(new dev.minigames.ui.HoldemScreen(th));
+		});
+		shot("holdem");
 
 		// in a world: the HUD pieces, James Mode and the chat switch
 		STEPS.add(() -> {

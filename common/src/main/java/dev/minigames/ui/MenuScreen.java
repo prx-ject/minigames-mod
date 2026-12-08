@@ -345,7 +345,8 @@ public final class MenuScreen extends UiScreen {
 
 	/** Games that can be played by up to 4 people (Battleship only in its 2v2 mode). */
 	private boolean isGroupGame() {
-		return selectedGame == Games.WORDWEAVE || selectedGame == Games.BLACKJACK || selectedGame == Games.COLORBURST || isTeamBattleship();
+		return selectedGame == Games.WORDWEAVE || selectedGame == Games.BLACKJACK || selectedGame == Games.COLORBURST || selectedGame == Games.HOLDEM
+				|| isTeamBattleship();
 	}
 
 	/** 2v2 Battleship: always exactly 3 invitees. */
@@ -398,7 +399,7 @@ public final class MenuScreen extends UiScreen {
 		boolean team = isTeamBattleship();
 		if (n == 0) {
 			String tip = team ? "Add 3 players: 2v2 needs four"
-					: selectedGame == Games.BLACKJACK ? "Add 1 to 3 players for the table" : "Add up to 3 players to play together";
+					: selectedGame == Games.BLACKJACK || selectedGame == Games.HOLDEM ? "Add 1 to 3 players for the table" : "Add up to 3 players to play together";
 			Theme.text(g, font, Theme.fit(font, tip, w), x + 2, y + 5, Theme.TEXT_FAINT);
 			return;
 		}
@@ -793,6 +794,8 @@ public final class MenuScreen extends UiScreen {
 			SlotsScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.ROULETTE) {
 			RouletteScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
+		} else if (game == Games.HOLDEM) {
+			HoldemScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -1071,6 +1074,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.PLINKO) return "PL";
 		if (game == Games.SLOTS) return "SL";
 		if (game == Games.ROULETTE) return "RO";
+		if (game == Games.HOLDEM) return "TH";
 		return game.name();
 	}
 
