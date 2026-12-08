@@ -230,23 +230,27 @@ public final class RouletteScreen extends UiScreen {
 			if (win) Theme.card(g, c.x(), c.y(), c.w(), c.h(), 2, 0x00000000, Theme.AMBER);
 			bottom = Math.max(bottom, c.y() + c.h());
 		}
-		// chips: mine as a chip, friends as small dots
+		// chips: mine as a chip, friends as small dots in the corner (over my chip)
 		for (Cell c : cells) {
-			int mine = 0, k = 0;
+			int mine = 0;
 			for (Bet b : r.bets()) {
 				if (!b.kind().equals(c.kind()) || (b.value() != c.value() && c.value() >= 0)) continue;
-				if (b.name().equalsIgnoreCase(me)) {
-					mine += b.amount();
-				} else {
-					Theme.dot(g, c.x() + c.w() - 3 - k * 4, c.y() + 3, 1, friendColor(b.name()));
-					k++;
-				}
+				if (b.name().equalsIgnoreCase(me)) mine += b.amount();
 			}
 			if (mine > 0) {
 				int cr = Math.max(4, Math.min(6, c.h() / 2 - 1));
 				int col = CHIP_COLORS[chipFor(mine)];
 				Theme.dot(g, c.x() + c.w() / 2, c.y() + c.h() / 2, cr, Theme.lerp(col, 0xFFFFFFFF, 0.6f));
 				Theme.dot(g, c.x() + c.w() / 2, c.y() + c.h() / 2, cr - 1, col);
+			}
+		}
+		for (Cell c : cells) {
+			int k = 0;
+			for (Bet b : r.bets()) {
+				if (!b.kind().equals(c.kind()) || (b.value() != c.value() && c.value() >= 0) || b.name().equalsIgnoreCase(me)) continue;
+				Theme.dot(g, c.x() + c.w() - 4 - k * 5, c.y() + 4, 2, 0xFF0B0D10);
+				Theme.dot(g, c.x() + c.w() - 4 - k * 5, c.y() + 4, 1, friendColor(b.name()));
+				k++;
 			}
 		}
 		Theme.endBatch(g);
@@ -365,7 +369,7 @@ public final class RouletteScreen extends UiScreen {
 			clickable(ccx - rr, ccy - rr, rr * 2, rr * 2, () -> chipIdx = idx);
 		}
 		y += rr * 2 + 8;
-		button(g, "clear", "Take back my bets", x, y, w, 18, UiScreen.Style.GHOST, mine > 0 && r.phase() == Roulette.Phase.BETTING, r::clear);
+		button(g, "clear", "Take back my bets", x, y, w, 18, UiScreen.Style.SECONDARY, mine > 0 && r.phase() == Roulette.Phase.BETTING, r::clear);
 		y += 26;
 
 		// who's at the table and what they have on it
