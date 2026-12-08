@@ -30,12 +30,12 @@ public final class Entry implements ClientModInitializer {
 		ChatSwitch.init();
 		// "/show [message]": show the held item in Minigames chat (a client command, so it works in any chat mode)
 		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
-				net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("show")
+				net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("show")
 						.executes(ctx -> {
 							ItemShare.showCommand(null);
 							return 1;
 						})
-						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
+						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
 								.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
 								.executes(ctx -> {
 									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
