@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 
 import dev.minigames.MinigamesClient;
 import dev.minigames.chat.Emojis;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import dev.minigames.mc.Gfx;
 import dev.minigames.mc.Tex;
 
 /**
@@ -54,14 +54,14 @@ public final class EmojiAtlas {
 		BATCH.clear();
 	}
 
-	public static void end(GuiGraphicsExtractor g) {
+	public static void end(Gfx g) {
 		batching = false;
 		if (!BATCH.isEmpty() && ensure()) BATCH.flush(g, texture);
 		BATCH.clear();
 	}
 
 	/** Draws emoji `index` with its top left at (x, y), size x size GUI units. */
-	public static void draw(GuiGraphicsExtractor g, int index, float x, float y, float size) {
+	public static void draw(Gfx g, int index, float x, float y, float size) {
 		if (index < 0 || index >= Emojis.count() || !ensure()) return;
 		float u0 = (index % COLS) * CELL / (float) texW, v0 = (index / COLS) * CELL / (float) texH;
 		float u1 = u0 + Emojis.SIZE / (float) texW, v1 = v0 + Emojis.SIZE / (float) texH;
