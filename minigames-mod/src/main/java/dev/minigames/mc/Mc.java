@@ -93,9 +93,35 @@ public final class Mc {
 		return null;
 	}
 
-	/** The CI screenshot check only takes screenshots on the Forge build so far. */
+	/**
+	 * Saves a screenshot of the last frame to screenshots/name.png (the CI screenshot check only).
+	 * Found by reflection so a change to Screenshot.grab's parameters can't break the normal build.
+	 */
 	public static void screenshot(String name) {
-		MinigamesClient.LOGGER.info("Minigames: no screenshot support on this build ({})", name);
+		Minecraft mc = Minecraft.getInstance();
+		try {
+			for (java.lang.reflect.Method m : Class.forName("net.minecraft.client.Screenshot").getMethods()) {
+				if (!m.getName().equals("grab") || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+				Class<?>[] types = m.getParameterTypes();
+				Object[] args = new Object[types.length];
+				boolean ok = true;
+				for (int i = 0; i < types.length && ok; i++) {
+					Class<?> t = types[i];
+					if (t == java.io.File.class) args[i] = mc.gameDirectory;
+					else if (t == String.class) args[i] = name + ".png";
+					else if (t == int.class) args[i] = 1;
+					else if (t == java.util.function.Consumer.class) args[i] = (java.util.function.Consumer<Object>) msg -> { };
+					else if (t.isInstance(mc.getMainRenderTarget())) args[i] = mc.getMainRenderTarget();
+					else ok = false;
+				}
+				if (!ok) continue;
+				m.invoke(null, args);
+				return;
+			}
+			MinigamesClient.LOGGER.warn("Minigames: no usable Screenshot.grab for {}", name);
+		} catch (Throwable t) {
+			MinigamesClient.LOGGER.warn("Minigames: screenshot {} failed", name, t);
+		}
 	}
 
 	/** The CI screenshot check's throwaway world: not done on this build yet. */

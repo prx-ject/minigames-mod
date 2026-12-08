@@ -110,21 +110,9 @@ jobs:
           chmod +x gradlew
           # 26.3 renders through OpenGL or Vulkan; give it Mesa's software drivers for both
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri > /dev/null
-          # screen grabs use ffmpeg's x11grab (preinstalled on the runner image; install only if missing, never hang on it)
-          command -v ffmpeg > /dev/null || timeout 300 sudo apt-get install -y -qq ffmpeg > /dev/null || true
           Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset &
           export DISPLAY=:99
-          mkdir -p run/screenshots
-          (
-            for i in $(seq 1 2400); do
-              if [ -f run/logs/latest.log ]; then
-                grep -o "smoke test: screenshot [a-z0-9-]*" run/logs/latest.log | awk '{print $4}' | while read n; do
-                  [ -f "run/screenshots/minigames-$n.png" ] || ffmpeg -nostdin -loglevel error -f x11grab -video_size 1280x720 -i :99 -frames:v 1 "run/screenshots/minigames-$n.png" || true
-                done
-              fi
-              sleep 0.4
-            done
-          ) &
+          # The mod saves its own screenshots (Xvfb shows only black for 26.3's Vulkan window)
           # Maven Central sometimes answers 429 to runners: try the setup again before giving up
           for attempt in 1 2 3; do
             timeout 900 ./gradlew runClient --no-daemon && break
