@@ -22,7 +22,7 @@ public final class MinesScreen extends UiScreen {
 	private static final int TILE = 0xFF262B36, TILE_HOVER = 0xFF323949, TILE_EDGE = 0xFF3A4152;
 	private static final int OPEN = 0xFF141821, OPEN_EDGE = 0xFF20402F;
 	private static final int GEM = 0xFF5CE0B8, GEM_DARK = 0xFF2E9C7E, GEM_LIGHT = 0xFFC8FFF0;
-	private static final int MINE = 0xFF1A1C22, MINE_CORE = 0xFFFF5C5C, BOOM = 0xFF5A1E24;
+	private static final int MINE = 0xFF5A6170, MINE_CORE = 0xFFFF5C5C, BOOM = 0xFF5A1E24;
 
 	/** CI screenshot check only: draw without the relay, with 1000 chips. */
 	public static boolean preview;
@@ -115,7 +115,7 @@ public final class MinesScreen extends UiScreen {
 				drawMine(g, cx, cy, Math.max(4, Math.round(cell * 0.22f)), !hitTile);
 			} else {
 				// gems you found are bright; the ones you didn't reach are shown dim at the end
-				drawGem(g, cx, cy, s, gem ? 1f : 0.35f);
+				drawGem(g, cx, cy, s, gem ? 1f : 0.2f);
 			}
 		}
 		Theme.endBatch(g);
@@ -149,7 +149,7 @@ public final class MinesScreen extends UiScreen {
 
 	/** A round mine with four spikes; dim for the ones you didn't hit. Inside a batch. */
 	static void drawMine(Gfx g, int cx, int cy, int r, boolean dim) {
-		int body = dim ? Theme.lerp(MINE, OPEN, 0.1f) : MINE;
+		int body = dim ? Theme.lerp(MINE, OPEN, 0.25f) : MINE;
 		int spike = Math.max(1, r / 3);
 		Theme.roundRect(g, cx - r - spike, cy - spike / 2, (r + spike) * 2, spike, 0, body);
 		Theme.roundRect(g, cx - spike / 2, cy - r - spike, spike, (r + spike) * 2, 0, body);
