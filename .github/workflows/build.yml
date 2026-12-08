@@ -61,23 +61,23 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Virtual screen
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-utils > /dev/null
+        run: which xvfb-run || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null)
       - name: Run the client
         working-directory: minigames-forge
         env:
           MINIGAMES_SMOKETEST: "1"
         run: |
           chmod +x gradlew
-          timeout 1200 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient --no-daemon || echo "client exited with $?"
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient --no-daemon || echo "client exited with $?"
       - name: Report
         if: always()
         working-directory: minigames-forge
         run: |
           echo "== jar"; unzip -l build/libs/*.jar 2>/dev/null | grep -v '\$' | grep -v 'dev/minigames/[a-z]*/[A-Z]' | head -40 || true
           echo "== log"; grep -iE "minigames|mixin|exception|error" run/logs/latest.log | grep -v "DEBUG" | head -150 || true
-          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
           for f in run/screenshots/*.png; do
             [ -f "$f" ] || continue
-            convert "$f" -resize 960x "$f.jpg" 2>/dev/null && img="$f.jpg" || img="$f"
+            img="$f"
+            if command -v convert > /dev/null; then convert "$f" -quality 85 "$f.jpg" && img="$f.jpg"; fi
             echo "==SHOT $(basename "$f") $(base64 -w0 "$img")"
           done

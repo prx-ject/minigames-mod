@@ -39,6 +39,12 @@ public final class SmokeTest {
 		STEPS.add(() -> shot("menu-settings"));
 		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.TIC_TAC_TOE, 1));
 		STEPS.add(() -> shot("tictactoe"));
+		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.CONNECT_4, 1));
+		STEPS.add(() -> shot("connect4"));
+		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.ROCK_PAPER_SCISSORS, 1));
+		STEPS.add(() -> shot("rps"));
+		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.BLACKJACK, 1));
+		STEPS.add(() -> shot("blackjack"));
 		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.CHESS, 1));
 		STEPS.add(() -> shot("chess"));
 		STEPS.add(() -> MinigamesClient.state().startVsAi(Games.WORDWEAVE, 1));

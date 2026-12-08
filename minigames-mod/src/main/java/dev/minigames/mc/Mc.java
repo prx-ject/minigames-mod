@@ -62,6 +62,11 @@ public final class Mc {
 		screen.resize(w, h);
 	}
 
+	/** Grey text shown in an empty text box. */
+	public static void setHint(EditBox box, String text) {
+		box.setHint(Component.literal(text));
+	}
+
 	public static void cursorToEnd(EditBox box) {
 		box.moveCursorToEnd(false);
 	}

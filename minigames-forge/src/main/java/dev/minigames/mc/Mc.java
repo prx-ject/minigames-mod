@@ -66,6 +66,14 @@ public final class Mc {
 		screen.resize(Minecraft.getInstance(), w, h);
 	}
 
+	/** Grey text shown in an empty text box. 1.20.1 doesn't clip it to the box, so it's cut to fit here. */
+	public static void setHint(EditBox box, String text) {
+		net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+		int room = box.getInnerWidth();
+		if (font.width(text) > room) text = font.plainSubstrByWidth(text, Math.max(0, room - font.width("..."))) + "...";
+		box.setHint(Component.literal(text));
+	}
+
 	public static void cursorToEnd(EditBox box) {
 		box.moveCursorToEnd();
 	}

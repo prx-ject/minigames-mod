@@ -132,7 +132,7 @@ final class ChatPanel {
 		gifSearch.setMaxLength(60);
 		gifSearch.setBordered(false);
 		gifSearch.setTextColor(Theme.TEXT);
-		gifSearch.setHint(Component.literal("Search KLIPY"));
+		dev.minigames.mc.Mc.setHint(gifSearch, "Search KLIPY");
 		gifSearch.setResponder(v -> searchAt = MinigamesClient.now() + 400);
 		laidWidth = -1;
 		return List.of(input, gifSearch);
@@ -662,8 +662,8 @@ final class ChatPanel {
 		Theme.card(g, inputX, inputY, inputW, INPUT_H, 8, Theme.SURFACE, edge);
 		screen.clickable(inputX, inputY, inputW, INPUT_H, this::focusInput);
 		String dm = dmTarget();
-		input.setHint(Component.literal(!on ? "Offline  ·  type now, send when back"
-				: "Message everyone  ·  /msg Name for a DM"));
+		dev.minigames.mc.Mc.setHint(input, !on ? "Offline  ·  type now, send when back"
+				: "Message everyone  ·  /msg Name for a DM");
 
 		// emoji and GIF buttons
 		float eh = screen.hoverAnim("chat:emojibtn", screen.isHovered(emojiBtnX, inputY, 20, INPUT_H) || emojiOpen);

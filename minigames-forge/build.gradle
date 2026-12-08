@@ -31,7 +31,10 @@ minecraft {
 		client {
 			workingDirectory project.file('run')
 			// CI screenshot check: opens each screen, saves screenshots, then quits (see SmokeTest)
-			if (System.getenv('MINIGAMES_SMOKETEST')) property 'minigames.smoketest', 'true'
+			if (System.getenv('MINIGAMES_SMOKETEST')) {
+				property 'minigames.smoketest', 'true'
+				args '--width', '1280', '--height', '720'
+			}
 			mods {
 				minigames {
 					source sourceSets.main

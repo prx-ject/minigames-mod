@@ -102,13 +102,13 @@ public final class MenuScreen extends UiScreen {
 		relayBox.setBordered(false);
 		relayBox.setTextColor(Theme.TEXT);
 		relayBox.setValue(relayBox.getValue().isEmpty() ? cfg.relay : relayBox.getValue());
-		relayBox.setHint(Component.literal("Empty = default relay (" + MinigamesConfig.DEFAULT_RELAY + ")"));
+		dev.minigames.mc.Mc.setHint(relayBox, "Empty = default relay (" + MinigamesConfig.DEFAULT_RELAY + ")");
 		keyBox = new EditBox(font, fx + 8, py + 124, fw - 16, 12, Component.literal("Relay key"));
 		keyBox.setMaxLength(64);
 		keyBox.setBordered(false);
 		keyBox.setTextColor(Theme.TEXT);
 		keyBox.setValue(cfg.key);
-		keyBox.setHint(Component.literal("Leave empty if your relay has no key"));
+		dev.minigames.mc.Mc.setHint(keyBox, "Leave empty if your relay has no key");
 		addRenderableWidget(relayBox);
 		addRenderableWidget(keyBox);
 		hexBox = new EditBox(font, 0, 0, 50, 12, Component.literal("Hex color"));
