@@ -98,6 +98,14 @@ public final class Mc {
 		MinigamesClient.LOGGER.info("Minigames: no screenshot support on this build ({})", name);
 	}
 
+	/** The CI screenshot check's throwaway world: not done on this build yet. */
+	public static boolean openTestWorld() {
+		return false;
+	}
+
+	public static void openChat() {
+	}
+
 	/** Closes Minecraft the normal way. */
 	public static void quit() {
 		Minecraft.getInstance().stop();

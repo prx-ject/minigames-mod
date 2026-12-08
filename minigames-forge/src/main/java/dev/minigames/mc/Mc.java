@@ -104,6 +104,23 @@ public final class Mc {
 		});
 	}
 
+	/** Makes and opens a throwaway creative world (the CI screenshot check only). */
+	public static boolean openTestWorld() {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.world.level.LevelSettings settings = new net.minecraft.world.level.LevelSettings("minigames-smoke",
+				net.minecraft.world.level.GameType.CREATIVE, false, net.minecraft.world.Difficulty.PEACEFUL, true,
+				new net.minecraft.world.level.GameRules(), net.minecraft.world.level.WorldDataConfiguration.DEFAULT);
+		net.minecraft.world.level.levelgen.WorldOptions options = new net.minecraft.world.level.levelgen.WorldOptions(42L, false, false);
+		mc.createWorldOpenFlows().createFreshLevel("minigames-smoke", settings, options,
+				net.minecraft.world.level.levelgen.presets.WorldPresets::createNormalWorldDimensions);
+		return true;
+	}
+
+	/** Opens Minecraft's chat box. */
+	public static void openChat() {
+		Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.ChatScreen(""));
+	}
+
 	/** Closes Minecraft the normal way. */
 	public static void quit() {
 		Minecraft.getInstance().stop();
