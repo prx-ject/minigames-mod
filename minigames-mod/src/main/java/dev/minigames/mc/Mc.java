@@ -112,14 +112,8 @@ public final class Mc {
 					else if (t == int.class) args[i] = 1;
 					else if (t == java.util.function.Consumer.class) args[i] = (java.util.function.Consumer<Object>) msg -> { };
 					else {
-						// the main render target: whatever no-arg Minecraft getter returns this type
-						Object v = null;
-						for (java.lang.reflect.Method g : Minecraft.class.getMethods()) {
-							if (g.getParameterCount() == 0 && !java.lang.reflect.Modifier.isStatic(g.getModifiers()) && t.isAssignableFrom(g.getReturnType())) {
-								v = g.invoke(mc);
-								if (v != null) break;
-							}
-						}
+						// the main render target: a Minecraft getter or field of this type
+						Object v = findOfType(mc, t);
 						if (v == null) ok = false;
 						else args[i] = v;
 					}
@@ -134,6 +128,25 @@ public final class Mc {
 		} catch (Throwable t) {
 			MinigamesClient.LOGGER.warn("Minigames: screenshot {} failed", name, t);
 		}
+	}
+
+	private static Object findOfType(Object owner, Class<?> type) throws ReflectiveOperationException {
+		if (owner == null) return null;
+		for (java.lang.reflect.Method g : owner.getClass().getMethods()) {
+			if (g.getParameterCount() == 0 && !java.lang.reflect.Modifier.isStatic(g.getModifiers()) && type.isAssignableFrom(g.getReturnType())) {
+				Object v = g.invoke(owner);
+				if (v != null) return v;
+			}
+		}
+		for (Class<?> c = owner.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || !type.isAssignableFrom(f.getType())) continue;
+				f.setAccessible(true);
+				Object v = f.get(owner);
+				if (v != null) return v;
+			}
+		}
+		return null;
 	}
 
 	/** The CI screenshot check's throwaway world: not done on this build yet. */
