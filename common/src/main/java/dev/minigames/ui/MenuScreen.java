@@ -72,7 +72,7 @@ public final class MenuScreen extends UiScreen {
 	private static int playFilter;
 	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
 	/** The casino games, in the Casino tab's order. */
-	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO};
+	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH};
 	private static final int SETTINGS_TAB = 5;
 	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
 	public static boolean previewOnline;
@@ -491,7 +491,7 @@ public final class MenuScreen extends UiScreen {
 
 	/** Solo casino games live in the Casino tab only. */
 	private static boolean casinoOnly(MiniGame g) {
-		return g == Games.MINES || g == Games.PLINKO || g == Games.SLOTS || g == Games.ROULETTE;
+		return g == Games.MINES || g == Games.PLINKO || g == Games.SLOTS || g == Games.ROULETTE || g == Games.SCRATCH;
 	}
 
 	/** The Play tab: categories, recently played and the game grid on the left; invites and friends on the right. */
@@ -707,6 +707,7 @@ public final class MenuScreen extends UiScreen {
 			return jackpot > 0 ? "Jackpot " + jackpot : "Five lines, one jackpot";
 		}
 		if (g == Games.MINES) return "Find gems, cash out any time";
+		if (g == Games.SCRATCH) return "Match three, win up to 500x";
 		return "Drop balls through the pegs";
 	}
 
@@ -841,7 +842,7 @@ public final class MenuScreen extends UiScreen {
 					() -> dev.minigames.mc.Mc.setScreen(new SnakeScreen()));
 			return;
 		}
-		if (selectedGame == Games.MINES || selectedGame == Games.PLINKO || selectedGame == Games.SLOTS || selectedGame == Games.ROULETTE) {
+		if (casinoOnly(selectedGame)) {
 			dev.minigames.ChipWallet wallet = state.wallet();
 			MiniGame casino = selectedGame;
 			String label = wallet.known() ? "Play  ·  " + wallet.chips() + " chips" : "Play " + casino.name();
@@ -1015,6 +1016,8 @@ public final class MenuScreen extends UiScreen {
 			MinesScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else if (game == Games.PLINKO) {
 			PlinkoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
+		} else if (game == Games.SCRATCH) {
+			ScratchScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.SLOTS) {
 			SlotsScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.ROULETTE) {
@@ -1298,6 +1301,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.SNAKE) return "SN";
 		if (game == Games.MINES) return "MI";
 		if (game == Games.PLINKO) return "PL";
+		if (game == Games.SCRATCH) return "SC";
 		if (game == Games.SLOTS) return "SL";
 		if (game == Games.ROULETTE) return "RO";
 		if (game == Games.HOLDEM) return "TH";

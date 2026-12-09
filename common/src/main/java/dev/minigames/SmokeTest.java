@@ -121,6 +121,23 @@ public final class SmokeTest {
 		shot("plinko");
 		step(() -> {
 			dev.minigames.ui.PlinkoScreen.preview = false;
+			dev.minigames.ui.ScratchScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.ScratchScreen());
+			// a winning ticket (three bells), part scratched
+			MinigamesClient.state().scratch().onScratch(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"scratch\",\"seq\":1,\"price\":50,\"grid\":[1,0,3,2,1,4,0,2,1],\"win\":1,\"cells\":[0,4,8],"
+							+ "\"mult\":2,\"payout\":100}").getAsJsonObject());
+			dev.minigames.Scratch sc = MinigamesClient.state().scratch();
+			for (int i = 0; i < 6; i++) sc.scratch(2, 3 + i * 2.4f, 18, 4 + i * 2.4f, 2.6f);
+			sc.scratch(24, 26, 36, 50, 2.6f);
+			sc.scratch(44, 44, 58, 52, 2.6f);
+		});
+		shot("scratch");
+		step(() -> MinigamesClient.state().scratch().revealAll());
+		shot("scratch-won");
+		step(() -> {
+			MinigamesClient.state().scratch().clear();
+			dev.minigames.ui.ScratchScreen.preview = false;
 			dev.minigames.ui.SlotsScreen.preview = true;
 			Mc.setScreen(new dev.minigames.ui.SlotsScreen());
 			// coins across the middle row, as the relay would send it

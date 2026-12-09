@@ -16,6 +16,7 @@
 // Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
 // Slots (slots_spin / slots_info): the relay spins, and keeps a shared jackpot in casino.json.
 // Roulette (roulette_join / _bet / _clear / _leave): one shared table, everyone bets on the same spin.
+// Scratch-offs (scratch_buy): the relay prints the ticket (and pays it) the moment it's bought.
 // Texas Hold'em ('holdem' matches, holdem_act): the relay deals and runs the table; stacks come from wallets.
 //
 // Protocol: one JSON object per line over plain TCP.
@@ -100,6 +101,20 @@ const SLOTS_PAY3 = [8, 16, 25, 50, 90];
 const SLOTS_PAY2_BERRY = 2;
 const JACKPOT_SEED = 500;
 const JACKPOT_SHARE = 0.01;
+// Scratch-offs: 9 hidden symbols (the Slots ones); three of a kind wins that symbol's prize, as a
+// multiple of the ticket price. Chances per million tickets; about 95% return. A losing ticket never
+// has three of anything, and a winning one has exactly one set of three.
+const SCRATCH_PRICES = [10, 50, 250];
+const SCRATCH_PRIZES = [
+  { symbol: 0, mult: 1, per: 190000 },   // berry: your money back
+  { symbol: 1, mult: 2, per: 120000 },   // bell
+  { symbol: 2, mult: 5, per: 50000 },    // coin
+  { symbol: 3, mult: 10, per: 12000 },   // gem
+  { symbol: 4, mult: 50, per: 2000 },    // star
+  { symbol: 5, mult: 500, per: 100 },    // crown
+];
+const SCRATCH_SYMBOLS = 6;
+const SCRATCH_ANNOUNCE = 50;          // wins this many times the price or more go in chat
 // Roulette: one table shared by everyone who has it open. Single zero; bets are placed during a
 // betting window, then the relay spins once for the whole table.
 const ROULETTE_BET_MS = parseInt(process.env.ROULETTE_BET_MS || '15000', 10);
@@ -334,6 +349,35 @@ function slotsSpin(bet) {
     }
   });
   return { stops, grid, lines, payout: Math.floor(bet * units / 5), jackpotLine };
+}
+
+/** Prints one ticket: {grid: 9 symbols, win: symbol or -1, cells: the winning 3, mult}. */
+function scratchTicket() {
+  let roll = crypto.randomInt(1_000_000);
+  let prize = null;
+  for (const p of SCRATCH_PRIZES) {
+    if (roll < p.per) { prize = p; break; }
+    roll -= p.per;
+  }
+  const grid = new Array(9).fill(-1);
+  const counts = new Array(SCRATCH_SYMBOLS).fill(0);
+  let cells = [];
+  if (prize) {
+    const order = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    cells = order.slice(0, 3).sort((a, b) => a - b);
+    for (const c of cells) grid[c] = prize.symbol;
+    counts[prize.symbol] = 3;
+  }
+  // every other cell: a symbol that has fewer than 2 so far (and never the winning one again)
+  for (let i = 0; i < 9; i++) {
+    if (grid[i] >= 0) continue;
+    const open = [];
+    for (let s = 0; s < SCRATCH_SYMBOLS; s++) if (counts[s] < 2) open.push(s);
+    const s = open[crypto.randomInt(open.length)];
+    grid[i] = s;
+    counts[s]++;
+  }
+  return { grid, win: prize ? prize.symbol : -1, cells, mult: prize ? prize.mult : 0 };
 }
 
 // ---------- roulette ----------
@@ -1585,6 +1629,30 @@ function handle(client, msg) {
     case 'slots_info':
       send(client, { t: 'slots_info', jackpot: Math.floor(jackpot) });
       break;
+
+    case 'scratch_buy': {
+      // one ticket: paid for, printed and paid out at once; the client reveals it as it's scratched
+      if (!SCRATCH_PRICES.includes(msg.price)) return fail(client, 'Pick a ticket');
+      const e = wallet(client.name);
+      if (msg.price > e.score) return fail(client, "You don't have that many chips");
+      const ticket = scratchTicket();
+      const payout = msg.price * ticket.mult;
+      e.score = Math.min(2_000_000_000, e.score - msg.price + payout);
+      e.at = Date.now();
+      saveBoardsSoon();
+      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
+      send(client, { t: 'scratch', seq, price: msg.price, grid: ticket.grid, win: ticket.win, cells: ticket.cells, mult: ticket.mult, payout });
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      if (ticket.mult >= SCRATCH_ANNOUNCE) {
+        const out = { t: 'chat', id: newId(), from: client.name, at: Date.now(), text: `${client.name} won ${payout} chips on a Scratch-off!`, kind: 'win' };
+        chatLog.push(out);
+        if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+        saveChatSoon();
+        for (const c of players.values()) send(c, out);
+        log(`${client.name} won ${payout} on a scratch-off`);
+      }
+      break;
+    }
 
     case 'plinko_drop': {
       // one ball: the relay picks every bounce, pays out and sends the path so the client can animate it

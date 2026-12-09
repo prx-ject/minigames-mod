@@ -79,6 +79,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final ChipWallet wallet = new ChipWallet();
 	private final Mines mines = new Mines();
 	private final Plinko plinko = new Plinko();
+	private final Scratch scratch = new Scratch();
 	private final Slots slots = new Slots();
 	private final Roulette roulette = new Roulette();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
@@ -153,6 +154,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** My Slots spins and the shared jackpot (run by the relay). */
 	public Slots slots() {
 		return slots;
+	}
+
+	/** My scratch-off ticket (printed by the relay). */
+	public Scratch scratch() {
+		return scratch;
 	}
 
 	/** My Plinko balls (run by the relay). */
@@ -389,6 +395,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		wallet.onDisconnected();
 		mines.onDisconnected();
 		plinko.onDisconnected();
+		scratch.onDisconnected();
 		slots.onDisconnected();
 		roulette.onDisconnected();
 		chat.onDisconnected();
@@ -593,6 +600,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				lastServerErrorAt = MinigamesClient.now();
 				mines.onError();
 				plinko.onError();
+				scratch.onError();
 				slots.onError();
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
@@ -600,6 +608,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "chips" -> wallet.onChips(msg, this);
 			case "mines" -> mines.onMines(msg);
 			case "plinko" -> plinko.onPlinko(msg);
+			case "scratch" -> scratch.onScratch(msg);
 			case "slots" -> slots.onSpin(msg);
 			case "slots_info" -> slots.onInfo(msg);
 			case "roulette" -> roulette.onRoulette(msg);
