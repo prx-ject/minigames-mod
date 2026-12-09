@@ -698,6 +698,13 @@ public final class MenuScreen extends UiScreen {
 		return "Solo";
 	}
 
+	/** For compact casino cards. */
+	private static String shortName(MiniGame g) {
+		if (g == Games.HOLDEM) return "Hold'em";
+		if (g == Games.SCRATCH) return "Scratch";
+		return g.name();
+	}
+
 	private static String casinoBlurb(MiniGame g) {
 		if (g == Games.BLACKJACK) return "Hit, stand, double, split";
 		if (g == Games.HOLDEM) return "Blinds, all-ins, side pots";
@@ -727,26 +734,43 @@ public final class MenuScreen extends UiScreen {
 		int rx = divX + 10, rw = px + pw - 14 - rx;
 		final int gold = 0xFFFFD770, goldDim = 0xFFC9A85A, goldEdge = 0xFFC9971F;
 
+		// the games: 2 columns of tall cards, or 3 columns of compact ones when the window is short
+		int gap = 6;
+		int cols = lw >= 280 ? 3 : 2;
+		int rowsN = (CASINO.length + cols - 1) / cols;
+		boolean compact = cols == 2 && lw >= 210 && (bottom - top - 38 - gap * (rowsN - 1)) / rowsN < 46;
+		if (compact) {
+			cols = 3;
+			rowsN = (CASINO.length + cols - 1) / cols;
+		}
+
 		// the wallet
-		int bh = 30;
+		int bh = compact ? 22 : 30;
 		Theme.bevel(g, lx, top, lw, bh, 4, Theme.lerp(Theme.SURFACE, goldEdge, 0.10f), Theme.lerp(Theme.SURFACE_EDGE, goldEdge, 0.5f));
 		Theme.beginBatch();
-		Theme.dot(g, lx + 16, top + bh / 2, 9, goldEdge);
-		Theme.dot(g, lx + 16, top + bh / 2, 6, 0xFFFFCF5C);
+		int coinR = compact ? 7 : 9;
+		Theme.dot(g, lx + 16, top + bh / 2, coinR, goldEdge);
+		Theme.dot(g, lx + 16, top + bh / 2, coinR - 3, 0xFFFFCF5C);
 		Theme.endBatch(g);
-		Theme.text(g, font, "YOUR CHIPS", lx + 31, top + 5, goldDim);
 		String chips = wallet.known() || previewOnline && wallet.chips() >= 0 ? String.valueOf(wallet.chips()) : "...";
-		Theme.textScaled(g, font, chips, lx + 31, top + 15, 1.25f, gold);
+		int chipsEnd;
+		if (compact) {
+			// one line: label, then the amount
+			Theme.text(g, font, "YOUR CHIPS", lx + 29, top + bh / 2 - 4, goldDim);
+			int ax = lx + 29 + font.width("YOUR CHIPS") + 6;
+			Theme.textScaled(g, font, chips, ax, top + bh / 2 - 5, 1.25f, gold);
+			chipsEnd = ax + Math.round(font.width(chips) * 1.25f);
+		} else {
+			Theme.text(g, font, "YOUR CHIPS", lx + 31, top + 5, goldDim);
+			Theme.textScaled(g, font, chips, lx + 31, top + 15, 1.25f, gold);
+			chipsEnd = lx + 31 + Math.round(font.width(chips) * 1.25f);
+		}
 		String note = "Hit 0 and you get " + Math.max(1, wallet.refill()) + " back";
-		int noteX = lx + 31 + Math.round(font.width(chips) * 1.25f) + 16;
+		int noteX = chipsEnd + 16;
 		String nf = Theme.fit(font, note, lx + lw - 8 - noteX);
 		if (font.width(nf) > 40) Theme.text(g, font, nf, lx + lw - 8 - font.width(nf), top + bh / 2 - 4, goldDim);
 
-		// the games
 		int y = top + bh + 8;
-		int cols = lw >= 280 ? 3 : 2;
-		int rowsN = (CASINO.length + cols - 1) / cols;
-		int gap = 6;
 		int cw = (lw - gap * (cols - 1)) / cols;
 		int chh = Math.min(62, (bottom - y - gap * (rowsN - 1)) / rowsN);
 		boolean roomy = chh >= 46;
@@ -755,13 +779,20 @@ public final class MenuScreen extends UiScreen {
 			int x = lx + (i % cols) * (cw + gap), cy = y + (i / cols) * (chh + gap);
 			float hv = hoverAnim("casino:" + game.id(), isHovered(x, cy, cw, chh));
 			Theme.card(g, x, cy, cw, chh, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.5f * hv));
-			int icon = roomy ? 22 : 18;
-			Theme.slot(g, x + 5, cy + 5, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
-			drawGameIcon(g, game, x + 5 + icon / 2, cy + 5 + icon / 2, roomy ? 9 : 7, false);
-			int tx = x + 5 + icon + 6, tw = x + cw - 5 - tx;
-			Theme.text(g, font, Theme.fit(font, game.name(), tw), tx, cy + 6, Theme.TEXT);
+			boolean small = compact && !roomy;
+			int icon = roomy ? 22 : small ? 14 : 18, ip = small ? 4 : 5;
+			Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
+			drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, roomy ? 9 : small ? 6 : 7, false);
+			int tx = x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
+			String name = small && font.width(game.name()) > tw ? shortName(game) : game.name();
+			Theme.text(g, font, Theme.fit(font, name, tw), tx, cy + (small ? ip + icon / 2 - 4 : 6), Theme.TEXT);
 			int by, bx, bw;
-			if (roomy) {
+			if (small) {
+				// compact cards: the buttons go across the bottom, under the icon and name
+				by = cy + chh - 17;
+				bx = x + 4;
+				bw = cw - 8;
+			} else if (roomy) {
 				Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
 				by = cy + chh - 18;
 				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
@@ -775,14 +806,14 @@ public final class MenuScreen extends UiScreen {
 			}
 			if (game == Games.BLACKJACK || game == Games.HOLDEM) {
 				// played with friends: pick them in the Play tab
-				int fw = game == Games.BLACKJACK ? (bw - 4) / 2 : bw;
+				int fw = game != Games.BLACKJACK ? bw : small ? bw - 28 - 3 : (bw - 4) / 2;
 				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
 					selectedGame = game;
 					playFilter = 0;
 					openTab(0);
 				});
 				if (game == Games.BLACKJACK) {
-					button(g, "casinosolo", "Solo", bx, by, fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+					button(g, "casinosolo", "Solo", bx, by, small ? 28 : fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
 				}
 			} else {
 				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, 14, UiScreen.Style.PRIMARY, true, () -> {
