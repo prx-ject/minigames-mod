@@ -34,6 +34,8 @@ public final class Scratch {
 	private int seq;
 	private boolean waiting;
 	private long waitingSince;
+	/** The last buy got no answer: the relay is too old to know scratch-offs. */
+	private boolean noAnswer;
 
 	private static boolean online() {
 		return MinigamesClient.connection().status() == RelayConnection.Status.ONLINE;
@@ -73,8 +75,17 @@ public final class Scratch {
 	}
 
 	public boolean waiting() {
-		if (waiting && MinigamesClient.now() - waitingSince > 4000) waiting = false; // lost answer
+		if (waiting && MinigamesClient.now() - waitingSince > 4000) {
+			// no answer: older relays quietly ignore messages they don't know
+			waiting = false;
+			noAnswer = true;
+		}
 		return waiting;
+	}
+
+	public boolean noAnswer() {
+		waiting();
+		return noAnswer;
 	}
 
 	public boolean canBuy() {
@@ -161,6 +172,7 @@ public final class Scratch {
 
 	void onError() {
 		waiting = false;
+		noAnswer = false;
 	}
 
 	/** Drops the ticket (CI screenshot check only). */
@@ -173,6 +185,7 @@ public final class Scratch {
 	/** A new ticket from the relay (also used by the CI screenshot check). */
 	public void onScratch(JsonObject msg) {
 		waiting = false;
+		noAnswer = false;
 		int[] grid = new int[9];
 		int[] cells;
 		try {

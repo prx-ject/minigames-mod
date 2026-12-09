@@ -133,7 +133,7 @@ public final class ScratchScreen extends UiScreen {
 		String line;
 		int color;
 		if (t == null) {
-			line = sc.waiting() ? "Printing your ticket..." : "Buy a ticket to start";
+			line = sc.waiting() ? "Printing your ticket..." : sc.noAnswer() ? "No answer from the relay" : "Buy a ticket to start";
 			color = Theme.TEXT_DIM;
 		} else if (!done) {
 			line = "Drag to scratch";
@@ -299,6 +299,7 @@ public final class ScratchScreen extends UiScreen {
 		}
 
 		String err = MinigamesClient.state().recentError();
+		if (err.isEmpty() && sc.noAnswer() && sc.ticket() == null) err = "The relay needs the new server.js";
 		if (!err.isEmpty()) Theme.text(g, font, Theme.fit(font, err, w), x, bottom - 10, Theme.RED);
 	}
 
