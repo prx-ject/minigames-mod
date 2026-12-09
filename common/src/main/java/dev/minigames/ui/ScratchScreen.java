@@ -299,7 +299,7 @@ public final class ScratchScreen extends UiScreen {
 		}
 
 		String err = MinigamesClient.state().recentError();
-		if (err.isEmpty() && sc.noAnswer() && sc.ticket() == null) err = "The relay needs the new server.js";
+		if (err.isEmpty() && sc.noAnswer()) err = "The relay needs the new server.js";
 		if (!err.isEmpty()) Theme.text(g, font, Theme.fit(font, err, w), x, bottom - 10, Theme.RED);
 	}
 
