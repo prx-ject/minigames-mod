@@ -32,8 +32,6 @@ public final class MenuScreen extends UiScreen {
 	private MiniGame selectedGame = Games.all().get(0);
 	private float playerScroll;
 	private float playerScrollTarget;
-	private EditBox relayBox;
-	private EditBox keyBox;
 	/** Which header tab is open: Watch, Scoreboard (Play when neither, Settings is its own flag). */
 	private boolean scoreboard, watch;
 	/** Difficulty picked for "Play vs AI": 0 Easy, 1 Medium, 2 Hard. */
@@ -108,22 +106,6 @@ public final class MenuScreen extends UiScreen {
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 
-		MinigamesConfig cfg = MinigamesClient.config();
-		int fx = px + 16, fw = settingsColW();
-		relayBox = new EditBox(font, fx + 8, py + 84, fw - 16, 12, Component.literal("Relay address"));
-		relayBox.setMaxLength(128);
-		relayBox.setBordered(false);
-		relayBox.setTextColor(Theme.TEXT);
-		relayBox.setValue(relayBox.getValue().isEmpty() ? cfg.relay : relayBox.getValue());
-		dev.minigames.mc.Mc.setHint(relayBox, "Empty = default relay (" + MinigamesConfig.DEFAULT_RELAY + ")");
-		keyBox = new EditBox(font, fx + 8, py + 124, fw - 16, 12, Component.literal("Relay key"));
-		keyBox.setMaxLength(64);
-		keyBox.setBordered(false);
-		keyBox.setTextColor(Theme.TEXT);
-		keyBox.setValue(cfg.key);
-		dev.minigames.mc.Mc.setHint(keyBox, "Leave empty if your relay has no key");
-		addRenderableWidget(relayBox);
-		addRenderableWidget(keyBox);
 		hexBox = new EditBox(font, 0, 0, 50, 12, Component.literal("Hex color"));
 		hexBox.setMaxLength(7);
 		hexBox.setBordered(false);
@@ -145,16 +127,8 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	private void updateWidgets() {
-		if (relayBox == null) return;
-		relayBox.visible = settings;
-		keyBox.visible = settings;
-		relayBox.active = settings;
-		keyBox.active = settings;
-		if (!settings) {
-			relayBox.setFocused(false);
-			keyBox.setFocused(false);
-			setFocused(null);
-		}
+		if (hexBox == null) return;
+		if (!settings) setFocused(null);
 		chatPanel.setVisible(chatTab && !settings);
 		if (hexBox != null && !settings) {
 			hexBox.visible = hexBox.active = false;
@@ -181,8 +155,6 @@ public final class MenuScreen extends UiScreen {
 	protected void drawContents(Gfx g) {
 		panel(px, py, pw, ph);
 		// text boxes follow a theme switch at once
-		relayBox.setTextColor(Theme.TEXT);
-		keyBox.setTextColor(Theme.TEXT);
 		hexBox.setTextColor(Theme.TEXT);
 		Theme.panel(g, px, py, pw, ph, 12);
 
@@ -1074,8 +1046,7 @@ public final class MenuScreen extends UiScreen {
 		Theme.textCentered(g, font, "Can't reach the relay", cx, cy, Theme.TEXT);
 		String err = MinigamesClient.connection().lastError();
 		Theme.textCentered(g, font, Theme.fit(font, err.isEmpty() ? "Retrying shortly" : err, Math.min(pw - 40, 2 * Math.min(cx - px, px + pw - cx) - 16)), cx, cy + 12, Theme.TEXT_DIM);
-		button(g, "retry", "Retry now", cx - 66, cy + 30, 62, 18, UiScreen.Style.PRIMARY, true, MinigamesClient::reconnect);
-		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(SETTINGS_TAB));
+		button(g, "retry", "Retry now", cx - 31, cy + 30, 62, 18, UiScreen.Style.PRIMARY, true, MinigamesClient::reconnect);
 	}
 
 	// ----- header tabs -----
@@ -1345,25 +1316,12 @@ public final class MenuScreen extends UiScreen {
 		MinigamesConfig cfg = MinigamesClient.config();
 		int colW = settingsColW();
 
-		// left column: relay connection
+		// left column: general
 		int fx = px + 16, fw = colW;
-		Theme.text(g, font, "RELAY CONNECTION", fx, py + 52, Theme.TEXT_FAINT);
-		Theme.text(g, font, "Address", fx, py + 67, Theme.TEXT_DIM);
-		boolean f1 = relayBox.isFocused();
-		Theme.card(g, fx, py + 78, fw, 22, 8, Theme.SURFACE, f1 ? Theme.ACCENT : Theme.SURFACE_EDGE);
-		clickable(fx, py + 78, fw, 22, () -> focusBox(relayBox));
-
-		Theme.text(g, font, "Key (optional)", fx, py + 107, Theme.TEXT_DIM);
-		boolean f2 = keyBox.isFocused();
-		Theme.card(g, fx, py + 118, fw, 22, 8, Theme.SURFACE, f2 ? Theme.ACCENT : Theme.SURFACE_EDGE);
-		clickable(fx, py + 118, fw, 22, () -> focusBox(keyBox));
-
-		// save right under the boxes; the help text shows when hovering it
-		button(g, "save", "Save and connect", fx, py + 146, Math.min(fw, 120), 18, UiScreen.Style.PRIMARY, true, this::saveSettings);
-		if (isHovered(fx, py + 146, Math.min(fw, 120), 18)) hoverHint = "Leave the address empty for the default relay. Friends must use the same relay.";
+		Theme.text(g, font, "GENERAL", fx, py + 52, Theme.TEXT_FAINT);
 
 		// updates
-		int uy = py + 172;
+		int uy = py + 66;
 		uy += drawToggle(g, "updates", "Check for updates at launch", "Looks for new versions on GitHub and asks before installing one.",
 				cfg.checkUpdates, fx, uy, fw, 1, true, () -> cfg.checkUpdates = !cfg.checkUpdates);
 		String st = "v" + Updater.currentVersion() + " (" + dev.minigames.mc.Mc.BUILD + "): " + Updater.status();
@@ -1739,8 +1697,6 @@ public final class MenuScreen extends UiScreen {
 		int hx = hexX, hy = y;
 		if (inClip) clickable(hexX, y, hexW, 16, () -> {
 			if (hexBox != null) {
-				relayBox.setFocused(false);
-				keyBox.setFocused(false);
 				hexBox.setFocused(true);
 				setFocused(hexBox);
 			}
@@ -1805,23 +1761,6 @@ public final class MenuScreen extends UiScreen {
 			hexBox.setFocused(false);
 			if (getFocused() == hexBox) setFocused(null);
 		}
-	}
-
-	private void focusBox(EditBox box) {
-		relayBox.setFocused(box == relayBox);
-		keyBox.setFocused(box == keyBox);
-		setFocused(box);
-	}
-
-	private void saveSettings() {
-		MinigamesConfig cfg = MinigamesClient.config();
-		cfg.relay = relayBox.getValue().trim();
-		if (cfg.relay.isEmpty()) cfg.relay = MinigamesConfig.DEFAULT_RELAY;
-		cfg.key = keyBox.getValue().trim();
-		cfg.save();
-		MinigamesClient.LOGGER.info("Minigames: settings saved, relay '{}' -> {}:{}", cfg.relay, cfg.host(), cfg.port());
-		MinigamesClient.reconnect();
-		if (cfg.isConfigured()) openTab(0);
 	}
 
 	@Override

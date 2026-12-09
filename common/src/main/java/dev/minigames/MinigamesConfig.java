@@ -15,7 +15,7 @@ public final class MinigamesConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Path FILE = dev.minigames.mc.Mc.configDir().resolve("minigames.json");
 
-	/** The shared relay everyone connects to unless they set another one in Settings. */
+	/** The shared relay everyone connects to. */
 	public static final String DEFAULT_RELAY = "208.92.232.224:25566";
 
 	/** Relay address as host:port, for example play.example.com:25590. Blank falls back to DEFAULT_RELAY. */
@@ -147,8 +147,10 @@ public final class MinigamesConfig {
 					cfg.jamesSeconds = Math.max(0, cfg.jamesSeconds);
 					cfg.jamesUnsent = Math.max(0, Math.min(cfg.jamesUnsent, cfg.jamesSeconds));
 					cfg.sanitizeLook();
-					if (cfg.relay == null || cfg.relay.isBlank()) {
+					// everyone uses the built-in relay (Settings no longer has an address or key to change)
+					if (!DEFAULT_RELAY.equals(cfg.relay) || !cfg.key.isEmpty()) {
 						cfg.relay = DEFAULT_RELAY;
+						cfg.key = "";
 						cfg.save();
 					}
 					return cfg;
