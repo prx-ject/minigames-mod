@@ -334,11 +334,62 @@ public final class Theme {
 	// ----- text -----
 
 	public static void text(Gfx g, Font font, String s, int x, int y, int color) {
-		g.text(font, s, x, y, color, false);
+		g.text(font, s, x, y, color, shadowed(color));
 	}
 
 	public static void textCentered(Gfx g, Font font, String s, int cx, int y, int color) {
-		g.text(font, s, cx - font.width(s) / 2, y, color, false);
+		g.text(font, s, cx - font.width(s) / 2, y, color, shadowed(color));
+	}
+
+	/**
+	 * Minecraft's text shadow, for the blocky look: on dark themes, for light text only (dark text sits on
+	 * light things such as playing cards, where a shadow would smudge).
+	 */
+	private static boolean shadowed(int color) {
+		if (light() || (color >>> 24) < 0x80) return false;
+		int r = (color >> 16) & 0xFF, gr = (color >> 8) & 0xFF, b = color & 0xFF;
+		return r * 299 + gr * 587 + b * 114 > 110_000;
+	}
+
+	/**
+	 * A raised, block-like box: rounded edge, fill, a light line along the top and a dark one along the
+	 * bottom (like Minecraft's stone buttons). One element.
+	 */
+	public static void bevel(Gfx g, int x, int y, int w, int h, int r, int fill, int edge) {
+		r = Math.min(radius(r), 4);
+		addRoundRect(SHAPES, x, y, w, h, r, edge);
+		addRoundRect(SHAPES, x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), fill);
+		int in = Math.max(1, r - 1);
+		if (w > 2 * in + 2 && h > 4) {
+			SHAPES.quad(x + 1 + in, y + 1, x + w - 1 - in, y + 2, lerp(fill, 0xFFFFFFFF, light() ? 0.45f : 0.16f));
+			SHAPES.quad(x + 1 + in, y + h - 2, x + w - 1 - in, y + h - 1, lerp(fill, 0xFF000000, light() ? 0.12f : 0.35f));
+		}
+		submit(g);
+	}
+
+	/**
+	 * An inventory-slot style tile: sunk in (dark line on top, light along the bottom), tinted.
+	 */
+	public static void slot(Gfx g, int x, int y, int w, int h, int fill, int edge) {
+		addRoundRect(SHAPES, x, y, w, h, Math.min(radius(3), 3), edge);
+		addRoundRect(SHAPES, x + 1, y + 1, w - 2, h - 2, Math.min(radius(2), 2), fill);
+		if (w > 6 && h > 6) {
+			SHAPES.quad(x + 2, y + 1, x + w - 2, y + 2, lerp(fill, 0xFF000000, 0.35f));
+			SHAPES.quad(x + 1, y + 2, x + 2, y + h - 2, lerp(fill, 0xFF000000, 0.25f));
+			SHAPES.quad(x + 2, y + h - 2, x + w - 2, y + h - 1, lerp(fill, 0xFFFFFFFF, light() ? 0.5f : 0.12f));
+		}
+		submit(g);
+	}
+
+	/** The checkered "dirt" pattern behind the panels, faint over the backdrop. One element. */
+	public static void checker(Gfx g, int w, int h, int cell, int color) {
+		boolean was = batching;
+		batching = true;
+		for (int y = 0, row = 0; y < h; y += cell, row++) {
+			for (int x = (row % 2) * cell; x < w; x += cell * 2) SHAPES.quad(x, y, Math.min(w, x + cell), Math.min(h, y + cell), color);
+		}
+		batching = was;
+		submit(g);
 	}
 
 	/** Text drawn larger than normal, for titles. */
@@ -346,7 +397,7 @@ public final class Theme {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(scale, scale);
-		g.text(font, s, 0, 0, color, false);
+		g.text(font, s, 0, 0, color, shadowed(color));
 		g.pose().popMatrix();
 	}
 

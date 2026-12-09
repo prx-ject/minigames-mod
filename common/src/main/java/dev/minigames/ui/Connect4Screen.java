@@ -7,9 +7,11 @@ import dev.minigames.mc.Gfx;
 /** The Connect 4 board. */
 public final class Connect4Screen extends GameScreenBase {
 	private static final int COLS = Connect4Session.COLS, ROWS = Connect4Session.ROWS;
-	private static final int BOARD_FILL = 0xFF1A1F2B;
-	private static final int BOARD_EDGE = 0xFF2C3446;
-	private static final int HOLE = 0xFF0B0D12;
+	// a navy board with darker holes, and the classic red and yellow discs
+	private static final int BOARD_FILL = 0xFF1D2850;
+	private static final int BOARD_EDGE = 0xFF34457E;
+	private static final int HOLE = 0xFF0D1124;
+	private static final int RED_DISC = 0xFFFF5D6C, YELLOW_DISC = 0xFFFFCF5C;
 
 	private final Connect4Session game;
 	private float turnBar = -1;
@@ -40,7 +42,7 @@ public final class Connect4Screen extends GameScreenBase {
 	}
 
 	private static int discColor(int disc) {
-		return disc == Connect4Session.FIRST ? Theme.X_COLOR : Theme.O_COLOR;
+		return disc == Connect4Session.FIRST ? RED_DISC : YELLOW_DISC;
 	}
 
 	private float colX(int col) {
@@ -83,20 +85,28 @@ public final class Connect4Screen extends GameScreenBase {
 	/** A disc with a slightly darker rim. */
 	private void drawDisc(Gfx g, float cx, float cy, int r, int color) {
 		int x = Math.round(cx), y = Math.round(cy);
-		Theme.dot(g, x, y, r, Theme.lerp(color, 0xFF000000, 0.22f));
-		if (r > 3) Theme.dot(g, x, y, r - Math.max(1, r / 6), color);
+		Theme.dot(g, x, y, r, Theme.lerp(color, 0xFF000000, 0.25f));
+		if (r > 3) {
+			Theme.dot(g, x, y, r - Math.max(1, r / 6), color);
+			// a soft shine up and to the left
+			if (r >= 5) Theme.dot(g, x - r / 3, y - r / 3, Math.max(1, r / 4), Theme.lerp(color, 0xFFFFFFFF, 0.35f));
+		}
 	}
 
 	private void drawBoard(Gfx g, long now) {
 		boolean myTurn = game.isMyTurn();
 		float winP = game.isOver() ? Theme.easeOut((now - game.overAt()) / 400f) : 0f;
 		float roundIn = Theme.easeOut((now - game.roundStartedAt()) / 300f);
-		int discR = Math.max(4, Math.round(cell * 0.40f));
-		int holeR = discR + 1;
+		int discR = Math.max(4, Math.round(cell * 0.38f));
+		int holeR = discR;
 
 		// board slides up a touch at the start of each round
 		int lift = Math.round((1 - roundIn) * 6);
+		Theme.beginBatch();
 		Theme.card(g, boardX, boardY + lift, boardW, boardH, 10, BOARD_FILL, BOARD_EDGE);
+		// a subtle bevel: light along the top, dark along the bottom
+		Theme.roundRect(g, boardX + 8, boardY + lift + 1, boardW - 16, 1, 0, Theme.lerp(BOARD_FILL, 0xFFFFFFFF, 0.12f));
+		Theme.roundRect(g, boardX + 8, boardY + lift + boardH - 3, boardW - 16, 2, 0, Theme.lerp(BOARD_FILL, 0xFF000000, 0.3f));
 
 		int totalH = ghostH + boardH;
 		for (int col = 0; col < COLS; col++) {
@@ -106,7 +116,7 @@ public final class Connect4Screen extends GameScreenBase {
 			float hv = hoverAnim("col" + col, hovered);
 			if (hv > 0.01f) {
 				Theme.roundRect(g, cx0 + 1, boardY + pad - 3 + lift, cell - 2, ROWS * cell + 6, (cell - 2) / 2,
-						Theme.alpha(0xFF2A3348, hv));
+						Theme.alpha(Theme.lerp(BOARD_FILL, 0xFFFFFFFF, 0.1f), hv));
 				Theme.dot(g, Math.round(colX(col)), Math.round(ghostY + ghostH / 2f), discR,
 						Theme.alpha(discColor(game.myDisc()), 0.5f * hv));
 			}
@@ -118,6 +128,7 @@ public final class Connect4Screen extends GameScreenBase {
 				clickable(cx0, ghostY, cell, totalH, () -> game.play(c));
 			}
 		}
+		Theme.endBatch(g);
 
 		float pulse = 0.5f + 0.5f * (float) Math.sin(now / 160.0);
 		for (int col = 0; col < COLS; col++) {

@@ -7,6 +7,7 @@ import java.util.Set;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import dev.minigames.Leaderboards;
 import dev.minigames.MinigamesClient;
 import dev.minigames.MinigamesConfig;
 import dev.minigames.MinigamesState;
@@ -65,11 +66,23 @@ public final class MenuScreen extends UiScreen {
 
 	// panel layout, computed in init()
 	private int px, py, pw, ph;
+	/** The Play tab's friends list, placed by the Play tab each frame. */
+	private int sideX, sideY, sideW, sideH;
+	/** The Casino tab. */
+	private boolean casinoTab;
+	/** Play tab category: 0 All, then {@link #FILTERS}. */
+	private static int playFilter;
+	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
+	/** The casino games, in the Casino tab's order. */
+	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO};
+	private static final int SETTINGS_TAB = 5;
+	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
+	public static boolean previewOnline;
 
 	public MenuScreen() {
 		super("Minigames");
 		settings = !MinigamesClient.config().isConfigured();
-		tabAnim = settings ? 4 : 0;
+		tabAnim = settings ? SETTINGS_TAB : 0;
 	}
 
 	/** The menu opened on the Chat tab (the "Open Minigames chat" key). */
@@ -77,7 +90,7 @@ public final class MenuScreen extends UiScreen {
 		MenuScreen s = new MenuScreen();
 		if (!s.settings) {
 			s.chatTab = true;
-			s.tabAnim = 3;
+			s.tabAnim = CHAT_TAB;
 		}
 		return s;
 	}
@@ -90,8 +103,8 @@ public final class MenuScreen extends UiScreen {
 	@Override
 	protected void init() {
 		float s = uiScale();
-		pw = Math.min(440, (int) (width / s) - 24);
-		ph = Math.min(290, (int) (height / s) - 24);
+		pw = Math.min(520, (int) (width / s) - 24);
+		ph = Math.min(310, (int) (height / s) - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 
@@ -182,7 +195,7 @@ public final class MenuScreen extends UiScreen {
 			drawSettings(g);
 			return;
 		}
-		RelayConnection.Status status = MinigamesClient.connection().status();
+		RelayConnection.Status status = previewOnline ? RelayConnection.Status.ONLINE : MinigamesClient.connection().status();
 		if (chatTab) {
 			chatPanel.draw(g);
 		} else if (scoreboard) {
@@ -190,13 +203,10 @@ public final class MenuScreen extends UiScreen {
 		} else if (watch) {
 			if (status == RelayConnection.Status.ONLINE) drawWatch(g);
 			else drawOfflineBody(g, status, px + pw / 2);
-		} else if (status != RelayConnection.Status.ONLINE) {
-			// games against the computer still work offline
-			drawOfflineBody(g, status, px + (int) (pw * 0.56f) / 2);
-			drawSideColumn(g);
+		} else if (casinoTab) {
+			drawCasino(g, status);
 		} else {
-			drawPlayers(g);
-			drawSideColumn(g);
+			drawPlayTab(g, status);
 		}
 
 		String err = MinigamesClient.state().recentError();
@@ -265,10 +275,10 @@ public final class MenuScreen extends UiScreen {
 
 	private void drawPlayers(Gfx g) {
 		MinigamesState state = MinigamesClient.state();
-		int cx = px + 16, cy = py + 52;
-		int cw = (int) (pw * 0.56f) - 24;
-		int ch = ph - 52 - 34;
-		Theme.text(g, font, "PLAYERS WITH THE MOD", cx, cy, Theme.TEXT_FAINT);
+		int cx = sideX, cy = sideY;
+		int cw = sideW;
+		int ch = sideH;
+		Theme.text(g, font, "FRIENDS", cx, cy, Theme.TEXT_FAINT);
 
 		List<MinigamesState.Player> players = state.online();
 		picked.removeIf(n -> players.stream().noneMatch(p -> p.name().equalsIgnoreCase(n)));
@@ -276,13 +286,13 @@ public final class MenuScreen extends UiScreen {
 		int listY = cy + 14, listH = ch - 14 - (group ? 26 : 0);
 		if (group) drawGroupBar(g, cx, listY + listH + 6, cw);
 		if (players.isEmpty()) {
-			Theme.card(g, cx, listY, cw, 60, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
-			Theme.textCentered(g, font, "Nobody else is online yet", cx + cw / 2, listY + 18, Theme.TEXT_DIM);
-			Theme.textCentered(g, font, "Your friend needs the mod and relay set up", cx + cw / 2, listY + 32, Theme.TEXT_FAINT);
+			Theme.card(g, cx, listY, cw, 46, 6, Theme.SURFACE, Theme.SURFACE_EDGE);
+			Theme.textCentered(g, font, Theme.fit(font, "Nobody else is online yet", cw - 8), cx + cw / 2, listY + 12, Theme.TEXT_DIM);
+			Theme.textCentered(g, font, Theme.fit(font, "Friends need the mod too", cw - 8), cx + cw / 2, listY + 26, Theme.TEXT_FAINT);
 			return;
 		}
 
-		int rowH = 28, gap = 4;
+		int rowH = 24, gap = 3;
 		int contentH = players.size() * (rowH + gap) - gap;
 		float maxScroll = Math.max(0, contentH - listH);
 		playerScrollTarget = Math.max(0, Math.min(maxScroll, playerScrollTarget));
@@ -311,20 +321,20 @@ public final class MenuScreen extends UiScreen {
 		Theme.card(g, x, y, w, h, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.SURFACE_EDGE);
 
 		int color = AVATAR_COLORS[Math.floorMod(p.name().toLowerCase().hashCode(), AVATAR_COLORS.length)];
-		Theme.dot(g, x + 15, y + h / 2, 9, color);
-		Theme.textCentered(g, font, p.name().substring(0, 1).toUpperCase(), x + 15, y + h / 2 - 4, 0xFFFFFFFF);
+		Theme.bevel(g, x + 5, y + h / 2 - 8, 16, 16, 3, color, Theme.lerp(color, 0xFF000000, 0.5f));
+		Theme.textCentered(g, font, p.name().substring(0, 1).toUpperCase(), x + 13, y + h / 2 - 4, 0xFFFFFFFF);
 
 		MinigamesState.Outgoing out = state.outgoingTo(p.name());
-		int bw = out != null ? 64 : 54;
-		int bx = x + w - bw - 6, by = y + (h - 16) / 2;
-		Theme.text(g, font, Theme.fit(font, p.name(), bx - x - 36), x + 30, y + h / 2 - 4, Theme.TEXT);
+		int bw = out != null ? 54 : 44;
+		int bx = x + w - bw - 4, by = y + (h - 16) / 2;
+		Theme.text(g, font, Theme.fit(font, p.name(), bx - x - 30), x + 26, y + h / 2 - 4, Theme.TEXT);
 
 		if (!inClip) return;
 		if (Games.isSolo(selectedGame)) return; // nothing to invite to
 		if (out != null) {
 			long secs = Math.max(0, 60 - (MinigamesClient.now() - out.sentAt()) / 1000);
 			boolean hov = isHovered(bx, by, bw, 16);
-			button(g, "cancel:" + p.name(), hov ? "Cancel" : "Sent  " + secs + "s", bx, by, bw, 16,
+			button(g, "cancel:" + p.name(), hov ? "Cancel" : "Sent " + secs + "s", bx, by, bw, 16,
 					hov ? UiScreen.Style.DANGER : UiScreen.Style.SECONDARY, true, () -> state.cancelInvite(out));
 		} else if (isGroupGame()) {
 			// pick up to 3 players, then invite them together from the bar under the list
@@ -393,7 +403,7 @@ public final class MenuScreen extends UiScreen {
 		MinigamesState state = MinigamesClient.state();
 		int n = picked.size();
 		if (state.myLobby() != null) {
-			Theme.text(g, font, Theme.fit(font, "Your lobby is open on the right", w), x + 2, y + 5, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, "Your lobby is open above", w), x + 2, y + 5, Theme.TEXT_FAINT);
 			return;
 		}
 		boolean team = isTeamBattleship();
@@ -490,36 +500,106 @@ public final class MenuScreen extends UiScreen {
 		if (isHovered(x, y, w, 16)) hoverHint = "On: a +2 can be answered with a +2 or +4, and a +4 with a +4, passing the total on";
 	}
 
-	private void drawSideColumn(Gfx g) {
-		MinigamesState state = MinigamesClient.state();
-		int x = px + (int) (pw * 0.56f) + 4, w = px + pw - 16 - x;
-		int y = py + 52;
+	/** Category of a game in the Play tab (index into {@link #FILTERS}). */
+	private static int category(MiniGame g) {
+		if (g == Games.COLORBURST || g == Games.BLACKJACK || g == Games.HOLDEM) return 2;
+		if (g == Games.ROCK_PAPER_SCISSORS) return 3;
+		if (g == Games.UPDRAFT || g == Games.SNAKE) return 4;
+		return 1;
+	}
 
-		// game picker
-		Theme.text(g, font, "GAME", x, y, Theme.TEXT_FAINT);
-		y += 14;
-		// one row of icon tiles (wraps if the panel is narrow), then the selected game's name and tagline
-		List<MiniGame> games = Games.all();
-		int tileGap = 4;
-		int perRow = Math.max(1, Math.min(games.size(), (w + tileGap) / (24 + tileGap)));
-		int tile = Math.min(32, (w - tileGap * (perRow - 1)) / perRow);
-		int tileH = 24;
+	/** Solo casino games live in the Casino tab only. */
+	private static boolean casinoOnly(MiniGame g) {
+		return g == Games.MINES || g == Games.PLINKO || g == Games.SLOTS || g == Games.ROULETTE;
+	}
+
+	/** The Play tab: categories, recently played and the game grid on the left; invites and friends on the right. */
+	private void drawPlayTab(Gfx g, RelayConnection.Status status) {
+		MinigamesState state = MinigamesClient.state();
+		int top = py + 50, bottom = py + ph - 10;
+		int leftW = Math.round(pw * 0.60f);
+		int lx = px + 16, lw = leftW - 16 - 10;
+		int divX = px + leftW;
+		g.fill(divX, py + 41, divX + 1, py + ph - 1, Theme.PANEL_EDGE);
+		int rx = divX + 10, rw = px + pw - 14 - rx;
+
+		// ----- left: the games -----
+		int y = top;
+		int cx = lx;
+		for (int i = 0; i < FILTERS.length; i++) {
+			int fw = font.width(FILTERS[i]) + 12;
+			if (cx + fw > lx + lw) break;
+			boolean on = playFilter == i;
+			float hv = hoverAnim("filter:" + i, isHovered(cx, y, fw, 14));
+			int fill = on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f) : Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv);
+			int edge = on ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
+			Theme.bevel(g, cx, y, fw, 14, 3, fill, edge);
+			Theme.textCentered(g, font, FILTERS[i], cx + fw / 2, y + 3, on ? Theme.TEXT : Theme.TEXT_DIM);
+			final int f = i;
+			clickable(cx, y, fw, 14, () -> playFilter = f);
+			cx += fw + 4;
+		}
+		y += 20;
+
+		List<MiniGame> games = new ArrayList<>();
+		for (MiniGame game : Games.all()) {
+			if (casinoOnly(game)) continue;
+			if (playFilter == 0 || category(game) == playFilter) games.add(game);
+		}
+		int tile = 24, tileGap = 4;
+		int perRow = Math.max(1, (lw + tileGap) / (tile + tileGap));
+		int rows = Math.max(1, (games.size() + perRow - 1) / perRow);
+		int gridH = rows * (tile + tileGap) - tileGap;
+		int needed = 12 + gridH + 6 + 22 + 22;
+
+		// recently played, when there's room for it
+		List<MiniGame> recent = new ArrayList<>();
+		for (String id : MinigamesClient.config().recentGames) {
+			for (MiniGame game : Games.all()) {
+				if (game.id().equals(id) && !casinoOnly(game)) recent.add(game);
+			}
+		}
+		if (!recent.isEmpty() && bottom - y >= needed + 12 + 24 + 8) {
+			Theme.text(g, font, "RECENTLY PLAYED", lx, y, Theme.TEXT_FAINT);
+			y += 12;
+			int n = Math.min(3, recent.size());
+			int cw = (lw - 6 * 2) / 3;
+			for (int i = 0; i < n; i++) {
+				MiniGame game = recent.get(i);
+				int x = lx + i * (cw + 6);
+				float hv = hoverAnim("recent:" + game.id(), isHovered(x, y, cw, 24));
+				Theme.card(g, x, y, cw, 24, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.3f + 0.5f * hv));
+				Theme.slot(g, x + 3, y + 3, 18, 18, Theme.lerp(Theme.PANEL, game.accent(), 0.22f), Theme.SURFACE_EDGE);
+				drawGameIcon(g, game, x + 12, y + 12, 7, false);
+				Theme.text(g, font, Theme.fit(font, game.name(), cw - 30), x + 25, y + 8, Theme.TEXT);
+				clickable(x, y, cw, 24, () -> {
+					selectedGame = game;
+					if (playFilter != 0 && category(game) != playFilter) playFilter = 0;
+				});
+			}
+			y += 32;
+		}
+
+		Theme.text(g, font, playFilter == 0 ? "ALL GAMES" : FILTERS[playFilter].toUpperCase(), lx, y, Theme.TEXT_FAINT);
+		y += 12;
 		for (int i = 0; i < games.size(); i++) {
 			MiniGame game = games.get(i);
-			int tx = x + (i % perRow) * (tile + tileGap), ty = y + (i / perRow) * (tileH + tileGap);
+			int tx = lx + (i % perRow) * (tile + tileGap), ty = y + (i / perRow) * (tile + tileGap);
 			boolean sel = game == selectedGame;
-			boolean hov = isHovered(tx, ty, tile, tileH);
+			boolean hov = isHovered(tx, ty, tile, tile);
 			float hv = hoverAnim("game:" + game.id(), hov);
 			float sv = hoverAnim("gamesel:" + game.id(), sel);
 			int edge = Theme.lerp(Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv), game.accent(), sv);
-			int fill = Theme.lerp(Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE, game.accent(), 0.14f), sv);
+			int fill = Theme.lerp(Theme.PANEL, game.accent(), 0.14f + 0.08f * hv + 0.16f * sv);
 			int lift = Math.round(hv);
-			Theme.card(g, tx, ty - lift, tile, tileH, 8, fill, edge);
-			drawGameIcon(g, game, tx + tile / 2, ty - lift + tileH / 2, 8);
+			Theme.slot(g, tx, ty - lift, tile, tile, fill, edge);
+			drawGameIcon(g, game, tx + tile / 2, ty - lift + tile / 2, 8, false);
 			if (hov && !sel) hoverName = game.name();
-			clickable(tx, ty, tile, tileH, () -> selectedGame = game);
+			clickable(tx, ty, tile, tile, () -> selectedGame = game);
 		}
-		y += ((games.size() + perRow - 1) / perRow) * (tileH + tileGap) + 2;
+		y += gridH + 6;
+
+		int x = lx, w = lw;
 		String shown = hoverName != null ? hoverName : selectedGame.name();
 		int textW = w;
 		String tagline = selectedGame.tagline();
@@ -536,27 +616,34 @@ public final class MenuScreen extends UiScreen {
 
 		// against the computer: works offline too
 		drawAiRow(g, x, y, w);
-		y += 22;
+		y += 24;
+		drawMatches(g, x, y, w, bottom);
 
-		// group lobbies I host or joined
-		for (MinigamesState.Lobby l : state.joinedLobbies()) {
-			int h = lobbyHeight(l);
-			if (y + 18 + h > py + ph - 8) break;
-			y += 4;
-			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
-			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
-			y += 14;
-			y += drawLobby(g, l, x, y, w) + 4;
+		// ----- right: invites, lobbies and friends -----
+		if (status != RelayConnection.Status.ONLINE) {
+			drawOfflineBody(g, status, rx + rw / 2);
+			return;
 		}
+		int sy = drawInvitesAndLobbies(g, rx, top, rw, bottom - 40);
+		sideX = rx;
+		sideY = sy;
+		sideW = rw;
+		sideH = bottom - sy;
+		if (sideH >= 44) drawPlayers(g);
+	}
 
+	/** Group lobbies I'm in and invites I got, top of the Play tab's right column. Returns where they end. */
+	private int drawInvitesAndLobbies(Gfx g, int x, int y, int w, int bottom) {
+		MinigamesState state = MinigamesClient.state();
+		int y0 = y;
 		// incoming invites
 		List<MinigamesState.Invite> invites = state.invites();
 		if (!invites.isEmpty()) {
-			y += 4;
+			if (y > y0) y += 4;
 			Theme.text(g, font, "INVITES", x, y, Theme.TEXT_FAINT);
 			y += 14;
 			for (int i = 0; i < Math.min(2, invites.size()); i++) {
-				if (y + 42 > py + ph - 8) break;
+				if (y + 42 > bottom) break;
 				MinigamesState.Invite inv = invites.get(invites.size() - 1 - i);
 				float glow = 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 300.0);
 				Theme.card(g, x, y, w, 42, 8, Theme.SURFACE, Theme.lerp(Theme.SURFACE_EDGE, inv.game().accent(), glow));
@@ -580,6 +667,23 @@ public final class MenuScreen extends UiScreen {
 			}
 		}
 
+		// group lobbies I host or joined
+		for (MinigamesState.Lobby l : state.joinedLobbies()) {
+			int h = lobbyHeight(l);
+			if (y + 18 + h > bottom) break;
+			if (y > y0) y += 4;
+			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
+			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
+			y += 14;
+			y += drawLobby(g, l, x, y, w) + 4;
+		}
+
+		return y > y0 ? y + 6 : y;
+	}
+
+	/** Running matches, under the game picker when there's room. */
+	private void drawMatches(Gfx g, int x, int y, int w, int bottom) {
+		MinigamesState state = MinigamesClient.state();
 		// running matches
 		List<GameSession> sessions = state.sessions();
 		if (!sessions.isEmpty()) {
@@ -588,7 +692,7 @@ public final class MenuScreen extends UiScreen {
 			y += 14;
 			for (int i = 0; i < Math.min(2, sessions.size()); i++) {
 				GameSession s = sessions.get(sessions.size() - 1 - i);
-				if (y + 28 > py + ph - 8) break;
+				if (y + 28 > bottom) break;
 				float hv = hoverAnim("match:" + s.id(), isHovered(x, y, w, 28));
 				int edge = s.isMyTurn() ? Theme.GREEN : Theme.SURFACE_EDGE;
 				Theme.card(g, x, y, w, 28, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
@@ -601,6 +705,132 @@ public final class MenuScreen extends UiScreen {
 				clickable(x, y, w, 28, () -> dev.minigames.mc.Mc.setScreen(s.game().screens().apply(s)));
 				y += 32;
 			}
+		}
+	}
+
+	// ----- Casino tab -----
+
+	private static String casinoPlayers(MiniGame g) {
+		if (g == Games.BLACKJACK) return "1 to 4 vs the house";
+		if (g == Games.HOLDEM) return "2 to 4 friends";
+		if (g == Games.ROULETTE) return "Everyone on one wheel";
+		return "Solo";
+	}
+
+	private static String casinoBlurb(MiniGame g) {
+		if (g == Games.BLACKJACK) return "Hit, stand, double, split";
+		if (g == Games.HOLDEM) return "Blinds, all-ins, side pots";
+		if (g == Games.ROULETTE) return "Bet together on each spin";
+		if (g == Games.SLOTS) {
+			int jackpot = MinigamesClient.state().slots().jackpot();
+			return jackpot > 0 ? "Jackpot " + jackpot : "Five lines, one jackpot";
+		}
+		if (g == Games.MINES) return "Find gems, cash out any time";
+		return "Drop balls through the pegs";
+	}
+
+	/** The Casino lobby: the chip wallet, every casino game, and the Casino top 5. */
+	private void drawCasino(Gfx g, RelayConnection.Status status) {
+		if (status != RelayConnection.Status.ONLINE) {
+			drawOfflineBody(g, status, px + pw / 2);
+			return;
+		}
+		MinigamesState state = MinigamesClient.state();
+		dev.minigames.ChipWallet wallet = state.wallet();
+		int top = py + 50, bottom = py + ph - 10;
+		int leftW = Math.round(pw * 0.66f);
+		int lx = px + 16, lw = leftW - 16 - 10;
+		int divX = px + leftW;
+		g.fill(divX, py + 41, divX + 1, py + ph - 1, Theme.PANEL_EDGE);
+		int rx = divX + 10, rw = px + pw - 14 - rx;
+		final int gold = 0xFFFFD770, goldDim = 0xFFC9A85A, goldEdge = 0xFFC9971F;
+
+		// the wallet
+		int bh = 30;
+		Theme.bevel(g, lx, top, lw, bh, 4, Theme.lerp(Theme.SURFACE, goldEdge, 0.10f), Theme.lerp(Theme.SURFACE_EDGE, goldEdge, 0.5f));
+		Theme.beginBatch();
+		Theme.dot(g, lx + 16, top + bh / 2, 9, goldEdge);
+		Theme.dot(g, lx + 16, top + bh / 2, 6, 0xFFFFCF5C);
+		Theme.endBatch(g);
+		Theme.text(g, font, "YOUR CHIPS", lx + 31, top + 5, goldDim);
+		String chips = wallet.known() ? String.valueOf(wallet.chips()) : "...";
+		Theme.textScaled(g, font, chips, lx + 31, top + 15, 1.25f, gold);
+		String note = "Hit 0 and you get " + Math.max(1, wallet.refill()) + " back";
+		int noteX = lx + 31 + Math.round(font.width(chips) * 1.25f) + 16;
+		String nf = Theme.fit(font, note, lx + lw - 8 - noteX);
+		if (font.width(nf) > 40) Theme.text(g, font, nf, lx + lw - 8 - font.width(nf), top + bh / 2 - 4, goldDim);
+
+		// the games
+		int y = top + bh + 8;
+		int cols = lw >= 280 ? 3 : 2;
+		int rowsN = (CASINO.length + cols - 1) / cols;
+		int gap = 6;
+		int cw = (lw - gap * (cols - 1)) / cols;
+		int chh = Math.min(62, (bottom - y - gap * (rowsN - 1)) / rowsN);
+		boolean roomy = chh >= 46;
+		for (int i = 0; i < CASINO.length; i++) {
+			MiniGame game = CASINO[i];
+			int x = lx + (i % cols) * (cw + gap), cy = y + (i / cols) * (chh + gap);
+			float hv = hoverAnim("casino:" + game.id(), isHovered(x, cy, cw, chh));
+			Theme.card(g, x, cy, cw, chh, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.5f * hv));
+			int icon = roomy ? 22 : 18;
+			Theme.slot(g, x + 5, cy + 5, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
+			drawGameIcon(g, game, x + 5 + icon / 2, cy + 5 + icon / 2, roomy ? 9 : 7, false);
+			int tx = x + 5 + icon + 6, tw = x + cw - 5 - tx;
+			Theme.text(g, font, Theme.fit(font, game.name(), tw), tx, cy + 6, Theme.TEXT);
+			Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
+			int by = cy + chh - 18;
+			if (roomy) Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
+			if (!roomy) by = cy + chh - 17;
+			if (game == Games.BLACKJACK || game == Games.HOLDEM) {
+				// played with friends: pick them in the Play tab
+				int fw = game == Games.BLACKJACK ? (cw - 14) / 2 : cw - 10;
+				button(g, "casinofriends:" + game.id(), "Friends", x + cw - 5 - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
+					selectedGame = game;
+					playFilter = 0;
+					openTab(0);
+				});
+				if (game == Games.BLACKJACK) {
+					button(g, "casinosolo", "Solo", x + 5, by, fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+				}
+			} else {
+				button(g, "casinoplay:" + game.id(), "Play", x + 5, by, cw - 10, 14, UiScreen.Style.PRIMARY, true, () -> {
+					MinigamesClient.config().notePlayed(game.id());
+					dev.minigames.mc.Mc.setScreen(game.screens().apply(null));
+				});
+			}
+		}
+
+		// Casino top 5
+		Leaderboards lb = state.leaderboards();
+		lb.ensureFresh(LeaderboardView.CASINO);
+		Theme.text(g, font, "CASINO TOP 5", rx, top, Theme.TEXT_FAINT);
+		int ty = top + 13;
+		Leaderboards.Board b = lb.board(LeaderboardView.CASINO);
+		if (b == null || b.entries().isEmpty()) {
+			Theme.text(g, font, Theme.fit(font, b == null ? "Loading..." : "Nobody has chips yet", rw), rx, ty + 4, Theme.TEXT_DIM);
+			return;
+		}
+		int[] medal = {gold, 0xFFD7DCE6, 0xFFE0A46B};
+		String me = MinigamesState.myName();
+		int rowH = Math.min(18, Math.max(13, (bottom - ty - 18) / 5));
+		for (int i = 0; i < Math.min(5, b.entries().size()); i++) {
+			Leaderboards.Entry e = b.entries().get(i);
+			boolean mine = e.name().equalsIgnoreCase(me);
+			if (mine) Theme.card(g, rx - 2, ty, rw + 2, rowH, 3, Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.25f), Theme.lerp(Theme.SURFACE_EDGE, Theme.ACCENT, 0.5f));
+			int ly = ty + (rowH - 8) / 2;
+			Theme.textCentered(g, font, String.valueOf(e.rank()), rx + 6, ly, i < 3 ? medal[i] : Theme.TEXT_DIM);
+			String sc = String.valueOf(e.score());
+			Theme.text(g, font, Theme.fit(font, e.name(), rw - 20 - font.width(sc) - 6), rx + 16, ly, Theme.TEXT);
+			Theme.text(g, font, sc, rx + rw - 2 - font.width(sc), ly, gold);
+			ty += rowH + 2;
+		}
+		if (b.youRank() > 5) {
+			ty += 4;
+			g.fill(rx, ty, rx + rw, ty + 1, Theme.SURFACE_EDGE);
+			String you = "#" + b.youRank() + "  ·  " + b.youScore();
+			Theme.text(g, font, "You", rx + 2, ty + 5, Theme.TEXT_DIM);
+			Theme.text(g, font, you, rx + rw - 2 - font.width(you), ty + 5, Theme.TEXT_DIM);
 		}
 	}
 
@@ -733,7 +963,12 @@ public final class MenuScreen extends UiScreen {
 
 	/** Tiny icon for a game card. */
 	private void drawGameIcon(Gfx g, MiniGame game, int cx, int cy, int radius) {
-		Theme.dot(g, cx, cy, radius, Theme.lerp(Theme.PANEL, game.accent(), 0.25f));
+		drawGameIcon(g, game, cx, cy, radius, true);
+	}
+
+	/** Tiny icon for a game; disc false leaves out the round backing (for slot tiles). */
+	private void drawGameIcon(Gfx g, MiniGame game, int cx, int cy, int radius, boolean disc) {
+		if (disc) Theme.dot(g, cx, cy, radius, Theme.lerp(Theme.PANEL, game.accent(), 0.25f));
 		float k = radius / 9f;
 		if (game == Games.TIC_TAC_TOE) {
 			Theme.line(g, cx - 4.5f * k, cy - 4.5f * k, cx - 0.5f * k, cy - 0.5f * k, 1, 1.5f, Theme.X_COLOR);
@@ -820,19 +1055,19 @@ public final class MenuScreen extends UiScreen {
 		Theme.textCentered(g, font, "!", cx, cy - 22, Theme.RED);
 		Theme.textCentered(g, font, "Can't reach the relay", cx, cy, Theme.TEXT);
 		String err = MinigamesClient.connection().lastError();
-		Theme.textCentered(g, font, Theme.fit(font, err.isEmpty() ? "Retrying shortly" : err, pw - 40), cx, cy + 12, Theme.TEXT_DIM);
+		Theme.textCentered(g, font, Theme.fit(font, err.isEmpty() ? "Retrying shortly" : err, Math.min(pw - 40, 2 * Math.min(cx - px, px + pw - cx) - 16)), cx, cy + 12, Theme.TEXT_DIM);
 		button(g, "retry", "Retry now", cx - 66, cy + 30, 62, 18, UiScreen.Style.PRIMARY, true, MinigamesClient::reconnect);
-		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(4));
+		button(g, "toSettings", "Settings", cx + 4, cy + 30, 62, 18, UiScreen.Style.SECONDARY, true, () -> openTab(SETTINGS_TAB));
 	}
 
 	// ----- header tabs -----
 
 	/** Draws the Play / Scoreboard / Settings segmented control and returns its width. */
-	private static final String[] TABS = {"Play", "Watch", "Scoreboard", "Chat", "Settings"};
-	private static final int CHAT_TAB = 3;
+	private static final String[] TABS = {"Play", "Casino", "Watch", "Scores", "Chat", "Settings"};
+	private static final int CHAT_TAB = 4;
 
 	private int currentTab() {
-		return settings ? 4 : chatTab ? CHAT_TAB : scoreboard ? 2 : watch ? 1 : 0;
+		return settings ? SETTINGS_TAB : chatTab ? CHAT_TAB : scoreboard ? 3 : watch ? 2 : casinoTab ? 1 : 0;
 	}
 
 	private int drawTabs(Gfx g, int x, int y) {
@@ -888,17 +1123,19 @@ public final class MenuScreen extends UiScreen {
 		return total;
 	}
 
-	/** Opens a tab right away (0 Play, 1 Watch, 2 Scoreboard, 3 Chat, 4 Settings). Used by the screenshot check. */
+	/** Opens a tab right away (0 Play, 1 Casino, 2 Watch, 3 Scores, 4 Chat, 5 Settings). Used by the screenshot check. */
 	public void showTab(int tab) {
 		openTab(tab);
 		tabAnim = tab;
 	}
 
 	private void openTab(int tab) {
-		watch = tab == 1;
-		scoreboard = tab == 2;
+		casinoTab = tab == 1;
+		watch = tab == 2;
+		scoreboard = tab == 3;
 		chatTab = tab == CHAT_TAB;
-		setSettings(tab == 4);
+		setSettings(tab == SETTINGS_TAB);
+		if (casinoTab) MinigamesClient.state().wallet().request();
 		if (chatTab) chatPanel.focusInput();
 		if (watch && MinigamesClient.connection().status() == RelayConnection.Status.ONLINE) MinigamesClient.state().requestGames();
 	}

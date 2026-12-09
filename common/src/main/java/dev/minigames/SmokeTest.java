@@ -52,17 +52,37 @@ public final class SmokeTest {
 	static {
 		step(() -> Mc.setScreen(menu = new MenuScreen()));
 		shot("menu-first");
-		step(() -> menu.showTab(0));
+		step(() -> {
+			// the Play and Casino tabs as they look online: friends, a wallet and the Casino top 5
+			MenuScreen.previewOnline = true;
+			MinigamesState st = MinigamesClient.state();
+			String me = MinigamesState.myName();
+			st.onMessage(json("{\"t\":\"online\",\"players\":[{\"name\":\"Steve\",\"uuid\":\"\"},{\"name\":\"Alex\",\"uuid\":\"\"},{\"name\":\"Mira\",\"uuid\":\"\"}]}"));
+			st.onMessage(json("{\"t\":\"chips\",\"chips\":2450,\"refill\":100}"));
+			st.onMessage(json("{\"t\":\"leaderboard\",\"game\":\"casino\",\"entries\":[{\"rank\":1,\"name\":\"Mira\",\"score\":8920},"
+					+ "{\"rank\":2,\"name\":\"Steve\",\"score\":6105},{\"rank\":3,\"name\":\"Alex\",\"score\":3330},"
+					+ "{\"rank\":4,\"name\":\"" + me + "\",\"score\":2450},{\"rank\":5,\"name\":\"Jonah\",\"score\":1210}],\"you\":{\"rank\":4,\"score\":2450}}"));
+			MinigamesClient.config().notePlayed("chess");
+			MinigamesClient.config().notePlayed("colorburst");
+			MinigamesClient.config().notePlayed("updraft");
+			menu.showTab(0);
+		});
 		shot("menu-play");
-		step(() -> menu.showTab(2));
+		step(() -> menu.showTab(1));
+		shot("menu-casino");
+		step(() -> {
+			MenuScreen.previewOnline = false;
+			MinigamesClient.state().onMessage(json("{\"t\":\"online\",\"players\":[]}"));
+		});
+		step(() -> menu.showTab(3));
 		shot("menu-scoreboard");
 		step(() -> fakeChat(1));
-		step(() -> menu.showTab(3));
+		step(() -> menu.showTab(4));
 		shot("menu-chat");
 		step(() -> Mc.setScreen(new ItemPopupScreen(menu, sword(), "Steve")));
 		shot("item-popup");
 		step(() -> Mc.setScreen(menu));
-		step(() -> menu.showTab(4));
+		step(() -> menu.showTab(5));
 		shot("menu-settings");
 		game(Games.TIC_TAC_TOE, "tictactoe");
 		game(Games.CONNECT_4, "connect4");
@@ -197,7 +217,11 @@ public final class SmokeTest {
 		});
 	}
 
-	private static dev.minigames.chat.ItemCard sword() {
+	private static com.google.gson.JsonObject json(String text) {
+		return com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+	}
+
+		private static dev.minigames.chat.ItemCard sword() {
 		return dev.minigames.chat.ItemCard.of("minecraft:diamond_sword", "Excalibur", 1,
 				List.of("Sharpness V", "Unbreaking III", "Mending", "Curse of Vanishing", "", "When in Main Hand:", " 8 Attack Damage", " 1.6 Attack Speed"),
 				310, 1561, "rare", true);

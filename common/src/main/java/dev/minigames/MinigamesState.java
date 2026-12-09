@@ -351,6 +351,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			dev.minigames.ai.Bots.start(theirs, level);
 		}
 		sessions.put(id, mine);
+		MinigamesClient.config().notePlayed(game.id());
 		dev.minigames.mc.Mc.setScreen(game.screens().apply(mine));
 	}
 
@@ -502,6 +503,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				GameSession session = game.sessions().apply(info);
 				if (session instanceof dev.minigames.game.BlackjackSession bj && msg.has("chips")) bj.useWallet(chipMap(msg), true);
 				sessions.put(session.id(), session);
+				MinigamesClient.config().notePlayed(game.id());
 				dev.minigames.Sounds.invite();
 				Minecraft mc = Minecraft.getInstance();
 				if (dev.minigames.mc.Mc.screen() == null || dev.minigames.mc.Mc.screen() instanceof MenuScreen) {

@@ -51,6 +51,9 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 			a *= 0.22f;
 		}
 		g.fillGradient(0, 0, width, height, Theme.alpha(Theme.BACKDROP_TOP, a), Theme.alpha(Theme.BACKDROP_BOTTOM, a));
+		// a faint dirt-block checker, for the Minecraft feel (not over a world you asked to see clearly)
+		boolean clear = MinigamesClient.config().clearBackdrop && minecraft != null && minecraft.level != null;
+		if (!clear && !Theme.light()) Theme.checker(g, width, height, 16, Theme.alpha(0xFF7A5534, 0.10f * a));
 	}
 
 	// ----- the panel, for telling clicks on the game apart from clicks on the world -----
@@ -322,7 +325,8 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 			textColor = Theme.TEXT_FAINT;
 		}
 		int lift = Math.round(hv);
-		Theme.card(g, x, y - lift, w, h, h / 2, fill, edge);
+		if (style == Style.GHOST && enabled) Theme.card(g, x, y - lift, w, h, Math.min(h / 2, 4), fill, edge);
+		else Theme.bevel(g, x, y - lift, w, h, h / 2, fill, edge);
 		Theme.textCentered(g, font, label, x + w / 2, y - lift + (h - 8) / 2, textColor);
 		if (enabled) {
 			allowHit = key.equals("leave") || key.equals("menu") || key.startsWith("spec:");

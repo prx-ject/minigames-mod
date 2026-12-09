@@ -101,6 +101,19 @@ public final class MinigamesConfig {
 	public boolean playGifs = true;
 	/** Board picked in the Scoreboard tab's Leaderboard dropdown, such as wins_all or james_time. */
 	public String leaderboard = "wins_all";
+	/** Game ids played most recently first (the Play tab's "Recently played" row), at most 3. */
+	public java.util.List<String> recentGames = new java.util.ArrayList<>();
+
+	/** Puts a game at the front of the recently played list and saves. */
+	public void notePlayed(String gameId) {
+		if (gameId == null || gameId.isEmpty()) return;
+		if (recentGames == null) recentGames = new java.util.ArrayList<>();
+		if (!recentGames.isEmpty() && recentGames.get(0).equals(gameId)) return;
+		recentGames.remove(gameId);
+		recentGames.add(0, gameId);
+		while (recentGames.size() > 3) recentGames.remove(recentGames.size() - 1);
+		save();
+	}
 
 	/** True while the world should be upside down (either James Mode; safe to call before the config has loaded). */
 	public static boolean james() {
@@ -130,6 +143,7 @@ public final class MinigamesConfig {
 				if (cfg != null) {
 					if (cfg.key == null) cfg.key = "";
 					if (cfg.leaderboard == null) cfg.leaderboard = "wins_all";
+					if (cfg.recentGames == null) cfg.recentGames = new java.util.ArrayList<>();
 					cfg.jamesSeconds = Math.max(0, cfg.jamesSeconds);
 					cfg.jamesUnsent = Math.max(0, Math.min(cfg.jamesUnsent, cfg.jamesSeconds));
 					cfg.sanitizeLook();
