@@ -53,7 +53,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		g.fillGradient(0, 0, width, height, Theme.alpha(Theme.BACKDROP_TOP, a), Theme.alpha(Theme.BACKDROP_BOTTOM, a));
 		// a faint dirt-block checker, for the Minecraft feel (not over a world you asked to see clearly)
 		boolean clear = MinigamesClient.config().clearBackdrop && minecraft != null && minecraft.level != null;
-		if (!clear && !Theme.light()) Theme.checker(g, width, height, 16, Theme.alpha(0xFF7A5534, 0.10f * a));
+		if (!clear && !Theme.light()) Theme.checker(g, width, height, 12, Theme.alpha(0xFF7A5534, 0.07f * a));
 	}
 
 	// ----- the panel, for telling clicks on the game apart from clicks on the world -----

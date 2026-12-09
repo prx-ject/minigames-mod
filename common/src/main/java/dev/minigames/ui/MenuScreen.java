@@ -261,6 +261,15 @@ public final class MenuScreen extends UiScreen {
 			if (dot > 0) label = label.substring(0, dot);
 		}
 
+		boolean dotOnly = gx - font.width(label) - 24 - 6 < tabsRight + 6;
+		if (dotOnly) {
+			int sx = gx - 16 - 6;
+			if (sx < tabsRight + 4) return;
+			Theme.card(g, sx, py + 12, 16, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+			Theme.dot(g, sx + 8, py + 20, 3, color);
+			if (isHovered(sx, py + 12, 16, 16)) hoverHint = label;
+			return;
+		}
 		int w = font.width(label) + 24;
 		int sx = gx - w - 6;
 		Theme.card(g, sx, py + 12, w, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
@@ -753,7 +762,7 @@ public final class MenuScreen extends UiScreen {
 		Theme.dot(g, lx + 16, top + bh / 2, 6, 0xFFFFCF5C);
 		Theme.endBatch(g);
 		Theme.text(g, font, "YOUR CHIPS", lx + 31, top + 5, goldDim);
-		String chips = wallet.known() ? String.valueOf(wallet.chips()) : "...";
+		String chips = wallet.known() || previewOnline && wallet.chips() >= 0 ? String.valueOf(wallet.chips()) : "...";
 		Theme.textScaled(g, font, chips, lx + 31, top + 15, 1.25f, gold);
 		String note = "Hit 0 and you get " + Math.max(1, wallet.refill()) + " back";
 		int noteX = lx + 31 + Math.round(font.width(chips) * 1.25f) + 16;
@@ -778,23 +787,32 @@ public final class MenuScreen extends UiScreen {
 			drawGameIcon(g, game, x + 5 + icon / 2, cy + 5 + icon / 2, roomy ? 9 : 7, false);
 			int tx = x + 5 + icon + 6, tw = x + cw - 5 - tx;
 			Theme.text(g, font, Theme.fit(font, game.name(), tw), tx, cy + 6, Theme.TEXT);
-			Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
-			int by = cy + chh - 18;
-			if (roomy) Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
-			if (!roomy) by = cy + chh - 17;
+			int by, bx, bw;
+			if (roomy) {
+				Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
+				by = cy + chh - 18;
+				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
+				bx = x + 5;
+				bw = cw - 10;
+			} else {
+				// short cards: the buttons sit beside the icon, under the name
+				by = cy + chh - 18;
+				bx = tx;
+				bw = tw;
+			}
 			if (game == Games.BLACKJACK || game == Games.HOLDEM) {
 				// played with friends: pick them in the Play tab
-				int fw = game == Games.BLACKJACK ? (cw - 14) / 2 : cw - 10;
-				button(g, "casinofriends:" + game.id(), "Friends", x + cw - 5 - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
+				int fw = game == Games.BLACKJACK ? (bw - 4) / 2 : bw;
+				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
 					selectedGame = game;
 					playFilter = 0;
 					openTab(0);
 				});
 				if (game == Games.BLACKJACK) {
-					button(g, "casinosolo", "Solo", x + 5, by, fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+					button(g, "casinosolo", "Solo", bx, by, fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
 				}
 			} else {
-				button(g, "casinoplay:" + game.id(), "Play", x + 5, by, cw - 10, 14, UiScreen.Style.PRIMARY, true, () -> {
+				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, 14, UiScreen.Style.PRIMARY, true, () -> {
 					MinigamesClient.config().notePlayed(game.id());
 					dev.minigames.mc.Mc.setScreen(game.screens().apply(null));
 				});
@@ -1077,7 +1095,7 @@ public final class MenuScreen extends UiScreen {
 		// tighten the tabs when the panel is narrow: leave room for a short status pill on the right
 		int textSum = 0;
 		for (String s : TABS) textSum += font.width(s);
-		int room = px + pw - 6 - (font.width("Connecting") + 24) - 8 - x;
+		int room = px + pw - 6 - 30 - x; // at least a dot-only status pill on the right
 		int pad = Math.max(6, Math.min(16, (room - 4 - textSum) / TABS.length));
 		for (int i = 0; i < TABS.length; i++) {
 			w[i] = font.width(TABS[i]) + pad;
@@ -1375,17 +1393,9 @@ public final class MenuScreen extends UiScreen {
 			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
 		}
 		uy += 20;
-		// the two James Modes are either/or: turning one on turns the other off
-		uy += drawToggle(g, "james", "James Mode", "Turns the world upside down. Controls stay normal. Just for fun.",
-				cfg.jamesMode, fx, uy, fw, 1, true, () -> {
-					cfg.jamesMode = !cfg.jamesMode;
-					if (cfg.jamesMode) cfg.jamesWorse = false;
-				});
-		drawToggle(g, "jamesworse", "James Mode but WORSE", "Upside-down world, inverted mouse and flipped movement. Good luck.",
-				cfg.jamesWorse, fx, uy, fw, 1, true, () -> {
-					cfg.jamesWorse = !cfg.jamesWorse;
-					if (cfg.jamesWorse) cfg.jamesMode = false;
-				});
+		// the James Modes go here when they fit, otherwise at the top of the right column
+		boolean jamesLeft = uy + 66 <= py + ph - 8;
+		if (jamesLeft) drawJamesToggles(g, cfg, fx, uy, fw);
 
 		// divider
 		int dx = fx + colW + 7;
@@ -1401,6 +1411,7 @@ public final class MenuScreen extends UiScreen {
 		settingsClipBottom = bottom;
 		g.enableScissor(rx - 6, top - 4, rx + rw + 6, bottom);
 		int y = top - Math.round(settingsScroll);
+		if (!jamesLeft) y += drawJamesToggles(g, cfg, rx, y, rw);
 		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
 				cfg.moveWhilePlaying, rx, y, rw, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
 		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
@@ -1465,6 +1476,21 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	/** One on/off row: title, a short description and an animated switch. Returns the row's height. */
+	/** The two James Modes, which are either/or: turning one on turns the other off. Returns their height. */
+	private int drawJamesToggles(Gfx g, MinigamesConfig cfg, int x, int y, int w) {
+		int h = drawToggle(g, "james", "James Mode", "Turns the world upside down. Controls stay normal. Just for fun.",
+				cfg.jamesMode, x, y, w, 1, true, () -> {
+					cfg.jamesMode = !cfg.jamesMode;
+					if (cfg.jamesMode) cfg.jamesWorse = false;
+				});
+		h += drawToggle(g, "jamesworse", "James Mode but WORSE", "Upside-down world, inverted mouse and flipped movement. Good luck.",
+				cfg.jamesWorse, x, y + h, w, 1, true, () -> {
+					cfg.jamesWorse = !cfg.jamesWorse;
+					if (cfg.jamesWorse) cfg.jamesMode = false;
+				});
+		return h;
+	}
+
 	private int drawToggle(Gfx g, String key, String title, String desc, boolean on, int x, int y, int w, int maxLines,
 			boolean enabled, Runnable flip) {
 		int sw = 24, sh = 12;
