@@ -28,6 +28,8 @@ public final class Overlay {
 	private static GameScreenBase pinned;
 	private static long endedSince = -1;
 	private static int noticeTop = MARGIN;
+	/** Left edge of a pinned panel in the top right corner, or -1. */
+	private static int pinLeft = -1;
 
 	// watching the open game screen for "you just moved"
 	private static GameScreenBase watched;
@@ -126,9 +128,15 @@ public final class Overlay {
 		return pinned() == null ? MARGIN : noticeTop;
 	}
 
+	/** Where a pinned match in the top right corner starts on the left, or -1 when there isn't one. */
+	public static int pinLeft() {
+		return pinned() == null || noticeTop == MARGIN ? -1 : pinLeft;
+	}
+
 	/** HUD element: draws the pinned match. */
 	public static void render(Gfx g) {
 		noticeTop = MARGIN;
+		pinLeft = -1;
 		GameScreenBase p = pinned();
 		if (p == null) return;
 		Minecraft mc = Minecraft.getInstance();
@@ -177,6 +185,9 @@ public final class Overlay {
 		Theme.endBatch(g);
 		Theme.text(g, font, label, bx + 8, by + 3, myTurn ? Theme.lerp(Theme.TEXT, Theme.GREEN, 0.4f + 0.4f * pulse) : accent);
 
-		if (top && !left) noticeTop = by + badgeH + 6;
+		if (top && !left) {
+			noticeTop = by + badgeH + 6;
+			pinLeft = Math.min(x, bx);
+		}
 	}
 }

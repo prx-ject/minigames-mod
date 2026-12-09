@@ -215,7 +215,17 @@ public final class ColorburstScreen extends GameScreenBase {
 			float fresh = 1 - Theme.clamp((now - game.lastMoveAt() - 1500) / 1500f);
 			int color = Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, fresh);
 			if (last.contains("Last card!\": +2")) color = Theme.lerp(Theme.TEXT_DIM, Theme.AMBER, Math.max(0.5f, fresh));
-			Theme.textCentered(g, font, Theme.fit(font, last, fw - 24), fx + fw / 2, bottom - 9, color);
+			if (bottom - 9 >= ty + PH + 20) {
+				Theme.textCentered(g, font, Theme.fit(font, last, fw - 24), fx + fw / 2, bottom - 9, color);
+			} else {
+				// short window: no room under the piles, so it goes on the left under the order of play
+				int lineY = cy + (t.pending() > 0 ? 16 : 0);
+				int maxLines = Math.max(1, Math.min(3, (handY - 4 - lineY) / 10));
+				for (String line : Theme.wrap(font, last, dx - 8 - lx, maxLines)) {
+					Theme.text(g, font, line, lx, lineY, color);
+					lineY += 10;
+				}
+			}
 		}
 
 		// my buttons, on the right

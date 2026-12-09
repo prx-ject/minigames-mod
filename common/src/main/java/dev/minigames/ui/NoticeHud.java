@@ -23,7 +23,17 @@ public final class NoticeHud {
 		int screenW = g.guiWidth();
 		long now = MinigamesClient.now();
 
-		int y = Overlay.noticeTop();
+		int screenH = g.guiHeight();
+		// keep clear of Minecraft's chat and the hotbar at the bottom
+		int bottom = Math.max(screenH / 2, screenH - 110);
+		int y = Overlay.noticeTop(), right = screenW - 8;
+		if (y + 30 > bottom && Overlay.pinLeft() > 0) {
+			// a pinned match fills the corner: go beside it instead of under it
+			y = 8;
+			right = Overlay.pinLeft() - 6;
+		}
+		int maxW = Math.min(200, right - 8);
+		if (maxW < 80) return;
 		for (int i = notices.size() - 1; i >= 0; i--) {
 			MinigamesState.Notice n = notices.get(i);
 			long age = now - n.createdAt();
@@ -32,9 +42,10 @@ public final class NoticeHud {
 			float shown = in * (1 - out);
 
 			int w = Math.max(font.width(n.title()), font.width(n.body())) + 30;
-			w = Math.min(w, screenW - 16);
+			w = Math.min(w, maxW);
 			int h = 30;
-			int x = screenW - 8 - Math.round(w * shown) + Math.round((1 - shown) * 8);
+			if (y + h > bottom) break; // no room: older notices wait their turn off screen
+			int x = right - Math.round(w * shown) + Math.round((1 - shown) * 8);
 			if (shown <= 0.01f) continue;
 
 			Theme.shadow(g, x, y, w, h, 8, shown);

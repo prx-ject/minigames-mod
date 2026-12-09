@@ -682,6 +682,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 	}
 
 	private void notify(String title, String body, int accent) {
+		// the same notice again (another "Your turn" from that game) replaces the old one instead of stacking
+		notices.removeIf(n -> n.title().equals(title) && n.body().equals(body));
 		notices.add(new Notice(title, body, accent, MinigamesClient.now()));
 		if (notices.size() > 3) notices.remove(0);
 	}

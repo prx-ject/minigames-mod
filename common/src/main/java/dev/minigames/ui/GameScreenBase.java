@@ -139,6 +139,11 @@ public abstract class GameScreenBase extends UiScreen {
 
 	/** Rematch / Accept rematch / Waiting button, with a hint when the opponent asked first. */
 	protected void rematchButton(Gfx g, int cx, int by, int maxW, boolean iWant, boolean theyWant, Runnable request) {
+		rematchButton(g, cx, by, maxW, iWant, theyWant, request, true);
+	}
+
+	/** As above; {@code hint} false leaves out the "wants a rematch" line above the button. */
+	protected void rematchButton(Gfx g, int cx, int by, int maxW, boolean iWant, boolean theyWant, Runnable request, boolean hint) {
 		if (session.spectating()) {
 			String w = iWant && theyWant ? "Starting a rematch" : iWant || theyWant ? "A rematch was asked for" : "Waiting for a rematch";
 			Theme.textCentered(g, font, w, cx, by + 6, Theme.TEXT_FAINT);
@@ -158,7 +163,7 @@ public abstract class GameScreenBase extends UiScreen {
 		}
 		int w = Math.min(maxW, Math.max(100, font.width(label) + 24));
 		button(g, "rematch", Theme.fit(font, label, w - 12), cx - w / 2, by, w, 20, style, !iWant, request);
-		if (theyWant && !iWant) Theme.textCentered(g, font, session.opponent() + " wants a rematch", cx, by - 12, Theme.TEXT_DIM);
+		if (hint && theyWant && !iWant) Theme.textCentered(g, font, session.opponent() + " wants a rematch", cx, by - 12, Theme.TEXT_DIM);
 	}
 
 	/** Shown once the match has ended for good (someone left or disconnected). */

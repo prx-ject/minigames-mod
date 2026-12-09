@@ -36,7 +36,11 @@ public final class BattleshipScreen extends GameScreenBase {
 		ph = Math.min(340, height - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
+		compact = ph < 300;
 	}
+
+	/** Short windows (small screen or big GUI scale): tighter rows and footer so nothing spills off the panel. */
+	private boolean compact;
 
 	@Override
 	protected void drawContents(Gfx g) {
@@ -117,8 +121,10 @@ public final class BattleshipScreen extends GameScreenBase {
 
 	private void drawPlacement(Gfx g, long now) {
 		int top = py + 72;
-		int availH = ph - 72 - 50;
+		int listBottom = compact ? py + ph - 30 : py + ph - 46;
+		int availH = compact ? listBottom - top : ph - 72 - 50;
 		int listW = 140;
+		int rowH = compact ? 16 : 18, rowStep = compact ? 18 : 21;
 		int cell = Math.max(8, Math.min(availH / N, (pw - 32 - listW - 16) / N));
 		int gx = px + 16 + 3, gy = top + 3;
 		boolean locked = game.iReady() || session.isEnded();
@@ -169,41 +175,59 @@ public final class BattleshipScreen extends GameScreenBase {
 		for (int i = 0; i < BattleshipSession.SHIPS; i++) {
 			boolean placed = game.ship(i).placed();
 			boolean carried = carrying == i;
-			boolean hov = !locked && isHovered(lx, ly, lw, 18);
+			boolean hov = !locked && isHovered(lx, ly, lw, rowH);
 			float hv = hoverAnim("row" + i, hov);
 			int edge = carried ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
-			Theme.card(g, lx, ly, lw, 18, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
-			Theme.text(g, font, Theme.fit(font, BattleshipSession.SHIP_NAMES[i], lw - 50), lx + 8, ly + 5, placed ? Theme.TEXT : Theme.TEXT_DIM);
+			Theme.card(g, lx, ly, lw, rowH, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
+			Theme.text(g, font, Theme.fit(font, BattleshipSession.SHIP_NAMES[i], lw - 50), lx + 8, ly + rowH / 2 - 4, placed ? Theme.TEXT : Theme.TEXT_DIM);
 			int size = BattleshipSession.SHIP_SIZES[i];
 			for (int k = 0; k < size; k++) {
-				Theme.roundRect(g, lx + lw - 8 - (size - k) * 6, ly + 7, 5, 4, 1, placed ? Theme.GREEN : Theme.SURFACE_EDGE);
+				Theme.roundRect(g, lx + lw - 8 - (size - k) * 6, ly + rowH / 2 - 2, 5, 4, 1, placed ? Theme.GREEN : Theme.SURFACE_EDGE);
 			}
 			if (!locked) {
 				final int idx = i;
-				clickable(lx, ly, lw, 18, () -> pickUp(idx));
+				clickable(lx, ly, lw, rowH, () -> pickUp(idx));
 			}
-			ly += 21;
+			ly += rowStep;
 		}
-		ly += 4;
-		int bw = (lw - 6) / 2;
-		button(g, "rotate", "Rotate", lx, ly, bw, 18, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
-		button(g, "random", "Random", lx + bw + 6, ly, bw, 18, UiScreen.Style.SECONDARY, !locked, () -> {
+		ly += compact ? 2 : 4;
+		Runnable random = () -> {
 			carrying = -1;
 			game.randomize();
-		});
-		ly += 24;
-		button(g, "ready", game.iReady() ? "Ready!" : "Ready", lx, ly, lw, 20, UiScreen.Style.SUCCESS,
-				!locked && carrying < 0 && game.allPlaced(), game::ready);
-		ly += 28;
+		};
+		boolean canReady = !locked && carrying < 0 && game.allPlaced();
+		if (compact) {
+			// Rotate, Random and Ready share one row
+			int bw = (lw - 8) / 3;
+			button(g, "rotate", "Rotate", lx, ly, bw, 18, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
+			button(g, "random", "Random", lx + bw + 4, ly, bw, 18, UiScreen.Style.SECONDARY, !locked, random);
+			button(g, "ready", game.iReady() ? "Ready!" : "Ready", lx + 2 * (bw + 4), ly, lw - 2 * (bw + 4), 18, UiScreen.Style.SUCCESS, canReady, game::ready);
+			ly += 22;
+		} else {
+			int bw = (lw - 6) / 2;
+			button(g, "rotate", "Rotate", lx, ly, bw, 18, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
+			button(g, "random", "Random", lx + bw + 6, ly, bw, 18, UiScreen.Style.SECONDARY, !locked, random);
+			ly += 24;
+			button(g, "ready", game.iReady() ? "Ready!" : "Ready", lx, ly, lw, 20, UiScreen.Style.SUCCESS, canReady, game::ready);
+			ly += 28;
+		}
 		String dots = ".".repeat((int) ((now / 400) % 4));
 		String hint = carrying >= 0 ? "R or right-click rotates" : (locked ? "" : "Click a ship to move it");
-		if (!hint.isEmpty()) Theme.text(g, font, Theme.fit(font, hint, lw), lx, ly, Theme.TEXT_FAINT);
+		if (!hint.isEmpty() && ly + 8 <= listBottom) Theme.text(g, font, Theme.fit(font, hint, lw), lx, ly, Theme.TEXT_FAINT);
 
 		int sy = py + ph - 40;
 		int cx = px + pw / 2;
 		if (session.isEnded()) {
-			Theme.textCentered(g, font, Theme.fit(font, session.endReason(), pw - 24), cx, sy - 12, Theme.RED);
-			backToMenuButton(g, cx, py + ph - 30);
+			Theme.textCentered(g, font, Theme.fit(font, session.endReason(), pw - 24), cx, compact ? py + ph - 38 : sy - 12, Theme.RED);
+			backToMenuButton(g, cx, compact ? py + ph - 26 : py + ph - 30);
+			return;
+		}
+		if (compact) {
+			// one line: my side, then theirs
+			String mine = game.iReady() ? "You're ready" : "Place your fleet, then press Ready";
+			String theirs = game.theyAreReady() ? game.opponent() + " is ready" : game.opponent() + " is placing" + dots;
+			Theme.textCentered(g, font, Theme.fit(font, mine + "  ·  " + theirs, pw - 24), cx, py + ph - 22,
+					game.theyAreReady() ? Theme.GREEN : Theme.TEXT_DIM);
 			return;
 		}
 		String mine = game.iReady() ? "Waiting for " + game.opponent() + dots : "Place your fleet, then press Ready";
@@ -244,9 +268,9 @@ public final class BattleshipScreen extends GameScreenBase {
 	// ----- battle -----
 
 	private void drawBattle(Gfx g, long now) {
-		int top = py + 80;
-		int footer = 62;
-		int availH = ph - 80 - footer;
+		int top = compact ? py + 76 : py + 80;
+		int footer = compact ? 44 : 62;
+		int availH = py + ph - footer - top;
 		int gap = 24;
 		int cell = Math.min((pw - 32 - gap - 12) / (2 * N), availH / N);
 		boolean stacked = cell < 9;
@@ -363,12 +387,13 @@ public final class BattleshipScreen extends GameScreenBase {
 
 	private void drawBattleFooter(Gfx g, long now) {
 		int cx = px + pw / 2;
-		int by = py + ph - 30;
-		int sy = by - 30;
+		int by = compact ? py + ph - 26 : py + ph - 30;
+		int sy = compact ? py + ph - 38 : by - 30;
 
-		// enemy fleet, sunk ships struck through
+		// enemy fleet, sunk ships struck through (on short windows only while the battle is on)
 		int x = px + 16;
 		int fy = sy + 13;
+		if (!compact || game.phase() != Phase.OVER && !session.isEnded()) {
 		String label = "Enemy ships: ";
 		Theme.text(g, font, label, x, fy, Theme.TEXT_FAINT);
 		x += font.width(label);
@@ -380,6 +405,7 @@ public final class BattleshipScreen extends GameScreenBase {
 			Theme.text(g, font, n, x, fy, sunk ? Theme.TEXT_FAINT : Theme.TEXT);
 			if (sunk) g.fill(x - 1, fy + 3, x + w + 1, fy + 4, HIT_COLOR);
 			x += w + 8;
+		}
 		}
 
 		if (session.isEnded()) {
@@ -412,9 +438,13 @@ public final class BattleshipScreen extends GameScreenBase {
 				text = "Opponent's board didn't verify (not counted)";
 				color = Theme.RED;
 			}
-			statusText(g, text, color, true, game.overAt(), cx, sy - 2, pw - 24);
-			if (game.verified() == null) Theme.textCentered(g, font, "Checking boards" + dots, cx, by - 10, Theme.TEXT_FAINT);
-			else rematchButton(g, cx, by, pw - 40, game.iWantRematch(), game.theyWantRematch(), game::requestRematch);
+			if (compact && game.theyWantRematch() && !game.iWantRematch() && game.verified() != null) {
+				text = game.opponent() + " wants a rematch"; // the button's own hint would land on this line
+				color = Theme.TEXT_DIM;
+			}
+			statusText(g, text, color, !compact || color != Theme.TEXT_DIM, game.overAt(), cx, sy - 2, pw - 24);
+			if (game.verified() == null) Theme.textCentered(g, font, "Checking boards" + dots, cx, by + 6, Theme.TEXT_FAINT);
+			else rematchButton(g, cx, by, pw - 40, game.iWantRematch(), game.theyWantRematch(), game::requestRematch, !compact);
 			return;
 		}
 		String status;

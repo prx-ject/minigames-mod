@@ -46,7 +46,11 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		ph = Math.min(360, height - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
+		compact = ph < 300;
 	}
+
+	/** Short windows (small screen or big GUI scale): tighter ship list so it stays above the status line. */
+	private boolean compact;
 
 	@Override
 	protected void drawContents(Gfx g) {
@@ -451,40 +455,54 @@ public final class BattleshipTeamScreen extends GameScreenBase {
 		int ly = top - 12;
 		Theme.text(g, font, "YOUR SHIPS", lx, ly, Theme.TEXT_FAINT);
 		ly += 12;
+		int rowH = compact ? 14 : 18, rowStep = compact ? 16 : 21;
 		for (int i = 0; i < BattleshipTeamSession.SHIPS; i++) {
 			boolean placed = me.ship(i).placed();
-			boolean hov = !locked && isHovered(lx, ly, lw, 18);
+			boolean hov = !locked && isHovered(lx, ly, lw, rowH);
 			float hv = hoverAnim("row" + i, hov);
 			int edge = carrying == i ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
 			Theme.beginBatch();
-			Theme.card(g, lx, ly, lw, 18, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
+			Theme.card(g, lx, ly, lw, rowH, 7, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), edge);
 			int size = BattleshipSession.SHIP_SIZES[i];
-			for (int k = 0; k < size; k++) Theme.roundRect(g, lx + lw - 8 - (size - k) * 6, ly + 7, 5, 4, 1, placed ? Theme.GREEN : Theme.SURFACE_EDGE);
+			for (int k = 0; k < size; k++) Theme.roundRect(g, lx + lw - 8 - (size - k) * 6, ly + rowH / 2 - 2, 5, 4, 1, placed ? Theme.GREEN : Theme.SURFACE_EDGE);
 			Theme.endBatch(g);
-			Theme.text(g, font, Theme.fit(font, BattleshipSession.SHIP_NAMES[i], lw - 50), lx + 8, ly + 5, placed ? Theme.TEXT : Theme.TEXT_DIM);
+			Theme.text(g, font, Theme.fit(font, BattleshipSession.SHIP_NAMES[i], lw - 50), lx + 8, ly + rowH / 2 - 4, placed ? Theme.TEXT : Theme.TEXT_DIM);
 			if (!locked) {
 				final int idx = i;
-				clickable(lx, ly, lw, 18, () -> pickUp(idx));
+				clickable(lx, ly, lw, rowH, () -> pickUp(idx));
 			}
-			ly += 21;
+			ly += rowStep;
 		}
-		ly += 4;
-		int bw = (lw - 6) / 2;
-		button(g, "rotate", "Rotate", lx, ly, bw, 18, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
-		button(g, "random", "Random", lx + bw + 6, ly, bw, 18, UiScreen.Style.SECONDARY, !locked, () -> {
+		Runnable random = () -> {
 			carrying = -1;
 			game.randomize();
-		});
-		ly += 24;
-		button(g, "ready", me.locked() ? "Ready!" : "Ready", lx, ly, lw, 20, UiScreen.Style.SUCCESS,
-				!locked && carrying < 0 && game.allPlaced() && !game.overlapsMate(), game::lockShips);
-		ly += 28;
+		};
+		boolean canReady = !locked && carrying < 0 && game.allPlaced() && !game.overlapsMate();
+		if (compact) {
+			// Rotate, Random and Ready share one row
+			ly += 2;
+			int bw = (lw - 8) / 3;
+			button(g, "rotate", "Rotate", lx, ly, bw, 16, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
+			button(g, "random", "Random", lx + bw + 4, ly, bw, 16, UiScreen.Style.SECONDARY, !locked, random);
+			button(g, "ready", me.locked() ? "Ready!" : "Ready", lx + 2 * (bw + 4), ly, lw - 2 * (bw + 4), 16, UiScreen.Style.SUCCESS, canReady, game::lockShips);
+			ly += 20;
+		} else {
+			ly += 4;
+			int bw = (lw - 6) / 2;
+			button(g, "rotate", "Rotate", lx, ly, bw, 18, UiScreen.Style.SECONDARY, carrying >= 0 && !locked, this::rotate);
+			button(g, "random", "Random", lx + bw + 6, ly, bw, 18, UiScreen.Style.SECONDARY, !locked, random);
+			ly += 24;
+			button(g, "ready", me.locked() ? "Ready!" : "Ready", lx, ly, lw, 20, UiScreen.Style.SUCCESS, canReady, game::lockShips);
+			ly += 28;
+		}
 		boolean clash = !locked && game.overlapsMate();
 		String tip = clash ? "A ship overlaps " + (mate == null ? "your teammate" : mate.name()) + "'s: move it"
 				: carrying >= 0 ? "R or right-click rotates" : (locked ? "" : "Click a ship to move it");
-		if (!tip.isEmpty()) Theme.text(g, font, Theme.fit(font, tip, lw), lx, ly, clash ? Theme.AMBER : Theme.TEXT_FAINT);
-		ly += 14;
-		if (mate != null) {
+		// short windows have room for one line: the tip when it matters, otherwise the teammate
+		boolean showTip = !tip.isEmpty() && (!compact || clash || carrying >= 0 || mate == null);
+		if (showTip) Theme.text(g, font, Theme.fit(font, tip, lw), lx, ly, clash ? Theme.AMBER : Theme.TEXT_FAINT);
+		if (showTip || !compact) ly += 14;
+		if (mate != null && (!compact || !showTip)) {
 			Theme.dot(g, lx + 4, ly + 4, 3, color(mate));
 			int placed = 0;
 			for (int i = 0; i < BattleshipTeamSession.SHIPS; i++) {
