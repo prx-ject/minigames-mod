@@ -699,7 +699,7 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	/** For compact casino cards. */
-	private static String shortName(MiniGame g) {
+	private static String casinoShortName(MiniGame g) {
 		if (g == Games.HOLDEM) return "Hold'em";
 		if (g == Games.SCRATCH) return "Scratch";
 		return g.name();
@@ -784,7 +784,7 @@ public final class MenuScreen extends UiScreen {
 			Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
 			drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, roomy ? 9 : small ? 6 : 7, false);
 			int tx = x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
-			String name = small && font.width(game.name()) > tw ? shortName(game) : game.name();
+			String name = small && font.width(game.name()) > tw ? casinoShortName(game) : game.name();
 			Theme.text(g, font, Theme.fit(font, name, tw), tx, cy + (small ? ip + icon / 2 - 4 : 6), Theme.TEXT);
 			int by, bx, bw;
 			if (small) {
