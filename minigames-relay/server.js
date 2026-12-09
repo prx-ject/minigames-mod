@@ -56,6 +56,8 @@ const MAX_GROUP = 4;                 // players in a group match, host included
 const MAX_LOG_ENTRIES = 5000;        // moves kept per match so spectators can catch up
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const MAX_SPECTATORS = 8;
+const MAX_AI_MIRRORS = 4; // watchable games against the computer per player
+const AI_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const MAX_MSGS_PER_SEC = 40;
 const MAX_SCORE = 1_000_000;         // solo high scores (e.g. Updraft) above this are ignored
 const LEADERBOARD_SIZE = 20;         // entries sent per leaderboard
@@ -1045,7 +1047,7 @@ function sendSpectators(session) {
 
 function gamesList() {
   return [...sessions.values()].map(s => ({
-    id: s.id, game: s.game, group: s.group, players: s.players.map(p => p.name),
+    id: s.id, game: s.game, group: s.group, players: s.ai ? s.names : s.players.map(p => p.name), ai: !!s.ai,
     spectators: s.spectators.size, started: s.started, watchable: !s.logFull,
   }));
 }
@@ -1346,6 +1348,53 @@ function handle(client, msg) {
       break;
     }
 
+    case 'ai_watch': {
+      // A game against the computer, played on the player's own client, mirrored here so friends can
+      // watch it from the Watch tab. msg.id is the client's own id for it; spectators get a relay id.
+      if (typeof msg.id !== 'string' || !AI_ID_RE.test(msg.id)) return;
+      if (typeof msg.game !== 'string' || !GAME_RE.test(msg.game)) return;
+      if (!Array.isArray(msg.players) || msg.players.length !== 2) return;
+      const bot = msg.players[1];
+      if (typeof bot !== 'string' || !/^[A-Za-z0-9 ]{1,20} AI$/.test(bot)) return;
+      if (!client.ai) client.ai = new Map();
+      if (client.ai.has(msg.id)) return;
+      if (client.ai.size >= MAX_AI_MIRRORS) {
+        // drop the oldest mirror rather than refuse the new one
+        const [oldId, old] = client.ai.entries().next().value;
+        client.ai.delete(oldId);
+        endSession(old, 'ended', client);
+      }
+      const id = newId();
+      const session = newSession(id, msg.game, [client], client.name, false);
+      session.ai = true;
+      session.names = [client.name, bot];
+      sessions.set(id, session);
+      client.sessions.add(id);
+      client.ai.set(msg.id, session);
+      log(`session ${id} (${msg.game}) started: ${client.name} vs ${bot} (watchable)`);
+      break;
+    }
+
+    case 'ai_game':
+    case 'ai_spec': {
+      // one move (or spectator-only data) from either side of a mirrored game against the computer
+      const session = client.ai && client.ai.get(msg.id);
+      if (!session || !sessions.has(session.id)) return;
+      if (typeof msg.from !== 'string' || !session.names.includes(msg.from)) return;
+      const out = { t: msg.t === 'ai_game' ? 'game' : 'spec', id: session.id, from: msg.from, data: msg.data };
+      for (const sp of session.spectators) send(sp, out);
+      record(session, out);
+      break;
+    }
+
+    case 'ai_end': {
+      const session = client.ai && client.ai.get(msg.id);
+      if (!session) return;
+      client.ai.delete(msg.id);
+      endSession(session, 'ended', client);
+      break;
+    }
+
     case 'spec': {
       // Extra data for spectators only (for example hidden ships or racks).
       const session = sessions.get(msg.id);
@@ -1384,6 +1433,7 @@ function handle(client, msg) {
       // games with rounds, like Blackjack). Friends-only relay, so reports are trusted.
       const session = sessions.get(msg.id) || recentSessions.get(msg.id);
       if (!session) return fail(client, 'That match is too old to count');
+      if (session.ai) return; // games against the computer never count
       if (!session.names.some(n => n.toLowerCase() === client.name.toLowerCase())) return fail(client, "You weren't in that match");
       if (msg.mode !== undefined && (typeof msg.mode !== 'string' || !/^[a-z0-9]{1,12}$/.test(msg.mode))) return fail(client, 'Bad mode');
       const round = msg.round === undefined ? 0 : msg.round;
@@ -1401,7 +1451,7 @@ function handle(client, msg) {
       // the winner of a relay match asks for a "Name has beaten Name in Game" line in the shared chat.
       // The relay writes the line itself from what it knows about the match, once per match round.
       const session = sessions.get(msg.id) || recentSessions.get(msg.id);
-      if (!session) return;
+      if (!session || session.ai) return;
       const me = session.names.find(n => n.toLowerCase() === client.name.toLowerCase());
       if (!me) return;
       const round = msg.round === undefined ? 0 : msg.round;

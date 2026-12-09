@@ -66,6 +66,8 @@ public abstract class GameSession {
 
 	// ----- vs AI: the two sessions of a local game pass their messages to each other -----
 	private GameSession peer;
+	/** A game against the computer that the relay mirrors so friends can watch it (both sides share it). */
+	private boolean mirrored;
 	private final List<JsonObject> unsent = new ArrayList<>();
 
 	protected GameSession(Info info) {
@@ -171,9 +173,14 @@ public abstract class GameSession {
 	public void onSpec(String from, JsonObject data) {
 	}
 
-	/** Sends extra data to spectators only (nothing in local games). */
+	/** Sends extra data to spectators only (local games: only when mirrored for watching). */
 	protected void sendSpec(JsonObject data) {
-		if (ended || info.kind() != Kind.PLAY) return;
+		if (ended) return;
+		if (info.kind() == Kind.AI || info.kind() == Kind.BOT) {
+			mirror("ai_spec", data);
+			return;
+		}
+		if (info.kind() != Kind.PLAY) return;
 		JsonObject msg = new JsonObject();
 		msg.addProperty("t", "spec");
 		msg.addProperty("id", info.id());
@@ -210,10 +217,51 @@ public abstract class GameSession {
 	private void deliver(JsonObject data) {
 		GameSession to = peer;
 		String from = info.me();
+		mirror("ai_game", data);
 		// next tick, like a message from the network: never inside the sender's own move
 		MinigamesClient.runLater(0, () -> {
 			if (!to.isEnded()) to.onData(from, data);
 		});
+	}
+
+	/** Copies one message of a game against the computer to the relay, for anyone watching it. */
+	private void mirror(String type, JsonObject data) {
+		if (!mirrored) return;
+		JsonObject msg = new JsonObject();
+		msg.addProperty("t", type);
+		msg.addProperty("id", info.id());
+		msg.addProperty("from", info.me());
+		msg.add("data", data.deepCopy());
+		MinigamesClient.connection().send(msg);
+	}
+
+	/**
+	 * Lets friends watch this game against the computer: the relay lists it in the Watch tab and passes
+	 * both sides' moves on to anyone watching. Call before {@link #link}, so the opening messages go too.
+	 */
+	public static void mirrorForWatching(GameSession mine, GameSession bot) {
+		JsonObject msg = new JsonObject();
+		msg.addProperty("t", "ai_watch");
+		msg.addProperty("id", mine.info.id());
+		msg.addProperty("game", mine.game().id());
+		com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+		names.add(mine.info.me());
+		names.add(bot.info.me());
+		msg.add("players", names);
+		MinigamesClient.connection().send(msg);
+		mine.mirrored = true;
+		bot.mirrored = true;
+	}
+
+	/** Stops mirroring a game against the computer (it was closed); watchers are told it ended. */
+	public void stopMirroring() {
+		if (!mirrored) return;
+		mirrored = false;
+		if (peer != null) peer.mirrored = false;
+		JsonObject msg = new JsonObject();
+		msg.addProperty("t", "ai_end");
+		msg.addProperty("id", info.id());
+		MinigamesClient.connection().send(msg);
 	}
 
 	/** Connects my session and the computer's copy so they pass messages to each other. */

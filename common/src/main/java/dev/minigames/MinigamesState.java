@@ -267,6 +267,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	/** In a game against the computer, ending one side ends the other. */
 	private static void endLocalPeer(GameSession s) {
+		s.stopMirroring();
 		GameSession p = s.peer();
 		if (p != null && !p.isEnded()) p.markEnded(s.kind() == GameSession.Kind.BOT ? "The computer stopped playing" : "Game closed");
 	}
@@ -343,6 +344,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 			GameSession.Info bi = new GameSession.Info(game, id, bot, me, false, List.of(me, bot), GameSession.Kind.BOT);
 			mine = game.sessions().apply(mi);
 			GameSession theirs = game.sessions().apply(bi);
+			if (MinigamesClient.connection().status() == dev.minigames.net.RelayConnection.Status.ONLINE) {
+				GameSession.mirrorForWatching(mine, theirs); // friends can watch it from the Watch tab
+			}
 			GameSession.link(mine, theirs);
 			dev.minigames.ai.Bots.start(theirs, level);
 		}
