@@ -154,10 +154,12 @@ public final class ChatSwitch {
 		switch (res) {
 			case SENT -> {
 				sentAt = MinigamesClient.now();
+				input.setValue(""); // sent: don't leave it behind as Minecraft's saved chat draft
 				mc.gui.setScreen(null);
 			}
 			case COMMAND -> {
 				sentAt = MinigamesClient.now();
+				input.setValue(""); // sent: don't leave it behind as Minecraft's saved chat draft
 				mc.gui.setScreen(null);
 			}
 			case OFFLINE -> MinigamesClient.chat("Minigames chat is offline: not sent (switch to Server to talk on the server)");
