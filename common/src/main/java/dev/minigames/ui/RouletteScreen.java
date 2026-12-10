@@ -399,14 +399,15 @@ public final class RouletteScreen extends UiScreen {
 		y += 26;
 
 		// who's at the table and what they have on it
-		Theme.text(g, font, "AT THE TABLE", x, y, Theme.TEXT_FAINT);
+		boolean tableRoom = y + 21 <= bottom - 36;
+		if (tableRoom) Theme.text(g, font, "AT THE TABLE", x, y, Theme.TEXT_FAINT);
 		y += 11;
 		Map<String, Integer> totals = new LinkedHashMap<>();
 		for (String p : r.players()) totals.put(p, 0);
 		for (Bet b : r.bets()) totals.merge(b.name(), b.amount(), Integer::sum);
 		int shownRows = 0;
 		for (Map.Entry<String, Integer> e : totals.entrySet()) {
-			if (y + 10 > bottom - 26 || shownRows >= 5) break;
+			if (!tableRoom || y + 10 > bottom - 36 || shownRows >= 5) break;
 			boolean isMe = e.getKey().equalsIgnoreCase(MinigamesState.myName());
 			int dotCol = isMe ? Theme.AMBER : friendColor(e.getKey());
 			Theme.dot(g, x + 3, y + 4, 2, dotCol);
