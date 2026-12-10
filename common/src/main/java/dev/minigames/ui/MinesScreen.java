@@ -214,6 +214,10 @@ public final class MinesScreen extends UiScreen {
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);
 		String bet = String.valueOf(pendingBet);
 		Theme.text(g, font, bet, x + w - font.width(bet), y, Theme.TEXT);
+		allInPill(g, "mines", x + font.width("BET") + 6, y, chips >= 10 && !m.busy(), () -> {
+			pendingBet = chips;
+			m.start(chips, MINE_CHOICES[mineIdx]);
+		});
 		y += 11;
 		int r = 9, gap = Math.max(3, (w - 44 - CHIP_VALUES.length * r * 2) / CHIP_VALUES.length);
 		Theme.beginBatch();

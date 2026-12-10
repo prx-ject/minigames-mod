@@ -288,6 +288,41 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	}
 
 	/** Draws a rounded pill button and makes it clickable. */
+	/** The chip tables cap a single bet here (the relay's limit). */
+	public static final int MAX_TABLE_BET = 100_000;
+	private static final long ALL_IN_ARM_MS = 2500;
+	private String armedKey;
+	private long armedAt;
+
+	/**
+	 * A small "All in" pill for bet rows. The first click arms it ("Confirm all in"); a second click within a
+	 * couple of seconds runs the action, so one stray click can't bet everything. Returns its width.
+	 */
+	protected int allInPill(Gfx g, String key, int x, int y, boolean enabled, Runnable action) {
+		long now = dev.minigames.MinigamesClient.now();
+		boolean armed = enabled && key.equals(armedKey) && now - armedAt < ALL_IN_ARM_MS;
+		String label = armed ? "Confirm all in" : "All in";
+		int w = font.width(label) + 8, h = 11;
+		float hv = hoverAnim("allin:" + key, enabled && isHovered(x, y - 2, w, h));
+		int fill = armed ? Theme.lerp(Theme.RED, 0xFF000000, 0.25f - 0.15f * hv)
+				: Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv);
+		int edge = armed ? Theme.RED : enabled ? Theme.lerp(Theme.SURFACE_EDGE, Theme.AMBER, 0.35f + 0.4f * hv) : Theme.SURFACE_EDGE;
+		Theme.card(g, x, y - 2, w, h, h / 2, fill, edge);
+		Theme.textCentered(g, font, label, x + w / 2, y, armed ? 0xFFFFFFFF : enabled ? Theme.AMBER : Theme.TEXT_FAINT);
+		if (enabled) {
+			clickable(x, y - 2, w, h, () -> {
+				if (key.equals(armedKey) && dev.minigames.MinigamesClient.now() - armedAt < ALL_IN_ARM_MS) {
+					armedKey = null;
+					action.run();
+				} else {
+					armedKey = key;
+					armedAt = dev.minigames.MinigamesClient.now();
+				}
+			});
+		}
+		return w;
+	}
+
 	protected void button(Gfx g, String key, String label, int x, int y, int w, int h, Style style, boolean enabled, Runnable action) {
 		boolean hovered = enabled && isHovered(x, y, w, h);
 		float hv = hoverAnim(key, hovered);

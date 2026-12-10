@@ -190,6 +190,12 @@ public final class PlinkoScreen extends UiScreen {
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);
 		String bet = String.valueOf(pendingBet);
 		Theme.text(g, font, bet, x + w - font.width(bet), y, Theme.TEXT);
+		// all in: everything not already riding on a ball in the air
+		int all = Math.min(shown, MAX_TABLE_BET);
+		allInPill(g, "plinko", x + font.width("BET") + 6, y, all >= 10 && p.canDrop(), () -> {
+			pendingBet = all;
+			drop();
+		});
 		y += 11;
 		int r = 9, gap = Math.max(3, (w - 44 - CHIP_VALUES.length * r * 2) / CHIP_VALUES.length);
 		Theme.beginBatch();

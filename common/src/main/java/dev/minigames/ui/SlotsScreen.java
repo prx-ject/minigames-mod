@@ -302,6 +302,11 @@ public final class SlotsScreen extends UiScreen {
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);
 		String bet = String.valueOf(pendingBet);
 		Theme.text(g, font, bet, x + w - font.width(bet), y, Theme.TEXT);
+		int all = Math.min(chips, MAX_TABLE_BET);
+		allInPill(g, "slots", x + font.width("BET") + 6, y, all >= 10 && !slots().waiting() && settled(slots().last(), MinigamesClient.now()), () -> {
+			pendingBet = all;
+			spin();
+		});
 		y += 11;
 		int r = 9, gap = Math.max(3, (w - 44 - CHIP_VALUES.length * r * 2) / CHIP_VALUES.length);
 		Theme.beginBatch();

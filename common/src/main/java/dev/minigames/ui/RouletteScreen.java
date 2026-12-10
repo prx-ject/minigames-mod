@@ -34,6 +34,8 @@ public final class RouletteScreen extends UiScreen {
 	public static boolean preview;
 
 	private static int chipIdx = 1;
+	/** After a confirmed "All in": the next spot clicked gets every chip. */
+	private boolean allInMode;
 
 	private int px, py, pw, ph;
 	private int heardRound = -1;
@@ -284,8 +286,9 @@ public final class RouletteScreen extends UiScreen {
 	}
 
 	private void placeBet(Cell c) {
-		int amount = CHIP_VALUES[chipIdx];
-		if (wallet().chips() < amount) return;
+		int amount = allInMode ? Math.min(wallet().chips(), MAX_TABLE_BET) : CHIP_VALUES[chipIdx];
+		allInMode = false;
+		if (amount < 10 || wallet().chips() < amount) return;
 		roulette().bet(c.kind(), c.value(), amount);
 		dev.minigames.Sounds.game(SoundEvents.UI_BUTTON_CLICK.value(), 1.5f, 0.2f);
 	}
@@ -344,16 +347,22 @@ public final class RouletteScreen extends UiScreen {
 
 		Theme.text(g, font, "CHIP", x, y, Theme.TEXT_FAINT);
 		int mine = r.myTotal();
-		if (mine > 0) {
+		boolean betting = r.phase() == Roulette.Phase.BETTING;
+		if (!betting) allInMode = false;
+		int pillW = allInMode ? 0 : allInPill(g, "roulette", x + font.width("CHIP") + 6, y, betting && chips >= 10, () -> allInMode = true);
+		if (allInMode) {
+			Theme.text(g, font, Theme.fit(font, "ALL IN: click a spot", w - font.width("CHIP") - 6), x + font.width("CHIP") + 6, y, Theme.AMBER);
+		} else if (mine > 0) {
 			String on = "on the table " + mine;
-			Theme.text(g, font, Theme.fit(font, on, w - 30), x + w - font.width(Theme.fit(font, on, w - 30)), y, Theme.TEXT_DIM);
+			if (font.width(on) > w - font.width("CHIP") - 6 - pillW - 6) on = "bet " + mine;
+			Theme.text(g, font, on, x + w - font.width(on), y, Theme.TEXT_DIM);
 		}
 		y += 11;
 		int rr = 9, gap = Math.max(3, (w - CHIP_VALUES.length * rr * 2) / (CHIP_VALUES.length - 1));
 		Theme.beginBatch();
 		for (int i = 0; i < CHIP_VALUES.length; i++) {
 			int ccx = x + rr + i * (rr * 2 + gap), ccy = y + rr + 1;
-			boolean sel = i == chipIdx;
+			boolean sel = i == chipIdx && !allInMode;
 			float hv = hoverAnim("chip" + i, isHovered(ccx - rr, ccy - rr, rr * 2, rr * 2));
 			int col = CHIP_COLORS[i];
 			int lift = sel ? 2 : Math.round(hv * 2);
@@ -364,9 +373,12 @@ public final class RouletteScreen extends UiScreen {
 		Theme.endBatch(g);
 		for (int i = 0; i < CHIP_VALUES.length; i++) {
 			int ccx = x + rr + i * (rr * 2 + gap), ccy = y + rr + 1;
-			Theme.textCentered(g, font, String.valueOf(CHIP_VALUES[i]), ccx + 1, ccy - 4 - (i == chipIdx ? 2 : 0), 0xFFFFFFFF);
+			Theme.textCentered(g, font, String.valueOf(CHIP_VALUES[i]), ccx + 1, ccy - 4 - (i == chipIdx && !allInMode ? 2 : 0), 0xFFFFFFFF);
 			final int idx = i;
-			clickable(ccx - rr, ccy - rr, rr * 2, rr * 2, () -> chipIdx = idx);
+			clickable(ccx - rr, ccy - rr, rr * 2, rr * 2, () -> {
+				chipIdx = idx;
+				allInMode = false;
+			});
 		}
 		y += rr * 2 + 8;
 		button(g, "clear", "Take back my bets", x, y, w, 18, UiScreen.Style.SECONDARY, mine > 0 && r.phase() == Roulette.Phase.BETTING, r::clear);
