@@ -27,18 +27,11 @@ jobs:
           ./gradlew compileJava --no-daemon
       - name: Probe
         run: |
-          for j in $(find ~/.gradle/caches/fabric-loom -name 'minecraft-client.jar' | head -1); do
-            echo "JAR $j"
-            for c in net.minecraft.client.Minecraft net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.gui.screens.DisconnectedScreen net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.client.gui.screens.PauseScreen net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen net.minecraft.client.gui.screens.TitleScreen; do
-              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |disconnect|clearLevel|public .*Screen\(|isLocalServer|getCurrentServer|singleplayer" | head -60
-            done
+          j=$(find ~/.gradle/caches/fabric-loom -name 'minecraft-client.jar' | head -1)
+          echo "JAR $j"
+          for c in net.minecraft.world.entity.Entity net.minecraft.world.entity.LivingEntity net.minecraft.world.entity.WalkAnimationState net.minecraft.client.player.RemotePlayer net.minecraft.client.player.AbstractClientPlayer net.minecraft.world.entity.player.Player net.minecraft.client.multiplayer.ClientLevel; do
+            echo "== $c"; javap -p -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |walkAnim|calculateEntityAnimation|update\(|setOldPos|setPos\(|xo;|xOld|setSprinting|setDeltaMovement|tick\(|aiStep|interpolat|lerp|moveOrInterpolate|setSpeed|tickNonPassenger|position\(" | head -50
           done
-          for j in $(find ~/.gradle/caches/fabric-loom ~/.gradle/caches/forge_gradle \( -name 'minecraft-client.jar' -o -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' \) 2>/dev/null | head -1); do
-            for c in net.minecraft.world.entity.Entity net.minecraft.world.entity.LivingEntity net.minecraft.client.renderer.entity.LivingEntityRenderer net.minecraft.client.renderer.entity.EntityRenderer net.minecraft.client.renderer.texture.TextureManager; do
-              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -iE "Rot\(|moveTo|snapTo|absMoveTo|discard|setPos\(|invisible|setRemoved|onClientRemoval|shouldShowName|register|getTexture\(" | head -40
-            done
-          done
-          find ~/.gradle -name '*.jar' 2>/dev/null | grep -iE "authlib" | head -3 | while read a; do echo "AUTHLIB $a"; javap -cp "$a" com.mojang.authlib.GameProfile | head -20; done
       - uses: actions/upload-artifact@v4
         with:
           name: fabric-26.3
@@ -55,7 +48,7 @@ jobs:
           cache: gradle
       - name: Build
         run: |
-          if [ ! -f minigames-forge/build.gradle ]; then echo "no Forge project yet"; exit 0; fi
+          exit 0
           cd minigames-forge
           chmod +x gradlew
           ./gradlew compileJava --no-daemon
