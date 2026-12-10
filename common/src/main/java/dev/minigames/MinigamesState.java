@@ -664,6 +664,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 				notice("Chips sent", "You sent " + str(msg, "amount") + " chips to " + str(msg, "to"), 0xFFFFD770);
 				Sounds.invite();
 			}
+			case "prank_bought" -> {
+				notice("Prank sent", "You pranked " + str(msg, "to") + " for " + str(msg, "price") + " chips", 0xFFB388FF);
+				Sounds.invite();
+			}
 			case "chips_gift" -> {
 				String text = str(msg, "from") + " sent you " + str(msg, "amount") + " chips";
 				notice("Chips received", text, 0xFFFFD770);

@@ -1494,6 +1494,15 @@ function resultLine(game, team, others, score, points) {
 let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
+// pranks any player can buy for chips (price, and how long a timed one lasts)
+const PRANK_SHOP = {
+  sound: { price: 1000 },
+  james: { price: 5000, seconds: 5 },
+  hotbar: { price: 5000, seconds: 5 },
+  potato: { price: 5000, seconds: 5 },
+  timeout: { price: 25000 },
+};
+const PRANK_SHOP_COOLDOWN_MS = Number(process.env.PRANK_SHOP_COOLDOWN_MS) || 20_000;
 const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'jumpscare', 'all', 'timeout', 'stop']);
 // a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
 const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
@@ -2278,6 +2287,30 @@ function handle(client, msg) {
       send(client, { t: 'chips_sent', to: target.name, amount: msg.amount });
       send(target, { t: 'chips_gift', from: client.name, amount: msg.amount });
       log(`${client.name} sent ${msg.amount} chips to ${target.name}`);
+      break;
+    }
+
+    case 'prank_buy': {
+      // anyone can pay chips to prank another player who's online. The chips are spent (nobody gets them),
+      // and each player can only be hit by a bought prank once every PRANK_SHOP_COOLDOWN_MS.
+      const item = Object.hasOwn(PRANK_SHOP, String(msg.effect)) ? PRANK_SHOP[msg.effect] : null;
+      if (!item) return fail(client, 'Pick a prank');
+      const target = findPlayer(msg.to);
+      if (!target) return fail(client, `${msg.to} isn't online with the mod`);
+      if (target === client) return fail(client, "You can't prank yourself");
+      const now = Date.now();
+      const wait = (target.prankedAt || 0) + PRANK_SHOP_COOLDOWN_MS - now;
+      if (wait > 0) return fail(client, `${target.name} was just pranked. Try again in ${Math.ceil(wait / 1000)}s`);
+      const e = wallet(client.name);
+      if (e.score < item.price) return fail(client, `That prank costs ${item.price} chips`);
+      e.score -= item.price;
+      e.at = now;
+      target.prankedAt = now;
+      saveBoardsSoon();
+      send(client, chipsMsg(e, false));
+      send(target, { t: 'prank', effect: msg.effect, seconds: item.seconds || 5, from: client.name });
+      send(client, { t: 'prank_bought', to: target.name, effect: msg.effect, price: item.price });
+      log(`${client.name} paid ${item.price} to prank ${target.name} (${msg.effect})`);
       break;
     }
 
