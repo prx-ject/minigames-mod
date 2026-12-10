@@ -263,10 +263,11 @@ public final class Admin {
 			return;
 		}
 		if (!MinigamesClient.config().allowPranks) return;
-		int seconds = Math.max(3, Math.min(600, num(msg, "seconds")));
+		boolean forever = msg.has("forever") && msg.get("forever").getAsBoolean();
+		long ms = forever ? Pranks.FOREVER_MS : Math.max(3, Math.min(600, num(msg, "seconds"))) * 1000L;
 		switch (effect) {
-			case "james" -> MinigamesConfig.startPrank(false, seconds * 1000L);
-			case "james_worse" -> MinigamesConfig.startPrank(true, seconds * 1000L);
+			case "james" -> MinigamesConfig.startPrank(false, ms);
+			case "james_worse" -> MinigamesConfig.startPrank(true, ms);
 			case "notice" -> {
 				String title = str(msg, "title");
 				MinigamesClient.state().notice(title.isEmpty() ? "Minigames" : title, str(msg, "text"), 0xFFFFD770);
@@ -277,7 +278,14 @@ public final class Admin {
 				if (id.isEmpty()) Pranks.sound();
 				else Pranks.sound(id, msg.has("behind") && msg.get("behind").getAsBoolean(), msg.has("pitch") ? msg.get("pitch").getAsFloat() : 1f);
 			}
-			case "dinnerbone", "hotbar", "potato", "herobrine" -> Pranks.start(effect, seconds);
+			case "dinnerbone", "hotbar", "potato", "herobrine" -> Pranks.start(effect, ms);
+			case "jumpscare" -> Pranks.jumpscare();
+			case "all" -> {
+				// everything that runs on a timer at once (not Time out, which would end the fun)
+				MinigamesConfig.startPrank(true, ms);
+				for (String e : new String[] {"dinnerbone", "hotbar", "potato", "herobrine"}) Pranks.start(e, ms);
+				Pranks.sound();
+			}
 			case "timeout" -> net.minecraft.client.Minecraft.getInstance().execute(dev.minigames.mc.Mc::fakeTimeout);
 			default -> {
 			}

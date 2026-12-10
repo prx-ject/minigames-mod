@@ -316,15 +316,22 @@ public final class SmokeTest {
 		});
 		step(() -> dev.minigames.mc.Ghost.face(net.minecraft.client.Minecraft.getInstance().player.getEyePosition()));
 		shot("herobrine");
-		step(() -> Pranks.start("dinnerbone", 30));
+		step(() -> Pranks.start("dinnerbone", 30_000));
 		shot("dinnerbone");
 		step(() -> {
 			int before = Mc.renderDistance();
-			Pranks.start("potato", 30);
+			Pranks.start("potato", 30_000);
 			MinigamesClient.LOGGER.info("Minigames smoke test: potato mode {} -> {} chunks, {} fps", before, Mc.renderDistance(), Mc.framerateLimit());
 		});
 		step(() -> {
 			Pranks.holdGhost = false;
+			dev.minigames.mc.Ghost.remove();
+			Pranks.jumpscare();
+		});
+		for (int i = 0; i < 6; i++) step(() -> {
+		});
+		step(() -> MinigamesClient.LOGGER.info("Minigames smoke test: jumpscare figure {}", dev.minigames.mc.Ghost.exists() ? "running at them" : "not found"));
+		step(() -> {
 			Pranks.stopAll();
 			MinigamesClient.LOGGER.info("Minigames smoke test: pranks stopped, {} chunks, {} fps, ghost {}", Mc.renderDistance(), Mc.framerateLimit(),
 					dev.minigames.mc.Ghost.exists() ? "STILL THERE" : "gone");

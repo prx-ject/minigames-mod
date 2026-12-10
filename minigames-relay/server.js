@@ -1479,7 +1479,7 @@ function resultLine(game, team, others, score, points) {
 let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
-const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'timeout', 'stop']);
+const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'jumpscare', 'all', 'timeout', 'stop']);
 // a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
 const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
 // what each role may do ("mod" is for friends who keep chat tidy)
@@ -1756,8 +1756,11 @@ function adminAct(client, msg) {
       if (!target) return `${name} isn't online`;
       const effect = String(msg.effect || '');
       if (!PRANKS.has(effect)) return 'Unknown prank';
-      const seconds = int(msg.seconds, 3, 600) ?? 30;
+      // forever: runs until "Stop pranks". Older mods ignore the flag and get the longest timer instead.
+      const forever = msg.forever === true;
+      const seconds = forever ? 600 : int(msg.seconds, 3, 600) ?? 30;
       const out = { t: 'prank', effect, seconds };
+      if (forever) out.forever = true;
       if (effect === 'notice') {
         out.title = cleanChat(msg.title || '').slice(0, 40) || 'Minigames';
         out.text = cleanChat(msg.text || '').slice(0, 80);
@@ -1771,7 +1774,7 @@ function adminAct(client, msg) {
       }
       send(target, out);
       const what = effect === 'sound' && out.sound ? `sound ${out.sound}${out.behind ? ' (behind them)' : ''}` : effect;
-      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${what}${effect === 'notice' || effect === 'sound' || effect === 'timeout' ? '' : `, ${seconds}s`}`);
+      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${what}${['notice', 'sound', 'timeout', 'jumpscare'].includes(effect) ? '' : forever ? ', until stopped' : `, ${seconds}s`}`);
       return null;
     }
     default:

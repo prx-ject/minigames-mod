@@ -18,6 +18,11 @@ import net.minecraft.world.phys.Vec3;
 public final class Pranks {
 	private static long dinnerboneUntil, hotbarUntil, potatoUntil, herobrineUntil;
 	private static int hbCooldown, hbSeen, hbAge;
+	/** Herobrine runs at them: ticks of staring left before the run, then ticks spent running (-1 = not running). */
+	private static int chargeWait = -1, chargeAge;
+	private static boolean jumpscarePending;
+	/** A timer long enough to mean "until Stop pranks". */
+	public static final long FOREVER_MS = 365L * 24 * 60 * 60 * 1000;
 	/** CI screenshot check only: leave the figure alone. */
 	public static boolean holdGhost;
 	private static int nextShuffle;
@@ -40,9 +45,9 @@ public final class Pranks {
 		Mc.playSoundId(id, pitch, behind);
 	}
 
-	/** Starts a timed prank: "dinnerbone", "hotbar" or "potato". */
-	public static void start(String effect, int seconds) {
-		long until = MinigamesClient.now() + seconds * 1000L;
+	/** Starts a timed prank: "dinnerbone", "hotbar", "potato" or "herobrine". */
+	public static void start(String effect, long ms) {
+		long until = MinigamesClient.now() + ms;
 		switch (effect) {
 			case "dinnerbone" -> dinnerboneUntil = until;
 			case "hotbar" -> {
@@ -60,10 +65,18 @@ public final class Pranks {
 		tick();
 	}
 
+	/** Herobrine shows up right in front of them and runs at them, then vanishes. */
+	public static void jumpscare() {
+		jumpscarePending = true;
+		tick();
+	}
+
 	/** Ends every prank (the James ones too). */
 	public static void stopAll() {
 		MinigamesConfig.endPrank();
 		dinnerboneUntil = hotbarUntil = potatoUntil = herobrineUntil = 0;
+		jumpscarePending = false;
+		chargeWait = -1;
 		tick();
 	}
 
@@ -82,7 +95,7 @@ public final class Pranks {
 				nextShuffle = 20 + (int) (Math.random() * 40); // every 1 to 3 seconds
 			}
 		}
-		herobrineTick(now < herobrineUntil && Mc.inWorld());
+		herobrineTick((now < herobrineUntil || jumpscarePending || chargeWait >= 0) && Mc.inWorld());
 		boolean potato = now < potatoUntil;
 		if (potato != potatoOn) {
 			potatoOn = potato;
@@ -97,13 +110,30 @@ public final class Pranks {
 		if (holdGhost) return;
 		if (!on) {
 			Ghost.remove();
+			chargeWait = -1;
 			return;
 		}
 		Player p = Minecraft.getInstance().player;
 		if (p == null) return;
+		if (jumpscarePending) {
+			Vec3 spot = herobrineSpot(p, 0, 14, 4); // straight ahead
+			if (spot == null) spot = herobrineSpot(p, 0, 8, 6);
+			if (spot != null) {
+				jumpscarePending = false;
+				Ghost.spawn(spot.x, spot.y, spot.z);
+				Ghost.face(p.getEyePosition());
+				hbSeen = hbAge = 0;
+				startCharge(8);
+			}
+			return;
+		}
+		if (chargeWait >= 0) {
+			chargeTick(p);
+			return;
+		}
 		if (!Ghost.exists()) {
 			if (--hbCooldown > 0) return;
-			Vec3 spot = herobrineSpot(p);
+			Vec3 spot = herobrineSpot(p, 36, 14, 10);
 			if (spot == null) {
 				hbCooldown = 20;
 				return;
@@ -120,6 +150,10 @@ public final class Pranks {
 		double dist = to.length();
 		boolean looking = dist < 1e-3 || p.getViewVector(1f).dot(to.scale(1 / dist)) > 0.965; // within about 15 degrees
 		hbSeen = looking || dist < 9 ? hbSeen + 1 : 0;
+		if (hbSeen >= 3 && looking && dist > 6 && Math.random() < 0.3) {
+			startCharge(4); // sometimes he runs at them instead of vanishing
+			return;
+		}
 		if (hbSeen >= 3 || hbAge > 20 * 30) {
 			if (hbSeen >= 3 && Math.random() < 0.35) Mc.playSoundId("minecraft:ambient.cave", 1f, false);
 			Ghost.remove();
@@ -127,15 +161,64 @@ public final class Pranks {
 		}
 	}
 
-	/** A standing spot 14 to 24 blocks away, just inside the edge of their view. */
-	private static Vec3 herobrineSpot(Player p) {
+	private static void startCharge(int stare) {
+		chargeWait = stare;
+		chargeAge = 0;
+	}
+
+	/** Stares for a moment, then sprints at them and vanishes right in their face. */
+	private static void chargeTick(Player p) {
+		if (!Ghost.exists()) {
+			chargeWait = -1;
+			return;
+		}
+		Ghost.face(p.getEyePosition());
+		if (chargeWait > 0) {
+			if (--chargeWait == 0) Mc.playSoundId("minecraft:entity.enderman.stare", 1f, false);
+			return;
+		}
+		chargeAge++;
+		Vec3 g = Ghost.pos();
+		double dx = p.getX() - g.x, dz = p.getZ() - g.z;
+		double flat = Math.sqrt(dx * dx + dz * dz);
+		if (flat < 1.4 || chargeAge > 60) {
+			if (flat < 1.4) {
+				Mc.playSoundId("minecraft:entity.ghast.hurt", 0.6f, false);
+				Mc.playSoundId("minecraft:entity.enderman.scream", 0.7f, false);
+			}
+			Ghost.remove();
+			chargeWait = -1;
+			hbCooldown = 20 * (10 + (int) (Math.random() * 15));
+			return;
+		}
+		double step = Math.min(0.8, flat - 1.2); // about 16 blocks a second
+		double nx = g.x + dx / flat * step, nz = g.z + dz / flat * step;
+		Ghost.runTo(nx, groundY(p.level(), nx, g.y, nz), nz);
+		Ghost.face(p.getEyePosition());
+	}
+
+	/** The floor under a point while running: steps up or down a block or two, otherwise keeps the height. */
+	private static double groundY(Level level, double x, double y, double z) {
+		int bx = (int) Math.floor(x), bz = (int) Math.floor(z), by = (int) Math.floor(y + 0.01);
+		for (int dy = 1; dy >= -3; dy--) {
+			BlockPos feet = new BlockPos(bx, by + dy, bz);
+			if (solid(level, feet.below()) && !solid(level, feet) && !solid(level, feet.above())) return feet.getY();
+		}
+		return y;
+	}
+
+	/**
+	 * A standing spot {@code near} to {@code near + spread} blocks away, {@code angle} to {@code angle + 12}
+	 * degrees off where they look (0 means straight ahead, give or take 6 degrees).
+	 */
+	private static Vec3 herobrineSpot(Player p, double angle, double near, double spread) {
 		Level level = p.level();
 		Vec3 look = p.getViewVector(1f);
 		double base = Math.atan2(look.z, look.x);
 		for (int tries = 0; tries < 24; tries++) {
 			double side = Math.random() < 0.5 ? -1 : 1;
-			double ang = base + side * Math.toRadians(36 + Math.random() * 12);
-			double d = 14 + Math.random() * 10;
+			double ang = base + side * Math.toRadians(angle == 0 ? Math.random() * 6 : angle + Math.random() * 12);
+			double d = near + Math.random() * spread;
 			int bx = (int) Math.floor(p.getX() + Math.cos(ang) * d), bz = (int) Math.floor(p.getZ() + Math.sin(ang) * d);
 			int ey = (int) Math.floor(p.getEyeY());
 			for (int dy = 4; dy >= -8; dy--) {

@@ -21,7 +21,8 @@ import net.minecraft.network.chat.Component;
  */
 public final class AdminScreen extends UiScreen {
 	private static final String[] TABS = {"Players", "Matches", "Chat", "Server", "Log"};
-	private static final int[] PRANK_SECONDS = {15, 30, 60, 120, 300, 600};
+	/** 0 = until "Stop pranks". */
+	private static final int[] PRANK_SECONDS = {15, 30, 60, 120, 300, 600, 0};
 	private static final int GOLD = 0xFFFFD770;
 
 	/** CI screenshot check only: draw with made-up data. */
@@ -207,35 +208,37 @@ public final class AdminScreen extends UiScreen {
 
 		// access
 		Theme.text(g, font, "ACCESS", x, y + 3, Theme.TEXT_FAINT);
-		bw = (x + w - bx - 6) / 3;
+		bw = (x + w - bx - 9) / 4;
 		button(g, "kick", armed("kick:" + name) ? "Sure?" : "Kick", bx, y, bw, 14, UiScreen.Style.DANGER, true,
 				() -> confirmClick("kick:" + name, () -> a.act("kick", "name", name)));
 		button(g, "ban1", armed("ban1:" + name) ? "Sure?" : pick("Ban 1 day", "Ban 1d", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("ban1:" + name, () -> a.act("ban", "name", name, "minutes", 1440)));
 		button(g, "banall", armed("banall:" + name) ? "Sure?" : pick("Ban for good", "Ban", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("banall:" + name, () -> a.act("ban", "name", name, "minutes", 0)));
+		button(g, "lbrm", armed("lbrm:" + name) ? "Sure?" : pick("Wipe scores", "Wipe", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
 		y += 22;
 
 		// pranks
 		Theme.text(g, font, "PRANKS", x, y + 3, Theme.TEXT_FAINT);
 		int secs = PRANK_SECONDS[prankIdx];
-		button(g, "secs", secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, full(),
+		button(g, "secs", secs == 0 ? "\u221E" : secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, full(),
 				() -> prankIdx = (prankIdx + 1) % PRANK_SECONDS.length);
 		int px2 = bx + 33;
 		bw = (x + w - px2 - 6) / 3;
-		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "james", "seconds", secs));
+		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> prank(a, name, "james", secs));
 		button(g, "pjw", pick("...but WORSE", "WORSE", bw), px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
-				() -> a.act("prank", "name", name, "effect", "james_worse", "seconds", secs));
+				() -> prank(a, name, "james_worse", secs));
 		button(g, "phb", "Herobrine", px2 + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
-				() -> a.act("prank", "name", name, "effect", "herobrine", "seconds", secs));
+				() -> prank(a, name, "herobrine", secs));
 		y += 17;
 		bw = (x + w - bx - 9) / 4;
 		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, full(),
-				() -> a.act("prank", "name", name, "effect", "dinnerbone", "seconds", secs));
+				() -> prank(a, name, "dinnerbone", secs));
 		button(g, "ph", pick("Hotbar shuffle", "Hotbar", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
-				() -> a.act("prank", "name", name, "effect", "hotbar", "seconds", secs));
+				() -> prank(a, name, "hotbar", secs));
 		button(g, "pp", pick("Potato mode", "Potato", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
-				() -> a.act("prank", "name", name, "effect", "potato", "seconds", secs));
+				() -> prank(a, name, "potato", secs));
 		button(g, "pto", armed("pto:" + name) ? "Sure?" : "Time out", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("pto:" + name, () -> a.act("prank", "name", name, "effect", "timeout")));
 		y += 17;
@@ -248,14 +251,13 @@ public final class AdminScreen extends UiScreen {
 			scroll = scrollTarget = 0;
 		});
 		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "stop"));
+		y += 17;
+		button(g, "pjs", "Jumpscare", bx, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "jumpscare"));
+		int allW = x + w - (bx + bw + 3);
+		button(g, "pall", pick("Prank all (everything but Time out)", "Prank all", allW), bx + bw + 3, y, allW, 14, UiScreen.Style.DANGER, full(),
+				() -> prank(a, name, "all", secs));
 		y += 22;
-
-		// leaderboards
-		Theme.text(g, font, "SCORES", x, y + 3, Theme.TEXT_FAINT);
-		button(g, "lbrm", armed("lbrm:" + name) ? "Sure? Can't be undone" : pick("Remove from every leaderboard", "Wipe scores", x + w - bx), bx, y, x + w - bx, 14, UiScreen.Style.DANGER, full(),
-				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
-		y += 20;
-		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, "Pranks switch off by themselves (or when they toggle James Mode).", w), x, y, Theme.TEXT_FAINT);
+		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, secs == 0 ? "\u221E keeps pranks on until you press Stop." : "Pranks switch off by themselves, or with Stop.", w), x, y, Theme.TEXT_FAINT);
 	}
 
 	/** Search every sound this game knows, pick one, and play it to the player (or try it yourself first). */
@@ -338,6 +340,12 @@ public final class AdminScreen extends UiScreen {
 	}
 
 	/** The long label when it fits the button, otherwise the short one. */
+	/** Sends a timed prank; 0 seconds means it stays on until "Stop pranks". */
+	private static void prank(Admin a, String name, String effect, int secs) {
+		if (secs == 0) a.act("prank", "name", name, "effect", effect, "forever", true);
+		else a.act("prank", "name", name, "effect", effect, "seconds", secs);
+	}
+
 	private String pick(String longLabel, String shortLabel, int bw) {
 		return font.width(longLabel) + 8 <= bw ? longLabel : shortLabel;
 	}

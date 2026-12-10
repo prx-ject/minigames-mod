@@ -17,7 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The Herobrine prank's figure (Fabric 26.3): a player that exists only in this client's world, so
- * nobody else (and not the server) ever sees it. It has no name tag and never moves on its own.
+ * nobody else (and not the server) ever sees it. It has no name tag and only moves when a jumpscare runs it.
  */
 public final class Ghost {
 	private static final int ID = -0x4D47_0001;
@@ -60,6 +60,13 @@ public final class Ghost {
 		f.snapTo(x, y, z, 0, 0);
 		mc.level.addEntity(f);
 		figure = f;
+	}
+
+	/** Moves the figure a step as if running (the game smooths it between ticks) and swings its legs. */
+	public static void runTo(double x, double y, double z) {
+		if (figure == null) return;
+		figure.setPos(x, y, z);
+		figure.walkAnimation.update(1f, 0.6f, 1f);
 	}
 
 	public static Vec3 pos() {
