@@ -63,6 +63,18 @@ public final class Entry {
 									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
 									return 1;
 								}))));
+		// "/mgadmin [login KEY | logout]": admin sign-in and the admin panel
+		bus.addListener((net.minecraftforge.client.event.RegisterClientCommandsEvent e) -> e.getDispatcher().register(
+				net.minecraft.commands.Commands.literal("mgadmin")
+						.executes(ctx -> {
+							dev.minigames.MinigamesClient.state().admin().command("");
+							return 1;
+						})
+						.then(net.minecraft.commands.Commands.argument("args", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+								.executes(ctx -> {
+									dev.minigames.MinigamesClient.state().admin().command(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args"));
+									return 1;
+								}))));
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		bus.addListener((ScreenEvent.KeyPressed.Pre e) -> {
 			if (e.getScreen() instanceof AbstractContainerScreen<?> && Keys.showItemMatches(e.getKeyCode(), e.getScanCode())

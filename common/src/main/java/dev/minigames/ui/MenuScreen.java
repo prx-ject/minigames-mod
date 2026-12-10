@@ -208,6 +208,15 @@ public final class MenuScreen extends UiScreen {
 		}
 	}
 
+	/** The hidden way into the admin panel: only there once the relay has accepted this player's admin key. */
+	private void adminPill(Gfx g, int right, int tabsRight) {
+		if (!MinigamesClient.state().admin().isAdmin()) return;
+		int w = font.width("Admin") + 12;
+		if (right - w < tabsRight + 4) return; // no room: /mgadmin still opens it
+		button(g, "admin", "Admin", right - w, py + 12, w, 16, UiScreen.Style.GHOST, true,
+				() -> dev.minigames.mc.Mc.setScreen(new AdminScreen()));
+	}
+
 	private void drawStatus(Gfx g) {
 		RelayConnection.Status status = MinigamesClient.connection().status();
 		String label;
@@ -250,10 +259,12 @@ public final class MenuScreen extends UiScreen {
 			Theme.card(g, sx, py + 12, 16, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
 			Theme.dot(g, sx + 8, py + 20, 3, color);
 			if (isHovered(sx, py + 12, 16, 16)) hoverHint = label;
+			adminPill(g, sx - 4, tabsRight);
 			return;
 		}
 		int w = font.width(label) + 24;
 		int sx = gx - w - 6;
+		adminPill(g, sx - 4, tabsRight);
 		Theme.card(g, sx, py + 12, w, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
 		float pulse = status == RelayConnection.Status.CONNECTING
 				? 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 180.0)
@@ -1554,6 +1565,11 @@ public final class MenuScreen extends UiScreen {
 		g.enableScissor(rx - 6, top - 4, rx + rw + 6, bottom);
 		int y = top - Math.round(settingsScroll);
 		if (!jamesLeft) y += drawJamesToggles(g, cfg, rx, y, rw);
+		y += drawToggle(g, "pranks", "Let admins prank me", "Admins can flip your screen for a bit, or send a fake pop-up or a sound.",
+				cfg.allowPranks, rx, y, rw, 1, true, () -> {
+					cfg.allowPranks = !cfg.allowPranks;
+					if (!cfg.allowPranks) MinigamesConfig.endPrank();
+				});
 		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
 				cfg.moveWhilePlaying, rx, y, rw, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
 		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
@@ -1620,13 +1636,16 @@ public final class MenuScreen extends UiScreen {
 	/** One on/off row: title, a short description and an animated switch. Returns the row's height. */
 	/** The two James Modes, which are either/or: turning one on turns the other off. Returns their height. */
 	private int drawJamesToggles(Gfx g, MinigamesConfig cfg, int x, int y, int w) {
+		// an admin prank shows as on, and switching it off ends the prank
 		int h = drawToggle(g, "james", "James Mode", "Turns the world upside down. Controls stay normal. Just for fun.",
-				cfg.jamesMode, x, y, w, 1, true, () -> {
+				cfg.jamesMode || MinigamesConfig.prankJames(), x, y, w, 1, true, () -> {
+					if (MinigamesConfig.endPrank()) return;
 					cfg.jamesMode = !cfg.jamesMode;
 					if (cfg.jamesMode) cfg.jamesWorse = false;
 				});
 		h += drawToggle(g, "jamesworse", "James Mode but WORSE", "Upside-down world, inverted mouse and flipped movement. Good luck.",
-				cfg.jamesWorse, x, y + h, w, 1, true, () -> {
+				cfg.jamesWorse || MinigamesConfig.prankWorse(), x, y + h, w, 1, true, () -> {
+					if (MinigamesConfig.endPrank()) return;
 					cfg.jamesWorse = !cfg.jamesWorse;
 					if (cfg.jamesWorse) cfg.jamesMode = false;
 				});

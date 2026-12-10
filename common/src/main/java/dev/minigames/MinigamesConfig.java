@@ -48,6 +48,10 @@ public final class MinigamesConfig {
 	public boolean jamesMode = false;
 	/** "James Mode but WORSE": upside-down camera plus inverted mouse and flipped movement. */
 	public boolean jamesWorse = false;
+	/** Lets admins send harmless pranks (James Mode for a little while, a fake pop-up, a sound). */
+	public boolean allowPranks = true;
+	/** The admin key this player signed in with (empty: not an admin). Kept only on this computer. */
+	public String adminKey = "";
 	/** Updraft: best score on this computer, so it works offline. */
 	public int updraftBest = 0;
 	/** Updraft: finished runs on this computer. */
@@ -115,10 +119,39 @@ public final class MinigamesConfig {
 		save();
 	}
 
+	// ----- admin pranks: James Mode for a while, never saved -----
+	private static long prankJamesUntil, prankWorseUntil;
+
+	public static boolean prankJames() {
+		return dev.minigames.MinigamesClient.now() < prankJamesUntil;
+	}
+
+	public static boolean prankWorse() {
+		return dev.minigames.MinigamesClient.now() < prankWorseUntil;
+	}
+
+	public static void startPrank(boolean worse, long ms) {
+		long until = dev.minigames.MinigamesClient.now() + ms;
+		if (worse) {
+			prankWorseUntil = until;
+			prankJamesUntil = 0;
+		} else {
+			prankJamesUntil = until;
+			prankWorseUntil = 0;
+		}
+	}
+
+	/** Ends a running James prank. Returns true if one was running. */
+	public static boolean endPrank() {
+		boolean was = prankJames() || prankWorse();
+		prankJamesUntil = prankWorseUntil = 0;
+		return was;
+	}
+
 	/** True while the world should be upside down (either James Mode; safe to call before the config has loaded). */
 	public static boolean james() {
 		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
-		return cfg != null && (cfg.jamesMode || cfg.jamesWorse);
+		return cfg != null && (cfg.jamesMode || cfg.jamesWorse || prankJames() || prankWorse());
 	}
 
 	/**
@@ -127,13 +160,13 @@ public final class MinigamesConfig {
 	 */
 	public static boolean jamesMouseFix() {
 		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
-		return cfg != null && cfg.jamesMode && !cfg.jamesWorse;
+		return cfg != null && (cfg.jamesMode || prankJames()) && !(cfg.jamesWorse || prankWorse());
 	}
 
 	/** True while movement keys should be swapped (James Mode but WORSE only). */
 	public static boolean jamesControls() {
 		MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
-		return cfg != null && cfg.jamesWorse;
+		return cfg != null && (cfg.jamesWorse || prankWorse());
 	}
 
 	public static MinigamesConfig load() {

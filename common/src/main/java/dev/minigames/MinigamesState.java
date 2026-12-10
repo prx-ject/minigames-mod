@@ -81,6 +81,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Plinko plinko = new Plinko();
 	private final Scratch scratch = new Scratch();
 	private final Profiles profiles = new Profiles();
+	private final Admin admin = new Admin();
 	private final Slots slots = new Slots();
 	private final Roulette roulette = new Roulette();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
@@ -158,6 +159,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 	}
 
 	/** Profile cards (asked of the relay as they open). */
+	public Admin admin() {
+		return admin;
+	}
+
 	public Profiles profiles() {
 		return profiles;
 	}
@@ -413,6 +418,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		wallet.onConnected();
 		mines.onConnected();
 		roulette.onConnected();
+		admin.onConnected();
 	}
 
 	@Override
@@ -618,7 +624,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 					String who = str(msg, "name");
 					if (who.isEmpty()) who = s.opponent();
 					String reason;
-					if (s.spectating()) {
+					if (str(msg, "reason").startsWith("An admin")) {
+						reason = str(msg, "reason");
+					} else if (s.spectating()) {
 						reason = who.isEmpty() || who.contains(",") ? "The match is over" : "The match ended: " + who + " left";
 					} else {
 						reason = str(msg, "reason").equals("disconnected") ? who + " disconnected" : who + " left the game";
@@ -649,6 +657,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "plinko" -> plinko.onPlinko(msg);
 			case "scratch" -> scratch.onScratch(msg);
 			case "profile" -> profiles.onProfile(msg);
+			case "admin", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
+			case "announce" -> Admin.onAnnounce(msg);
+			case "prank" -> Admin.onPrank(msg);
+			case "moderation" -> Admin.onModeration(msg);
+			case "chat_delete" -> chat.onDelete(str(msg, "id"));
 			case "slots" -> slots.onSpin(msg);
 			case "slots_info" -> slots.onInfo(msg);
 			case "roulette" -> roulette.onRoulette(msg);

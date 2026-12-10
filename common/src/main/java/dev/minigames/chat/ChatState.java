@@ -292,7 +292,13 @@ public final class ChatState {
 		version++;
 	}
 
-	public void onChat(JsonObject msg) {
+	/** An admin deleted a message: it goes from the list (and the history). */
+	public void onDelete(String id) {
+		if (id == null || id.isEmpty()) return;
+		if (messages.removeIf(m -> id.equals(m.id()))) version++;
+	}
+
+		public void onChat(JsonObject msg) {
 		Msg m = parse(msg);
 		if (m == null || !ids.add(m.id())) return;
 		messages.add(m);

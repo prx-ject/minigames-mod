@@ -157,6 +157,11 @@ public final class MinigamesClient {
 	/** Key bind toggle for James Mode or James Mode but WORSE. The two are either/or, as in Settings. */
 	public static void toggleJames(boolean worse) {
 		if (config == null) return;
+		// a prank from an admin: the key just ends it
+		if (MinigamesConfig.endPrank()) {
+			chat("James Mode prank switched off");
+			return;
+		}
 		boolean on;
 		if (worse) {
 			config.jamesWorse = !config.jamesWorse;

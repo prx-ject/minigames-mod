@@ -115,6 +115,22 @@ public final class SmokeTest {
 			Mc.setScreen(Games.CONNECT_4.screens().apply(ReplayPlayer.build(r, r.entries().size(), false)));
 		});
 		shot("replay-connect4");
+		step(() -> {
+			dev.minigames.ui.AdminScreen.previewTab(0, "Steve");
+			Mc.setScreen(new dev.minigames.ui.AdminScreen());
+		});
+		shot("admin-players");
+		step(() -> {
+			dev.minigames.ui.AdminScreen.previewTab(3, "");
+			Mc.setScreen(new dev.minigames.ui.AdminScreen());
+		});
+		shot("admin-server");
+		step(() -> {
+			dev.minigames.ui.AdminScreen.previewTab(1, "");
+			Mc.setScreen(new dev.minigames.ui.AdminScreen());
+		});
+		shot("admin-matches");
+		step(() -> dev.minigames.ui.AdminScreen.preview = false);
 		step(() -> Mc.setScreen(menu));
 		step(() -> {
 			dev.minigames.ui.ProfileScreen.preview = false;
