@@ -149,6 +149,25 @@ public final class Connect4Session extends GameSession {
 		return isMyTurn() ? "Your turn" : opponent() + "'s turn";
 	}
 
+	@Override
+	protected int replayRound() {
+		return round;
+	}
+
+	@Override
+	protected boolean iStartedRound() {
+		return iStartRound;
+	}
+
+	@Override
+	public void settleReplay() {
+		for (int c = 0; c < COLS; c++) {
+			for (int r = 0; r < ROWS; r++) {
+				if (c != lastCol || r != lastRow) placedAt[c][r] = 0L;
+			}
+		}
+	}
+
 	// ----- actions -----
 
 	/** Drops the local player's disc in a column. Returns false if the move isn't allowed. */

@@ -149,6 +149,12 @@ public abstract class GameSession {
 		onData(data);
 	}
 
+	/** A game message from another player (or the computer): kept for the replay, then handled. */
+	public void receive(String from, JsonObject data) {
+		record(from, data);
+		onData(from, data);
+	}
+
 	/** Someone left a group match that goes on without them. */
 	public void onMemberLeft(String name) {
 	}
@@ -193,6 +199,7 @@ public abstract class GameSession {
 	/** Sends game data to the other players. */
 	protected void sendData(JsonObject data) {
 		if (ended) return;
+		record(info.me(), data);
 		switch (info.kind()) {
 			case PLAY -> {
 				JsonObject msg = new JsonObject();
@@ -220,7 +227,7 @@ public abstract class GameSession {
 		mirror("ai_game", data);
 		// next tick, like a message from the network: never inside the sender's own move
 		MinigamesClient.runLater(0, () -> {
-			if (!to.isEnded()) to.onData(from, data);
+			if (!to.isEnded()) to.receive(from, data);
 		});
 	}
 
@@ -285,12 +292,74 @@ public abstract class GameSession {
 			stungAt = MinigamesClient.now();
 			dev.minigames.Sounds.sting(result == Stats.Result.WIN ? 1 : result == Stats.Result.LOSS ? -1 : 0);
 		}
+		if (info.kind() == Kind.PLAY || info.kind() == Kind.AI) keepReplay(opponent, result);
 		if (info.kind() != Kind.PLAY) return;
 		Stats.record(opponent, game().id(), result);
 		// head to head, this one result says who won the round (bigger games report it themselves)
 		if (info.players().size() <= 2) {
 			reportOutcome(result == Stats.Result.WIN ? List.of(info.me()) : result == Stats.Result.LOSS ? List.of(opponent) : List.of());
 		}
+	}
+
+	// ----- replays: the last game of Chess and Connect 4 can be watched again -----
+
+	private final List<dev.minigames.Replays.Entry> recorded = new ArrayList<>();
+	private dev.minigames.ReplayPlayer replay;
+
+	/** Replayable games: the round being played now (0: this game keeps no replays). */
+	protected int replayRound() {
+		return 0;
+	}
+
+	/** Replayable games: whether I made the first move of the round being played now. */
+	protected boolean iStartedRound() {
+		return info.iStart();
+	}
+
+	/** Non-null when this session is a saved game being played back. */
+	public dev.minigames.ReplayPlayer replay() {
+		return replay;
+	}
+
+	public void setReplay(dev.minigames.ReplayPlayer player) {
+		replay = player;
+	}
+
+	/** A replay was rebuilt up to some move: anything still animating from the fast catch-up can stop. */
+	public void settleReplay() {
+	}
+
+	private void record(String from, JsonObject data) {
+		if (replayRound() <= 0 || (info.kind() != Kind.PLAY && info.kind() != Kind.AI)) return;
+		if (recorded.size() >= 4000) return;
+		recorded.add(new dev.minigames.Replays.Entry(from, data.deepCopy()));
+	}
+
+	/** A round just ended: once its last message is sent (next tick), save it as this game's replay. */
+	private void keepReplay(String opponent, Stats.Result result) {
+		int round = replayRound();
+		if (round <= 0) return;
+		boolean iStarted = iStartedRound();
+		String res = result == Stats.Result.WIN ? "win" : result == Stats.Result.LOSS ? "loss" : "draw";
+		boolean vsAi = info.kind() == Kind.AI;
+		MinigamesClient.runLater(0, () -> {
+			List<dev.minigames.Replays.Entry> moves = new ArrayList<>();
+			for (dev.minigames.Replays.Entry e : recorded) {
+				JsonObject d = e.data();
+				int r = d.has("round") ? d.get("round").getAsInt() : -1;
+				if (r != round) continue;
+				JsonObject copy = d.deepCopy();
+				copy.addProperty("round", 1); // a replay is one game: its own round 1
+				moves.add(new dev.minigames.Replays.Entry(e.from(), copy));
+			}
+			// keep only this round and later (a rematch may already have started)
+			recorded.removeIf(e -> {
+				JsonObject d = e.data();
+				return !d.has("round") || d.get("round").getAsInt() <= round;
+			});
+			dev.minigames.Replays.save(new dev.minigames.Replays.Replay(game().id(), info.me(), opponent, iStarted, moves,
+					System.currentTimeMillis(), res, vsAi));
+		});
 	}
 
 	// ----- friend wagers (the relay holds the chips and pays out) -----

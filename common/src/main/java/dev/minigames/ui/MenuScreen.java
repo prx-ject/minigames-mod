@@ -997,6 +997,14 @@ public final class MenuScreen extends UiScreen {
 		if (now - state.watchAskedAt() > 5000) state.requestGames();
 		int x = px + 16, w = pw - 32;
 		int y = py + 50;
+		List<dev.minigames.Replays.Replay> replays = dev.minigames.Replays.all();
+		if (!replays.isEmpty()) {
+			Theme.text(g, font, "REPLAY YOUR LAST GAME", x, y + 4, Theme.TEXT_FAINT);
+			int n = Math.min(2, replays.size());
+			int cw = (w - 6 * (n - 1)) / n;
+			for (int i = 0; i < n; i++) drawReplayCard(g, replays.get(i), x + i * (cw + 6), y + 16, cw, 30);
+			y += 16 + 30 + 10;
+		}
 		Theme.text(g, font, "MATCHES YOU CAN WATCH", x, y + 4, Theme.TEXT_FAINT);
 		String ago = state.watchListAt() == 0 ? "" : "updated " + Math.max(0, (now - state.watchListAt()) / 1000) + "s ago";
 		int rbw = 58;
@@ -1029,6 +1037,41 @@ public final class MenuScreen extends UiScreen {
 			int thumbY = listY + Math.round((listH - thumbH) * (watchScroll / maxScroll));
 			Theme.roundRect(g, x + w - 3, thumbY, 3, thumbH, 1, Theme.SURFACE_EDGE);
 		}
+	}
+
+	/** One saved game (Chess or Connect 4) with a Replay button. */
+	private void drawReplayCard(Gfx g, dev.minigames.Replays.Replay r, int x, int y, int w, int h) {
+		MiniGame game = r.miniGame();
+		if (game == null) return;
+		float hv = hoverAnim("replay:" + r.game(), isHovered(x, y, w, h));
+		Theme.card(g, x, y, w, h, 8, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.4f * hv));
+		drawGameIcon(g, game, x + 16, y + h / 2, 9);
+		int bw = 50;
+		int bx = x + w - bw - 7, by = y + (h - 16) / 2;
+		int textW = bx - (x + 32) - 6;
+		Theme.text(g, font, Theme.fit(font, game.name() + " vs " + r.opponent(), textW), x + 32, y + 6, Theme.TEXT);
+		int moves = 0;
+		for (dev.minigames.Replays.Entry e : r.entries()) {
+			if (e.data().has("type") && "move".equals(e.data().get("type").getAsString())) moves++;
+		}
+		String res = switch (r.result()) {
+			case "win" -> "You won";
+			case "loss" -> "You lost";
+			default -> "Draw";
+		};
+		String sub = res + "  ·  " + moves + " moves  ·  " + agoText(System.currentTimeMillis() - r.savedAt());
+		int resColor = r.result().equals("win") ? Theme.GREEN : r.result().equals("loss") ? Theme.RED : Theme.TEXT_FAINT;
+		Theme.text(g, font, Theme.fit(font, sub, textW), x + 32, y + 17, Theme.lerp(Theme.TEXT_FAINT, resColor, 0.5f));
+		button(g, "spec:replay:" + r.game(), "Replay", bx, by, bw, 16, UiScreen.Style.PRIMARY, true, () -> dev.minigames.ReplayPlayer.open(r, 0, true));
+	}
+
+	private static String agoText(long ms) {
+		long min = Math.max(0, ms / 60_000);
+		if (min < 1) return "just now";
+		if (min < 60) return min + "m ago";
+		long h = min / 60;
+		if (h < 24) return h + "h ago";
+		return (h / 24) + "d ago";
 	}
 
 	private void drawWatchRow(Gfx g, MinigamesState.Watchable m, int x, int y, int w, int h, int clipY, int clipH) {

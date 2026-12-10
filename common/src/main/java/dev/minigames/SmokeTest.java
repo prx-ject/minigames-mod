@@ -86,6 +86,36 @@ public final class SmokeTest {
 		});
 		shot("profile");
 		step(() -> {
+			// replays of the last Chess and Connect 4 games in the Watch tab
+			String me = MinigamesState.myName();
+			java.util.List<Replays.Entry> chess = new java.util.ArrayList<>();
+			String[][] mate = {{"e2", "e4"}, {"e7", "e5"}, {"f1", "c4"}, {"b8", "c6"}, {"d1", "h5"}, {"g8", "f6"}, {"h5", "f7"}};
+			for (int i = 0; i < mate.length; i++) {
+				chess.add(new Replays.Entry(i % 2 == 0 ? me : "Mira", json("{\"type\":\"move\",\"from\":\"" + mate[i][0] + "\",\"to\":\"" + mate[i][1]
+						+ "\",\"promo\":\"\",\"round\":1}")));
+			}
+			Replays.putForPreview(new Replays.Replay("chess", me, "Mira", true, chess, System.currentTimeMillis() - 3_600_000L, "win", false));
+			java.util.List<Replays.Entry> c4 = new java.util.ArrayList<>();
+			int[] cols = {3, 3, 2, 2, 4, 4, 1};
+			for (int i = 0; i < cols.length; i++) {
+				c4.add(new Replays.Entry(i % 2 == 0 ? "Steve" : me, json("{\"type\":\"move\",\"col\":" + cols[i] + ",\"round\":1}")));
+			}
+			Replays.putForPreview(new Replays.Replay("connect4", me, "Steve", false, c4, System.currentTimeMillis() - 600_000L, "loss", false));
+			menu.showTab(2);
+		});
+		shot("menu-watch-replays");
+		step(() -> {
+			Replays.Replay r = Replays.get("chess");
+			Mc.setScreen(Games.CHESS.screens().apply(ReplayPlayer.build(r, 5, false)));
+		});
+		shot("replay-chess");
+		step(() -> {
+			Replays.Replay r = Replays.get("connect4");
+			Mc.setScreen(Games.CONNECT_4.screens().apply(ReplayPlayer.build(r, r.entries().size(), false)));
+		});
+		shot("replay-connect4");
+		step(() -> Mc.setScreen(menu));
+		step(() -> {
 			dev.minigames.ui.ProfileScreen.preview = false;
 			Mc.setScreen(menu);
 			MenuScreen.previewOnline = false;

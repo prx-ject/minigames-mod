@@ -42,7 +42,18 @@ public abstract class GameScreenBase extends UiScreen {
 		java.util.List<String> w = session.watchers();
 		String label;
 		int accent;
-		if (session.spectating()) {
+		dev.minigames.ReplayPlayer rp = session.replay();
+		if (rp != null) {
+			rp.tick();
+			dev.minigames.Replays.Replay rr = rp.replay();
+			String res = switch (rr.result()) {
+				case "win" -> "you won";
+				case "loss" -> rr.opponent() + " won";
+				default -> "a draw";
+			};
+			label = "Replay  ·  your last game vs " + rr.opponent() + "  ·  " + res;
+			accent = Theme.ACCENT;
+		} else if (session.spectating()) {
 			String others = w.isEmpty() ? "" : "  ·  watching: " + String.join(", ", w);
 			label = (session.isLive() ? "Spectating" : "Spectating  ·  catching up") + others;
 			accent = Theme.AMBER;
@@ -61,7 +72,7 @@ public abstract class GameScreenBase extends UiScreen {
 		float pulse = 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 400.0);
 		Theme.beginBatch();
 		Theme.card(g, bx, by, bw, bh, bh / 2, Theme.PANEL, Theme.lerp(Theme.PANEL_EDGE, accent, 0.5f));
-		Theme.dot(g, bx + 9, by + bh / 2, 3, Theme.lerp(Theme.PANEL_EDGE, accent, session.spectating() ? 0.5f + 0.5f * pulse : 0.8f));
+		Theme.dot(g, bx + 9, by + bh / 2, 3, Theme.lerp(Theme.PANEL_EDGE, accent, session.spectating() && rp == null ? 0.5f + 0.5f * pulse : 0.8f));
 		Theme.endBatch(g);
 		Theme.text(g, font, label, bx + 16, by + 3, session.spectating() ? Theme.TEXT : Theme.TEXT_DIM);
 		if (!session.spectating() && isHovered(bx, by, bw, bh)) {
@@ -96,13 +107,28 @@ public abstract class GameScreenBase extends UiScreen {
 
 	/** Leave button: quits a running match, or just closes a finished one. */
 	protected void leaveMatch() {
+		if (session.replay() != null) {
+			backToWatchTab();
+			return;
+		}
 		if (session.isEnded()) MinigamesClient.state().forget(session);
 		else MinigamesClient.state().leave(session);
 		dev.minigames.mc.Mc.setScreen(new MenuScreen());
 	}
 
+	/** A replay closes back to the Watch tab, where it was opened. */
+	private void backToWatchTab() {
+		MenuScreen m = new MenuScreen();
+		m.showTab(2);
+		dev.minigames.mc.Mc.setScreen(m);
+	}
+
 	@Override
 	public void onClose() {
+		if (session.replay() != null) {
+			backToWatchTab();
+			return;
+		}
 		// Closing with Esc keeps the match running; it stays in the menu under "Your matches".
 		if (session.isEnded()) MinigamesClient.state().forget(session);
 		super.onClose();
@@ -127,6 +153,17 @@ public abstract class GameScreenBase extends UiScreen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		// the focus key puts the match back into its pinned view
+		dev.minigames.ReplayPlayer rp = session.replay();
+		if (rp != null && !isTyping()) {
+			int k = event.key();
+			if (k == com.mojang.blaze3d.platform.InputConstants.KEY_LEFT) rp.back();
+			else if (k == com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT) rp.forward();
+			else if (k == com.mojang.blaze3d.platform.InputConstants.KEY_SPACE) rp.togglePlay();
+			else if (k == com.mojang.blaze3d.platform.InputConstants.KEY_HOME) rp.toStart();
+			else if (k == com.mojang.blaze3d.platform.InputConstants.KEY_END) rp.toEnd();
+			else return super.keyPressed(event);
+			return true;
+		}
 		if (Overlay.enabled() && !isTyping() && dev.minigames.mc.Keys.focusMatches(event)) {
 			onClose();
 			return true;
@@ -138,6 +175,41 @@ public abstract class GameScreenBase extends UiScreen {
 	protected void header(Gfx g, String title, int px, int py, int pw) {
 		Theme.textScaled(g, font, title, px + 16, py + 14, 1.35f, Theme.TEXT);
 		leaveButton(g, px + pw - 16, py + 12);
+		if (session.replay() != null) replayControls(g, px + 16 + Math.round(font.width(title) * 1.35f) + 10, px + pw - 16 - 50 - 10, py + 12);
+	}
+
+	/** Start, back, play/pause, forward and end, with "move k/n", centred between left and right. */
+	protected void replayControls(Gfx g, int left, int right, int y) {
+		dev.minigames.ReplayPlayer rp = session.replay();
+		if (rp == null) return;
+		String count = rp.position() + "/" + rp.total();
+		int countW = font.width(count) + 8;
+		int[] ws = {22, 18, 38, 18, 22};
+		int total = countW;
+		for (int w : ws) total += w + 3;
+		if (right - left < total) {
+			// tight: drop the count and the end buttons
+			ws = new int[] {0, 18, 38, 18, 0};
+			total = 18 + 38 + 18 + 6;
+			countW = 0;
+		}
+		int x = left + Math.max(0, (right - left - total) / 2);
+		boolean atStart = rp.position() == 0, atEnd = rp.position() >= rp.total();
+		if (ws[0] > 0) {
+			button(g, "spec:replay-start", "<<", x, y, ws[0], 16, UiScreen.Style.SECONDARY, !atStart, rp::toStart);
+			x += ws[0] + 3;
+		}
+		button(g, "spec:replay-back", "<", x, y, ws[1], 16, UiScreen.Style.SECONDARY, !atStart, rp::back);
+		x += ws[1] + 3;
+		button(g, "spec:replay-play", rp.playing() ? "Pause" : atEnd ? "Again" : "Play", x, y, ws[2], 16, UiScreen.Style.PRIMARY, true, rp::togglePlay);
+		x += ws[2] + 3;
+		button(g, "spec:replay-fwd", ">", x, y, ws[3], 16, UiScreen.Style.SECONDARY, !atEnd, rp::forward);
+		x += ws[3] + 3;
+		if (ws[4] > 0) {
+			button(g, "spec:replay-end", ">>", x, y, ws[4], 16, UiScreen.Style.SECONDARY, !atEnd, rp::toEnd);
+			x += ws[4] + 3;
+		}
+		if (countW > 0) Theme.text(g, font, count, x + 4, y + 4, Theme.TEXT_DIM);
 	}
 
 	/**
@@ -151,7 +223,7 @@ public abstract class GameScreenBase extends UiScreen {
 			button(g, "leave", label, rightX - bw, y, bw, 16, UiScreen.Style.DANGER, true, () -> confirmClick("leave", this::leaveMatch));
 			return;
 		}
-		button(g, "leave", session.isEnded() ? "Close" : "Leave", rightX - 50, y, 50, 16, UiScreen.Style.DANGER, true, this::leaveMatch);
+		button(g, "leave", session.isEnded() || session.replay() != null ? "Close" : "Leave", rightX - 50, y, 50, 16, UiScreen.Style.DANGER, true, this::leaveMatch);
 	}
 
 	/** Rounded name chip. Leaves room on the left (centre x+12, y+11) for the caller's icon. */
@@ -179,6 +251,7 @@ public abstract class GameScreenBase extends UiScreen {
 
 	/** As above; {@code hint} false leaves out the "wants a rematch" line above the button. */
 	protected void rematchButton(Gfx g, int cx, int by, int maxW, boolean iWant, boolean theyWant, Runnable request, boolean hint) {
+		if (session.replay() != null) return;
 		if (session.spectating()) {
 			String w = iWant && theyWant ? "Starting a rematch" : iWant || theyWant ? "A rematch was asked for" : "Waiting for a rematch";
 			Theme.textCentered(g, font, w, cx, by + 6, Theme.TEXT_FAINT);

@@ -156,6 +156,16 @@ public final class ChessSession extends GameSession {
 		return opponent() + "'s move";
 	}
 
+	@Override
+	protected int replayRound() {
+		return round;
+	}
+
+	@Override
+	protected boolean iStartedRound() {
+		return iStartRound;
+	}
+
 	// ----- actions -----
 
 	/** Plays a local move. Returns false if it isn't legal (or needs a promotion piece). */

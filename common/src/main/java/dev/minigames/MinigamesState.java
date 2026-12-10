@@ -565,7 +565,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 					if (s.spectating()) {
 						if (!s.isEnded()) s.onSpectatorData(from, msg.getAsJsonObject("data"));
 					} else {
-						s.onData(from.isEmpty() ? s.opponent() : from, msg.getAsJsonObject("data"));
+						s.receive(from.isEmpty() ? s.opponent() : from, msg.getAsJsonObject("data"));
 					}
 				}
 			}
