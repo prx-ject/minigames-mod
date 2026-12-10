@@ -375,7 +375,8 @@ public final class BlackjackScreen extends GameScreenBase {
 		pendingBet = Math.min(pendingBet, me.chips());
 		int r = 10, gap = 6;
 		int chipsW = CHIP_VALUES.length * (r * 2) + (CHIP_VALUES.length - 1) * gap;
-		int totalW = chipsW + 10 + 50 + 6 + 96;
+		int fieldW = 48;
+		int totalW = chipsW + 10 + fieldW + 6 + 50 + 6 + 96;
 		int x = cx - totalW / 2;
 		Theme.beginBatch();
 		for (int i = 0; i < CHIP_VALUES.length; i++) {
@@ -398,6 +399,9 @@ public final class BlackjackScreen extends GameScreenBase {
 			if (can) clickable(ccx - r, ccy - r, r * 2, r * 2, () -> pendingBet += add);
 		}
 		int bx = x + chipsW + 10;
+		// or type any bet
+		amountField(g, "bet", bx, by + 2, fieldW, 16, pendingBet, me.chips(), true, v -> pendingBet = v);
+		bx += fieldW + 6;
 		button(g, "clear", "Clear", bx, by, 50, 20, UiScreen.Style.GHOST, pendingBet > 0, () -> pendingBet = 0);
 		boolean ok = pendingBet >= BlackjackSession.MIN_BET;
 		String label = ok ? "Bet " + pendingBet : "Min bet " + BlackjackSession.MIN_BET;

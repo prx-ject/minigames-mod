@@ -37,8 +37,10 @@ public final class MenuScreen extends UiScreen {
 	/** Difficulty picked for "Play vs AI": 0 Easy, 1 Medium, 2 Hard. */
 	private static int aiLevel = 1;
 	/** Friend wagers for invites: chips each, -1 = all in. */
-	private static final int[] WAGERS = {0, 50, 250, 1000, -1};
-	private static final String[] WAGER_LABELS = {"Off", "50", "250", "1k", "All"};
+	/** Invite bets: 0 off, -2 a typed amount (customWager), -1 all in. */
+	private static final int[] WAGERS = {0, 50, 250, 1000, -2, -1};
+	private static final String[] WAGER_LABELS = {"Off", "50", "250", "1k", "Other", "All"};
+	private static int customWager;
 	private static int wagerIdx;
 	private float watchScroll, watchScrollTarget;
 	/** 0 = pill on Play, 1 = pill on Scoreboard; slides toward the open tab. */
@@ -351,15 +353,21 @@ public final class MenuScreen extends UiScreen {
 
 	/** The wager my next invite carries (0: none, -1: all in). */
 	private int currentWager() {
-		return MinigamesState.wagerable(selectedGame) ? WAGERS[wagerIdx] : 0;
+		if (!MinigamesState.wagerable(selectedGame)) return 0;
+		return WAGERS[wagerIdx] == -2 ? customWager : WAGERS[wagerIdx];
 	}
 
 	/** "BET  Off 50 250 1k All" under the friends header: chips each player puts in for invites I send. */
 	private void drawWagerRow(Gfx g, int x, int y, int w) {
 		int chips = MinigamesClient.state().wallet().chips();
 		if (WAGERS[wagerIdx] > chips) wagerIdx = 0;
+		if (WAGERS[wagerIdx] == -2 && (customWager < 10 || customWager > chips)) wagerIdx = 0;
 		Theme.text(g, font, "BET", x, y + 3, Theme.TEXT_FAINT);
 		int sx0 = x + font.width("BET") + 5, sw = w - (sx0 - x), h = 13;
+		if (editingAmount("wager")) {
+			drawAmountBox(g, sx0, y, sw, h, "Type a bet, then Enter");
+			return;
+		}
 		int n = WAGERS.length, seg = (sw - 4) / n;
 		final int gold = 0xFFFFD770;
 		Theme.beginBatch();
@@ -370,7 +378,7 @@ public final class MenuScreen extends UiScreen {
 			float hv = hoverAnim("wager:" + i, can && isHovered(sx, y, seg, h));
 			if (i == wagerIdx) {
 				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, i == 0 ? Theme.SURFACE_HOVER : Theme.lerp(gold, 0xFF000000, 0.45f));
-			} else if (WAGERS[i] < 0 && armed("wager:all")) {
+			} else if (WAGERS[i] == -1 && armed("wager:all")) {
 				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.lerp(Theme.RED, 0xFF000000, 0.25f));
 			} else if (hv > 0.01f) {
 				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv));
@@ -380,20 +388,35 @@ public final class MenuScreen extends UiScreen {
 		for (int i = 0; i < n; i++) {
 			int sx = sx0 + 2 + i * seg;
 			boolean can = WAGERS[i] <= chips && (WAGERS[i] >= 0 || chips >= 10);
-			boolean sure = WAGERS[i] < 0 && i != wagerIdx && armed("wager:all");
-			String label = Theme.fit(font, sure ? "Sure?" : WAGER_LABELS[i], seg - 2);
+			boolean sure = WAGERS[i] == -1 && i != wagerIdx && armed("wager:all");
+			String base = WAGERS[i] == -2 && customWager >= 10 ? shortChips(customWager) : WAGER_LABELS[i];
+			String label = Theme.fit(font, sure ? "Sure?" : base, seg - 2);
 			int color = !can ? Theme.TEXT_FAINT : i == wagerIdx ? (i == 0 ? Theme.TEXT : 0xFFFFF2C4) : sure ? 0xFFFFFFFF : Theme.TEXT_DIM;
 			Theme.textCentered(g, font, label, sx + seg / 2, y + (h - 8) / 2, color);
 			final int idx = i;
 			if (!can) continue;
-			if (WAGERS[i] < 0 && i != wagerIdx) clickable(sx, y, seg, h, () -> confirmClick("wager:all", () -> wagerIdx = idx));
+			if (WAGERS[i] == -1 && i != wagerIdx) clickable(sx, y, seg, h, () -> confirmClick("wager:all", () -> wagerIdx = idx));
+			else if (WAGERS[i] == -2) clickable(sx, y, seg, h, () -> startAmount("wager", chips, v -> {
+				if (v >= 10) {
+					customWager = v;
+					wagerIdx = idx;
+				}
+			}));
 			else clickable(sx, y, seg, h, () -> wagerIdx = idx);
 			if (isHovered(sx, y, seg, h)) {
 				hoverHint = WAGERS[i] == 0 ? "Invites without a bet"
+						: WAGERS[i] == -2 ? "Type your own bet (any amount you have)"
 						: WAGERS[i] < 0 ? "All in: as many chips as every player can cover (click twice)"
 						: "Invites bet " + WAGERS[i] + " chips each. Winner takes the pot";
 			}
 		}
+	}
+
+	/** 1500 -> "1.5k", 20000 -> "20k", 750 -> "750". */
+	private static String shortChips(int n) {
+		if (n < 1000) return String.valueOf(n);
+		if (n >= 10000 || n % 1000 == 0) return (n / 1000) + "k";
+		return (n / 100) / 10.0 + "k";
 	}
 
 	// ----- group invites (Wordweave) -----
@@ -1933,6 +1956,7 @@ public final class MenuScreen extends UiScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (editingAmount()) return super.keyPressed(event);
 		if (event.key() == InputConstants.KEY_ESCAPE && leaderboardView.close()) return true;
 		if (chatTab && !settings) {
 			if (event.key() == InputConstants.KEY_ESCAPE && chatPanel.closePopup()) return true;

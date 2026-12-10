@@ -334,6 +334,7 @@ public final class ScratchScreen extends UiScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (editingAmount()) return super.keyPressed(event);
 		if (event.key() == InputConstants.KEY_SPACE) {
 			if (scratch().inPlay()) scratch().revealAll();
 			else buy();

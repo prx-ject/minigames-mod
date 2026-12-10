@@ -186,8 +186,8 @@ public final class HoldemScreen extends GameScreenBase {
 		int step = Math.max(10, min - game.currentBet());
 
 		int gap = 6;
-		int foldW = 46, callW = 76, minusW = 16, raiseW = 88, allW = 50;
-		int total = foldW + callW + minusW * 2 + raiseW + allW + gap * 5;
+		int foldW = 46, callW = 76, minusW = 16, fieldW = 48, raiseW = 62, allW = 50;
+		int total = foldW + callW + minusW * 2 + fieldW + 4 + raiseW + allW + gap * 4;
 		int x = cx - total / 2;
 		button(g, "fold", "Fold", x, by, foldW, 20, UiScreen.Style.DANGER, true, game::fold);
 		x += foldW + gap;
@@ -196,11 +196,14 @@ public final class HoldemScreen extends GameScreenBase {
 		x += callW + gap;
 		button(g, "minus", "-", x, by, minusW, 20, UiScreen.Style.SECONDARY, canRaise && raiseTo > min, () -> raiseTo = Math.max(min, raiseTo - step));
 		x += minusW + 2;
-		String r = raiseTo >= max ? "All in " + max : (game.currentBet() == 0 ? "Bet " : "Raise to ") + raiseTo;
-		button(g, "raise", Theme.fit(font, r, raiseW - 6), x, by, raiseW, 20, UiScreen.Style.SUCCESS, canRaise, () -> game.raiseTo(raiseTo));
-		x += raiseW + 2;
+		// the raise amount: click it to type any amount between the minimum raise and all in
+		amountField(g, "raise", x, by + 2, fieldW, 16, raiseTo, max, canRaise, v -> raiseTo = Math.max(Math.min(min, max), Math.min(max, v)));
+		x += fieldW + 2;
 		button(g, "plus", "+", x, by, minusW, 20, UiScreen.Style.SECONDARY, canRaise && raiseTo < max, () -> raiseTo = Math.min(max, raiseTo + step));
 		x += minusW + gap;
+		String r = raiseTo >= max ? "All in" : game.currentBet() == 0 ? "Bet" : "Raise";
+		button(g, "raise", r, x, by, raiseW, 20, UiScreen.Style.SUCCESS, canRaise, () -> game.raiseTo(raiseTo));
+		x += raiseW + gap;
 		button(g, "allin", "All in", x, by, allW, 20, UiScreen.Style.PRIMARY, true, game::allIn);
 	}
 

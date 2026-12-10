@@ -74,7 +74,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 
 	/** True while a text box has the keyboard, so movement keys typed into it don't move the player. */
 	public boolean isTyping() {
-		return getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.isFocused() && box.visible;
+		return editingAmount() || getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.isFocused() && box.visible;
 	}
 
 	/**
@@ -288,6 +288,129 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	}
 
 	/** Draws a rounded pill button and makes it clickable. */
+	// ----- typed amounts (custom bets): click a box, type a number, Enter -----
+
+	private String amountKey;
+	private final StringBuilder amountText = new StringBuilder();
+	private java.util.function.IntConsumer amountSet;
+	private int amountMax;
+	private final int[] amountRect = new int[4];
+	private long amountStartedAt;
+	private long amountSeenAt;
+
+	/** Starts typing an amount for the control with this key; the result goes to {@code set}, capped at max. */
+	protected void startAmount(String key, int max, java.util.function.IntConsumer set) {
+		amountKey = key;
+		amountText.setLength(0);
+		amountSet = set;
+		amountMax = Math.max(0, max);
+		amountStartedAt = dev.minigames.MinigamesClient.now();
+		amountSeenAt = amountStartedAt;
+		amountRect[2] = 0;
+	}
+
+	/** True while any amount is being typed (keys go to it, not to the game). */
+	protected boolean editingAmount() {
+		return amountKey != null;
+	}
+
+	protected boolean editingAmount(String key) {
+		return key.equals(amountKey);
+	}
+
+	/** Sets the typed amount (empty: no change) and stops typing. */
+	protected void commitAmount() {
+		if (amountKey == null) return;
+		String t = amountText.toString();
+		java.util.function.IntConsumer set = amountSet;
+		int max = amountMax;
+		cancelAmount();
+		if (t.isEmpty()) return;
+		long v;
+		try {
+			v = Long.parseLong(t);
+		} catch (NumberFormatException e) {
+			return;
+		}
+		set.accept((int) Math.max(0, Math.min(max, v)));
+	}
+
+	protected void cancelAmount() {
+		amountKey = null;
+		amountSet = null;
+		amountText.setLength(0);
+	}
+
+	/** The box being typed in: the digits so far and a caret (prompt shown while empty). */
+	protected void drawAmountBox(Gfx g, int x, int y, int w, int h, String prompt) {
+		amountRect[0] = x;
+		amountRect[1] = y;
+		amountRect[2] = w;
+		amountRect[3] = h;
+		amountSeenAt = dev.minigames.MinigamesClient.now();
+		Theme.card(g, x, y, w, h, Math.min(h / 2, 4), Theme.SURFACE, Theme.lerp(Theme.SURFACE_EDGE, Theme.AMBER, 0.8f));
+		boolean caret = ((dev.minigames.MinigamesClient.now() - amountStartedAt) / 450) % 2 == 0;
+		int ty = y + (h - 8) / 2;
+		if (amountText.length() == 0) {
+			Theme.text(g, font, Theme.fit(font, prompt, w - 10), x + 5, ty, Theme.TEXT_FAINT);
+			if (caret) g.fill(x + 4, ty - 1, x + 5, ty + 9, Theme.AMBER);
+		} else {
+			String t = Theme.fit(font, amountText.toString(), w - 10);
+			Theme.text(g, font, t, x + 5, ty, 0xFFFFF2C4);
+			int cx = x + 5 + font.width(t) + 1;
+			if (caret) g.fill(cx, ty - 1, cx + 1, ty + 9, Theme.AMBER);
+		}
+	}
+
+	/**
+	 * A box that shows {@code value} and can be clicked to type any amount up to max. Enter or a click
+	 * elsewhere sets it, Esc cancels, K adds three zeros.
+	 */
+	protected void amountField(Gfx g, String key, int x, int y, int w, int h, int value, int max, boolean enabled, java.util.function.IntConsumer set) {
+		if (editingAmount(key)) {
+			drawAmountBox(g, x, y, w, h, "Type");
+			return;
+		}
+		float hv = hoverAnim("amount:" + key, enabled && isHovered(x, y, w, h));
+		Theme.card(g, x, y, w, h, Math.min(h / 2, 4), Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv),
+				enabled ? Theme.lerp(Theme.SURFACE_EDGE, Theme.AMBER, 0.25f + 0.5f * hv) : Theme.SURFACE_EDGE);
+		String v = Theme.fit(font, String.valueOf(value), w - 8);
+		Theme.text(g, font, v, x + w - 4 - font.width(v), y + (h - 8) / 2, enabled ? Theme.TEXT : Theme.TEXT_FAINT);
+		if (enabled) clickable(x, y, w, h, () -> startAmount(key, max, set));
+	}
+
+	/** Keys while typing an amount: digits, K (thousands), Backspace, Enter, Esc. Everything else is swallowed. */
+	private boolean onAmountKey(int key) {
+		// GLFW key codes: 0-9 = 48-57, keypad 0-9 = 320-329, K = 75, Backspace 259, Enter 257, keypad Enter 335, Esc 256
+		if (key >= 48 && key <= 57) appendDigits(String.valueOf((char) ('0' + key - 48)));
+		else if (key >= 320 && key <= 329) appendDigits(String.valueOf((char) ('0' + key - 320)));
+		else if (key == 75) appendDigits(amountText.length() == 0 ? "1000" : "000");
+		else if (key == 259) {
+			if (amountText.length() > 0) amountText.setLength(amountText.length() - 1);
+		} else if (key == 257 || key == 335) commitAmount();
+		else if (key == 256) cancelAmount();
+		return true;
+	}
+
+	private void appendDigits(String d) {
+		amountText.append(d);
+		// no leading zeros, and nothing longer than the cap needs
+		while (amountText.length() > 1 && amountText.charAt(0) == '0') amountText.deleteCharAt(0);
+		int maxLen = String.valueOf(Math.max(1, amountMax)).length();
+		if (amountText.length() > maxLen) amountText.setLength(maxLen);
+		amountStartedAt = dev.minigames.MinigamesClient.now();
+	}
+
+	@Override
+	public boolean keyPressed(dev.minigames.mc.KeyEvent event) {
+		if (editingAmount()) {
+			// the box went away (the round moved on, say): stop typing and let the key through
+			if (dev.minigames.MinigamesClient.now() - amountSeenAt > 300) cancelAmount();
+			else return onAmountKey(event.key());
+		}
+		return super.keyPressed(event);
+	}
+
 	/** The chip tables cap a single bet here (the relay's limit). */
 	public static final int MAX_TABLE_BET = 100_000;
 	private static final long ALL_IN_ARM_MS = 2500;
@@ -381,6 +504,12 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		event = toUi(event);
+		if (editingAmount()) {
+			boolean onBox = amountRect[2] > 0 && event.x() >= amountRect[0] && event.x() < amountRect[0] + amountRect[2]
+					&& event.y() >= amountRect[1] && event.y() < amountRect[1] + amountRect[3];
+			if (onBox) return true;
+			commitAmount(); // a click elsewhere sets what was typed, then does what it was for
+		}
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			for (int i = sliders.size() - 1; i >= 0; i--) {
 				SliderHit s = sliders.get(i);

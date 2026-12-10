@@ -300,8 +300,9 @@ public final class SlotsScreen extends UiScreen {
 
 		pendingBet = Math.max(0, Math.min(pendingBet, chips));
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);
-		String bet = String.valueOf(pendingBet);
-		Theme.text(g, font, bet, x + w - font.width(bet), y, Theme.TEXT);
+		// the bet: click it to type any amount
+		int fw = Math.max(44, font.width(String.valueOf(pendingBet)) + 12);
+		amountField(g, "bet", x + w - fw, y - 2, fw, 12, pendingBet, Math.min(chips, MAX_TABLE_BET), true, v -> pendingBet = v);
 		int all = Math.min(chips, MAX_TABLE_BET);
 		allInPill(g, "slots", x + font.width("BET") + 6, y, all >= 10 && !slots().waiting() && settled(slots().last(), MinigamesClient.now()), () -> {
 			pendingBet = all;
@@ -371,6 +372,7 @@ public final class SlotsScreen extends UiScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (editingAmount()) return super.keyPressed(event);
 		if (event.key() == InputConstants.KEY_SPACE) {
 			spin();
 			return true;

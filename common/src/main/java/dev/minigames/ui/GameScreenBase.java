@@ -157,6 +157,7 @@ public abstract class GameScreenBase extends UiScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (editingAmount()) return super.keyPressed(event);
 		// the focus key puts the match back into its pinned view
 		dev.minigames.ReplayPlayer rp = session.replay();
 		if (rp != null && !isTyping()) {

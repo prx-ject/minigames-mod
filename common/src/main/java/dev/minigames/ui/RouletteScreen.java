@@ -34,6 +34,8 @@ public final class RouletteScreen extends UiScreen {
 	public static boolean preview;
 
 	private static int chipIdx = 1;
+	/** A typed chip amount; used when chipIdx is -1. */
+	private static int customChip;
 	/** After a confirmed "All in": the next spot clicked gets every chip. */
 	private boolean allInMode;
 
@@ -286,7 +288,7 @@ public final class RouletteScreen extends UiScreen {
 	}
 
 	private void placeBet(Cell c) {
-		int amount = allInMode ? Math.min(wallet().chips(), MAX_TABLE_BET) : CHIP_VALUES[chipIdx];
+		int amount = allInMode ? Math.min(wallet().chips(), MAX_TABLE_BET) : chipIdx < 0 ? customChip : CHIP_VALUES[chipIdx];
 		allInMode = false;
 		if (amount < 10 || wallet().chips() < amount) return;
 		roulette().bet(c.kind(), c.value(), amount);
@@ -380,7 +382,19 @@ public final class RouletteScreen extends UiScreen {
 				allInMode = false;
 			});
 		}
-		y += rr * 2 + 8;
+		y += rr * 2 + 6;
+		// or any amount: typed, then each click on the board bets that much
+		boolean customSel = chipIdx < 0 && !allInMode;
+		Theme.text(g, font, customSel ? "TYPED CHIP" : "OR TYPE", x, y + 2, customSel ? Theme.AMBER : Theme.TEXT_FAINT);
+		int fw = Math.max(48, font.width(String.valueOf(customChip)) + 12);
+		amountField(g, "chip", x + w - fw, y, fw, 12, customChip, Math.min(chips, MAX_TABLE_BET), betting, v -> {
+			customChip = v;
+			if (v >= 10) {
+				chipIdx = -1;
+				allInMode = false;
+			}
+		});
+		y += 18;
 		button(g, "clear", "Take back my bets", x, y, w, 18, UiScreen.Style.SECONDARY, mine > 0 && r.phase() == Roulette.Phase.BETTING, r::clear);
 		y += 26;
 
