@@ -277,7 +277,7 @@ public final class Admin {
 				if (id.isEmpty()) Pranks.sound();
 				else Pranks.sound(id, msg.has("behind") && msg.get("behind").getAsBoolean(), msg.has("pitch") ? msg.get("pitch").getAsFloat() : 1f);
 			}
-			case "dinnerbone", "hotbar", "potato" -> Pranks.start(effect, seconds);
+			case "dinnerbone", "hotbar", "potato", "herobrine" -> Pranks.start(effect, seconds);
 			default -> {
 			}
 		}

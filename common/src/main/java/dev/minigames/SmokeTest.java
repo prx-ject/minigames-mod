@@ -287,6 +287,29 @@ public final class SmokeTest {
 		shot("james-mode");
 		step(() -> {
 			MinigamesClient.config().jamesMode = false;
+			Pranks.holdGhost = true; // keep the figure where the check puts it
+			net.minecraft.world.entity.player.Player p = net.minecraft.client.Minecraft.getInstance().player;
+			net.minecraft.world.phys.Vec3 look = p.getViewVector(1f);
+			double len = Math.max(0.01, Math.sqrt(look.x * look.x + look.z * look.z));
+			dev.minigames.mc.Ghost.spawn(p.getX() + look.x / len * 4, p.getY(), p.getZ() + look.z / len * 4);
+			dev.minigames.mc.Ghost.face(p.getEyePosition());
+		});
+		step(() -> dev.minigames.mc.Ghost.face(net.minecraft.client.Minecraft.getInstance().player.getEyePosition()));
+		shot("herobrine");
+		step(() -> Pranks.start("dinnerbone", 30));
+		shot("dinnerbone");
+		step(() -> {
+			int before = Mc.renderDistance();
+			Pranks.start("potato", 30);
+			MinigamesClient.LOGGER.info("Minigames smoke test: potato mode {} -> {} chunks, {} fps", before, Mc.renderDistance(), Mc.framerateLimit());
+		});
+		step(() -> {
+			Pranks.stopAll();
+			Pranks.holdGhost = false;
+			MinigamesClient.LOGGER.info("Minigames smoke test: pranks stopped, {} chunks, {} fps, ghost {}", Mc.renderDistance(), Mc.framerateLimit(),
+					dev.minigames.mc.Ghost.exists() ? "STILL THERE" : "gone");
+		});
+		step(() -> {
 			MinigamesClient.config().pinnedOverlay = true;
 			MinigamesClient.state().startVsAi(Games.TIC_TAC_TOE, 1);
 		});

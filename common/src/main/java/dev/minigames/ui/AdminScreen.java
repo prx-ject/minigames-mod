@@ -21,7 +21,7 @@ import net.minecraft.network.chat.Component;
  */
 public final class AdminScreen extends UiScreen {
 	private static final String[] TABS = {"Players", "Matches", "Chat", "Server", "Log"};
-	private static final int[] PRANK_SECONDS = {15, 30, 60, 120, 300};
+	private static final int[] PRANK_SECONDS = {15, 30, 60, 120, 300, 600};
 	private static final int GOLD = 0xFFFFD770;
 
 	/** CI screenshot check only: draw with made-up data. */
@@ -222,10 +222,12 @@ public final class AdminScreen extends UiScreen {
 		button(g, "secs", secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, full(),
 				() -> prankIdx = (prankIdx + 1) % PRANK_SECONDS.length);
 		int px2 = bx + 33;
-		bw = (x + w - px2 - 3) / 2;
+		bw = (x + w - px2 - 6) / 3;
 		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "james", "seconds", secs));
 		button(g, "pjw", pick("...but WORSE", "WORSE", bw), px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "james_worse", "seconds", secs));
+		button(g, "phb", "Herobrine", px2 + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+				() -> a.act("prank", "name", name, "effect", "herobrine", "seconds", secs));
 		y += 17;
 		bw = (x + w - bx - 6) / 3;
 		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, full(),

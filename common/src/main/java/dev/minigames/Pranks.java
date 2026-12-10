@@ -1,8 +1,14 @@
 package dev.minigames;
 
+import dev.minigames.mc.Ghost;
 import dev.minigames.mc.Mc;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Harmless prank effects an admin can send (see {@link Admin#onPrank}). Every timed one switches itself
@@ -10,7 +16,10 @@ import net.minecraft.sounds.SoundEvents;
  * which are written down first so they come back even if the game closes mid-prank.
  */
 public final class Pranks {
-	private static long dinnerboneUntil, hotbarUntil, potatoUntil;
+	private static long dinnerboneUntil, hotbarUntil, potatoUntil, herobrineUntil;
+	private static int hbCooldown, hbSeen, hbAge;
+	/** CI screenshot check only: leave the figure alone. */
+	public static boolean holdGhost;
 	private static int nextShuffle;
 	private static boolean potatoOn;
 
@@ -41,6 +50,10 @@ public final class Pranks {
 				nextShuffle = 0;
 			}
 			case "potato" -> potatoUntil = until;
+			case "herobrine" -> {
+				herobrineUntil = until;
+				if (!Ghost.exists()) hbCooldown = 60; // first sighting about 3 seconds in
+			}
 			default -> {
 			}
 		}
@@ -50,7 +63,7 @@ public final class Pranks {
 	/** Ends every prank (the James ones too). */
 	public static void stopAll() {
 		MinigamesConfig.endPrank();
-		dinnerboneUntil = hotbarUntil = potatoUntil = 0;
+		dinnerboneUntil = hotbarUntil = potatoUntil = herobrineUntil = 0;
 		tick();
 	}
 
@@ -69,12 +82,75 @@ public final class Pranks {
 				nextShuffle = 20 + (int) (Math.random() * 40); // every 1 to 3 seconds
 			}
 		}
+		herobrineTick(now < herobrineUntil && Mc.inWorld());
 		boolean potato = now < potatoUntil;
 		if (potato != potatoOn) {
 			potatoOn = potato;
 			if (potato) potatoStart();
 			else restoreVideo();
 		}
+	}
+
+	// ----- Herobrine: a figure at the edge of their view that stares, and vanishes once they look -----
+
+	private static void herobrineTick(boolean on) {
+		if (holdGhost) return;
+		if (!on) {
+			Ghost.remove();
+			return;
+		}
+		Player p = Minecraft.getInstance().player;
+		if (p == null) return;
+		if (!Ghost.exists()) {
+			if (--hbCooldown > 0) return;
+			Vec3 spot = herobrineSpot(p);
+			if (spot == null) {
+				hbCooldown = 20;
+				return;
+			}
+			Ghost.spawn(spot.x, spot.y, spot.z);
+			hbSeen = hbAge = 0;
+			return;
+		}
+		hbAge++;
+		Vec3 eye = p.getEyePosition();
+		Ghost.face(eye);
+		Vec3 head = Ghost.pos().add(0, 1.6, 0);
+		Vec3 to = head.subtract(eye);
+		double dist = to.length();
+		boolean looking = dist < 1e-3 || p.getViewVector(1f).dot(to.scale(1 / dist)) > 0.965; // within about 15 degrees
+		hbSeen = looking || dist < 9 ? hbSeen + 1 : 0;
+		if (hbSeen >= 3 || hbAge > 20 * 30) {
+			if (hbSeen >= 3 && Math.random() < 0.35) Mc.playSoundId("minecraft:ambient.cave", 1f, false);
+			Ghost.remove();
+			hbCooldown = 20 * (8 + (int) (Math.random() * 15)); // back in 8 to 23 seconds
+		}
+	}
+
+	/** A standing spot 14 to 24 blocks away, just inside the edge of their view. */
+	private static Vec3 herobrineSpot(Player p) {
+		Level level = p.level();
+		Vec3 look = p.getViewVector(1f);
+		double base = Math.atan2(look.z, look.x);
+		for (int tries = 0; tries < 24; tries++) {
+			double side = Math.random() < 0.5 ? -1 : 1;
+			double ang = base + side * Math.toRadians(36 + Math.random() * 12);
+			double d = 14 + Math.random() * 10;
+			int bx = (int) Math.floor(p.getX() + Math.cos(ang) * d), bz = (int) Math.floor(p.getZ() + Math.sin(ang) * d);
+			int ey = (int) Math.floor(p.getEyeY());
+			for (int dy = 4; dy >= -8; dy--) {
+				BlockPos feet = new BlockPos(bx, ey + dy, bz);
+				if (solid(level, feet.below()) && !solid(level, feet) && !solid(level, feet.above())
+						&& level.getFluidState(feet).isEmpty()) {
+					return new Vec3(bx + 0.5, feet.getY(), bz + 0.5);
+				}
+			}
+		}
+		return null;
+	}
+
+	private static boolean solid(Level level, BlockPos pos) {
+		return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
 	}
 
 	private static void potatoStart() {

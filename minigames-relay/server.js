@@ -1477,7 +1477,7 @@ function resultLine(game, team, others, score, points) {
 let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
-const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'stop']);
+const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'stop']);
 // a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
 const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
 // what each role may do ("mod" is for friends who keep chat tidy)
