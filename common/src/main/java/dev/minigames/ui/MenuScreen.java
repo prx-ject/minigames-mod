@@ -78,7 +78,7 @@ public final class MenuScreen extends UiScreen {
 	private static int playFilter;
 	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
 	/** The casino games, in the Casino tab's order. */
-	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH};
+	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH};
 	private static final int SETTINGS_TAB = 5;
 	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
 	public static boolean previewOnline;
@@ -581,7 +581,7 @@ public final class MenuScreen extends UiScreen {
 
 	/** Category of a game in the Play tab (index into {@link #FILTERS}). */
 	private static int category(MiniGame g) {
-		if (g == Games.COLORBURST || g == Games.BLACKJACK || g == Games.HOLDEM) return 2;
+		if (g == Games.COLORBURST || g == Games.BLACKJACK || g == Games.HOLDEM || g == Games.COINFLIP) return 2;
 		if (g == Games.ROCK_PAPER_SCISSORS) return 3;
 		if (g == Games.UPDRAFT || g == Games.SNAKE) return 4;
 		return 1;
@@ -799,6 +799,7 @@ public final class MenuScreen extends UiScreen {
 		if (g == Games.BLACKJACK) return "1 to 4 vs the house";
 		if (g == Games.HOLDEM) return "2 to 4 friends";
 		if (g == Games.ROULETTE) return "Everyone on one wheel";
+		if (g == Games.COINFLIP) return "Solo or vs a friend";
 		return "Solo";
 	}
 
@@ -819,6 +820,7 @@ public final class MenuScreen extends UiScreen {
 		}
 		if (g == Games.MINES) return "Find gems, cash out any time";
 		if (g == Games.SCRATCH) return "Match three, win up to 500x";
+		if (g == Games.COINFLIP) return "Call it right, win 1.98x";
 		return "Drop balls through the pegs";
 	}
 
@@ -908,9 +910,10 @@ public final class MenuScreen extends UiScreen {
 				bx = tx;
 				bw = tw;
 			}
-			if (game == Games.BLACKJACK || game == Games.HOLDEM) {
+			if (game == Games.BLACKJACK || game == Games.HOLDEM || game == Games.COINFLIP) {
 				// played with friends: pick them in the Play tab
-				int fw = game != Games.BLACKJACK ? bw : small ? bw - 28 - 3 : (bw - 4) / 2;
+				boolean solo = game != Games.HOLDEM;
+				int fw = !solo ? bw : small ? bw - 28 - 3 : (bw - 4) / 2;
 				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
 					selectedGame = game;
 					playFilter = 0;
@@ -918,6 +921,11 @@ public final class MenuScreen extends UiScreen {
 				});
 				if (game == Games.BLACKJACK) {
 					button(g, "casinosolo", "Solo", bx, by, small ? 28 : fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+				} else if (game == Games.COINFLIP) {
+					button(g, "casinosolo:coinflip", "Solo", bx, by, small ? 28 : fw, 14, UiScreen.Style.SECONDARY, true, () -> {
+						MinigamesClient.config().notePlayed(game.id());
+						dev.minigames.mc.Mc.setScreen(new CoinflipHouseScreen());
+					});
 				}
 			} else {
 				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, 14, UiScreen.Style.PRIMARY, true, () -> {
@@ -1205,6 +1213,8 @@ public final class MenuScreen extends UiScreen {
 			RouletteScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.HOLDEM) {
 			HoldemScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
+		} else if (game == Games.COINFLIP) {
+			Coin.drawIcon(g, font, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else {
 			Theme.textCentered(g, font, game.name().substring(0, 1), cx, cy - 4, Theme.TEXT);
 		}
@@ -1496,6 +1506,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.SLOTS) return "SL";
 		if (game == Games.ROULETTE) return "RO";
 		if (game == Games.HOLDEM) return "TH";
+		if (game == Games.COINFLIP) return "CF";
 		return game.name();
 	}
 

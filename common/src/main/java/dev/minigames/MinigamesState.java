@@ -79,6 +79,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final ChipWallet wallet = new ChipWallet();
 	private final Mines mines = new Mines();
 	private final Plinko plinko = new Plinko();
+	private final Coinflip coinflip = new Coinflip();
 	private final Scratch scratch = new Scratch();
 	private final Profiles profiles = new Profiles();
 	private final Admin admin = new Admin();
@@ -175,6 +176,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** My Plinko balls (run by the relay). */
 	public Plinko plinko() {
 		return plinko;
+	}
+
+	public Coinflip coinflip() {
+		return coinflip;
 	}
 
 	/** My Mines game (run by the relay). */
@@ -433,6 +438,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		wallet.onDisconnected();
 		mines.onDisconnected();
 		plinko.onDisconnected();
+		coinflip.onDisconnected();
 		scratch.onDisconnected();
 		slots.onDisconnected();
 		roulette.onDisconnected();
@@ -647,6 +653,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				lastServerErrorAt = MinigamesClient.now();
 				mines.onError();
 				plinko.onError();
+				coinflip.onError();
 				scratch.onError();
 				slots.onError();
 			}
@@ -655,6 +662,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "chips" -> wallet.onChips(msg, this);
 			case "mines" -> mines.onMines(msg);
 			case "plinko" -> plinko.onPlinko(msg);
+			case "coinflip" -> coinflip.onCoinflip(msg);
 			case "scratch" -> scratch.onScratch(msg);
 			case "profile" -> profiles.onProfile(msg);
 			case "admin", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);

@@ -8,6 +8,7 @@ import dev.minigames.ui.BattleshipScreen;
 import dev.minigames.ui.BlackjackScreen;
 import dev.minigames.ui.BattleshipTeamScreen;
 import dev.minigames.ui.ChessScreen;
+import dev.minigames.ui.CoinflipScreen;
 import dev.minigames.ui.ColorburstScreen;
 import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.MinesScreen;
@@ -103,6 +104,15 @@ public final class Games {
 				throw new IllegalStateException("Updraft is a solo game");
 			},
 			session -> new UpdraftScreen()));
+
+	/** Casino: a friend match (one flip, wagerable); the Casino tab also has a solo flip against the house. */
+	public static final MiniGame COINFLIP = register(new MiniGame(
+			"coinflip",
+			"Coinflip",
+			"Call it, flip it, double or nothing",
+			CoinflipScreen.ACCENT,
+			CoinflipSession::new,
+			session -> new CoinflipScreen((CoinflipSession) session)));
 
 	/** Solo only, like Updraft. */
 	public static final MiniGame SNAKE = register(new MiniGame(

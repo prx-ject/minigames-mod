@@ -198,6 +198,26 @@ public final class SmokeTest {
 		shot("plinko");
 		step(() -> {
 			dev.minigames.ui.PlinkoScreen.preview = false;
+			dev.minigames.ui.CoinflipHouseScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.CoinflipHouseScreen());
+			// a few tosses from the relay, as it would send them
+			String[] tosses = {"\"side\":\"heads\",\"result\":\"heads\",\"payout\":99", "\"side\":\"heads\",\"result\":\"tails\",\"payout\":0",
+					"\"side\":\"tails\",\"result\":\"tails\",\"payout\":99"};
+			for (int i = 0; i < tosses.length; i++) {
+				MinigamesClient.state().coinflip().onCoinflip(json("{\"t\":\"coinflip\",\"seq\":" + (800 + i) + ",\"bet\":50," + tosses[i] + "}"));
+			}
+		});
+		int[] coinWait = {0};
+		STEPS.add(() -> ++coinWait[0] > 45); // let the coin land
+		shot("coinflip-house");
+		step(() -> {
+			dev.minigames.ui.CoinflipHouseScreen.preview = false;
+			String me = MinigamesState.myName();
+			Mc.setScreen(new dev.minigames.ui.CoinflipScreen(new dev.minigames.game.CoinflipSession(
+					new dev.minigames.game.GameSession.Info(Games.COINFLIP, "smoke-coinflip", me, "Steve", true))));
+		});
+		shot("coinflip-friend");
+		step(() -> {
 			dev.minigames.ui.ScratchScreen.preview = true;
 			Mc.setScreen(new dev.minigames.ui.ScratchScreen());
 			// a winning ticket (three bells), part scratched

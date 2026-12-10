@@ -107,6 +107,8 @@ const PLINKO_TABLES = {
   high: half([1100, 210, 70, 25, 8, 2, 2]),
 };
 const PLINKO_MAX_BET = 100_000;
+const COINFLIP_MAX_BET = 100_000;
+const COINFLIP_PAYOUT = 198; // hundredths: a correct call pays 1.98x (99% return)
 function half(h) { return [...h, ...h.slice(0, h.length - 1).reverse()]; }
 // Slots: 3 reels on one strip, 3 rows showing, 5 lines (3 rows and 2 diagonals). Symbols:
 // 0 berry, 1 bell, 2 coin, 3 gem, 4 star, 5 crown. Three in a line pays SLOTS_PAY3 x the line bet
@@ -1552,6 +1554,7 @@ function gameOfMsg(msg) {
     case 'invite': case 'group_invite': return typeof msg.game === 'string' ? msg.game : null;
     case 'mines_start': return 'mines';
     case 'plinko_drop': return 'plinko';
+    case 'coinflip_flip': return 'coinflip';
     case 'slots_spin': return 'slots';
     case 'roulette_join': case 'roulette_bet': return 'roulette';
     case 'scratch_buy': return 'scratch';
@@ -2344,6 +2347,23 @@ function handle(client, msg) {
         for (const c of players.values()) send(c, out);
         log(`${client.name} won ${payout} on a scratch-off`);
       }
+      break;
+    }
+
+    case 'coinflip_flip': {
+      // a solo flip against the house: the relay tosses the coin and pays a correct call
+      if (msg.side !== 'heads' && msg.side !== 'tails') return fail(client, 'Pick heads or tails');
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > COINFLIP_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.bet > e.score) return fail(client, "You don't have that many chips");
+      const result = crypto.randomInt(2) ? 'heads' : 'tails';
+      const payout = result === msg.side ? Math.floor(msg.bet * COINFLIP_PAYOUT / 100) : 0;
+      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.at = Date.now();
+      saveBoardsSoon();
+      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
+      send(client, { t: 'coinflip', seq, bet: msg.bet, side: msg.side, result, payout });
+      send(client, chipsMsg(e, refillIfBroke(e)));
       break;
     }
 

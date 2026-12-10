@@ -39,6 +39,7 @@ final class LeaderboardView {
 			wins("wins_wordweave", Games.WORDWEAVE.name(), Games.WORDWEAVE.accent()),
 			wins("wins_blackjack", "Blackjack (hands won)", Games.BLACKJACK.accent()),
 			wins("wins_colorburst", Games.COLORBURST.name(), Games.COLORBURST.accent()),
+			wins("wins_coinflip", Games.COINFLIP.name(), Games.COINFLIP.accent()),
 			new Choice(UpdraftScreen.GAME_ID, "High scores", "Updraft", "Updraft high score", Kind.BEST, UpdraftScreen.ACCENT),
 			new Choice(SnakeScreen.GAME_ID, "High scores", "Snake", "Snake high score", Kind.BEST, SnakeScreen.ACCENT),
 			new Choice(JamesTime.BOARD, "Time", "James Mode", "James Mode time", Kind.SECONDS, JAMES_ACCENT),
