@@ -2233,6 +2233,29 @@ function handle(client, msg) {
       break;
     }
 
+    case 'chips_send': {
+      // a gift to a friend who's online. The sender keeps at least the refill amount, so a broke player's
+      // free top-ups can't be passed on (and farmed with a second account).
+      const target = findPlayer(msg.to);
+      if (!target) return fail(client, `${msg.to} isn't online with the mod`);
+      if (target === client) return fail(client, "You can't send chips to yourself");
+      if (!Number.isInteger(msg.amount) || msg.amount < 1) return fail(client, 'Pick how many chips to send');
+      const from = wallet(client.name);
+      const most = Math.max(0, from.score - CHIPS_REFILL);
+      if (msg.amount > most) return fail(client, most > 0 ? `You can send up to ${most} (you keep ${CHIPS_REFILL})` : `You need over ${CHIPS_REFILL} chips to send any`);
+      const to = wallet(target.name);
+      from.score -= msg.amount;
+      to.score = Math.min(2_000_000_000, to.score + msg.amount);
+      from.at = to.at = Date.now();
+      saveBoardsSoon();
+      send(client, chipsMsg(from, false));
+      send(target, chipsMsg(to, false));
+      send(client, { t: 'chips_sent', to: target.name, amount: msg.amount });
+      send(target, { t: 'chips_gift', from: client.name, amount: msg.amount });
+      log(`${client.name} sent ${msg.amount} chips to ${target.name}`);
+      break;
+    }
+
     case 'chips': {
       // my wallet; a broke wallet is topped back up here (the player isn't mid-hand when asking)
       const e = wallet(client.name);

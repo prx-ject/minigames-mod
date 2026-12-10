@@ -28,6 +28,7 @@ public final class ProfileScreen extends UiScreen {
 
 	private final String name;
 	private final Screen back;
+	private static int sendAmount = 100;
 	private int px, py, pw, ph;
 
 	public ProfileScreen(String name, Screen back) {
@@ -132,6 +133,27 @@ public final class ProfileScreen extends UiScreen {
 				Theme.text(g, font, Theme.fit(font, last, lx + lw - 8 - nx), lx + lw - 8 - font.width(Theme.fit(font, last, lx + lw - 8 - nx)), y + 11, Theme.TEXT_FAINT);
 			}
 			y += 38;
+
+			// send chips: only to someone online, and I keep the refill amount
+			if (p != null && p.online()) {
+				dev.minigames.ChipWallet w = MinigamesClient.state().wallet();
+				int most = preview ? 2350 : w.sendable();
+				Theme.text(g, font, "SEND CHIPS", lx, y, Theme.TEXT_FAINT);
+				y += 11;
+				sendAmount = Math.max(1, Math.min(sendAmount, Math.max(1, most)));
+				int fw = 64, bw = lw - fw - 4;
+				boolean can = (preview || w.known()) && most >= 1;
+				amountField(g, "send", lx, y, fw, 16, sendAmount, Math.max(1, most), can, v -> sendAmount = Math.max(1, v));
+				String label = !can ? "Need over " + w.refill() + " chips" : armed("send") ? "Send " + sendAmount + "? Click again" : "Send " + sendAmount + " to " + name;
+				button(g, "send", Theme.fit(font, label, bw - 10), lx + fw + 4, y, bw, 16, UiScreen.Style.SUCCESS, can,
+						() -> confirmClick("send", () -> w.send(name, sendAmount)));
+				y += 24;
+				String err = MinigamesClient.state().recentError();
+				if (!err.isEmpty() && y + 10 < bottom) {
+					Theme.text(g, font, Theme.fit(font, err, lw), lx, y - 4, Theme.RED);
+					y += 8;
+				}
+			}
 		}
 
 		if (p != null && y + 22 < bottom) {

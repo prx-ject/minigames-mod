@@ -8,8 +8,8 @@ import net.minecraft.client.gui.Font;
 public final class Coin {
 	private static final int GOLD = 0xFFFFC94A, GOLD_EDGE = 0xFFB98516, GOLD_DARK = 0xFFE0A52A;
 	private static final int SILVER = 0xFFDCE2EC, SILVER_EDGE = 0xFF8A93A3, SILVER_DARK = 0xFFB9C1CE;
-	/** Half-turns a toss makes before it lands. */
-	private static final int HALF_TURNS = 10;
+	/** Half-turns a toss makes before it lands (fast all the way, so the face can't be read early). */
+	private static final int HALF_TURNS = 26;
 
 	private Coin() {
 	}
@@ -45,7 +45,8 @@ public final class Coin {
 	 */
 	public static float drawToss(Gfx g, Font font, float cx, float cy, int r, int face, long t, float hopHeight) {
 		float p = Theme.clamp(t / (float) CoinflipSession.FLIP_MS);
-		float eased = Theme.easeOut(p);
+		// full speed for 80% of the toss, then a short slow-down into the landing (slope matches at 0.8)
+		float eased = p <= 0.8f ? p / 0.9f : 0.8f / 0.9f + (p - 0.8f) / 0.9f - (p - 0.8f) * (p - 0.8f) / 0.36f;
 		// end on an even number of half-turns for heads (it starts heads up), odd for tails
 		int turns = HALF_TURNS + (face == CoinflipSession.TAILS ? 1 : 0);
 		double angle = eased * turns * Math.PI;

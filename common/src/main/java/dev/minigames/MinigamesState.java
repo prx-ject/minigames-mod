@@ -660,6 +660,16 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
 			case "high_score" -> leaderboards.onHighScore(msg, this);
 			case "chips" -> wallet.onChips(msg, this);
+			case "chips_sent" -> {
+				notice("Chips sent", "You sent " + str(msg, "amount") + " chips to " + str(msg, "to"), 0xFFFFD770);
+				Sounds.invite();
+			}
+			case "chips_gift" -> {
+				String text = str(msg, "from") + " sent you " + str(msg, "amount") + " chips";
+				notice("Chips received", text, 0xFFFFD770);
+				MinigamesClient.chat(text);
+				Sounds.invite();
+			}
 			case "mines" -> mines.onMines(msg);
 			case "plinko" -> plinko.onPlinko(msg);
 			case "coinflip" -> coinflip.onCoinflip(msg);

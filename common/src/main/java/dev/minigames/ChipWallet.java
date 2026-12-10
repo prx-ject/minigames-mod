@@ -60,6 +60,21 @@ public final class ChipWallet {
 		MinigamesClient.connection().send(m);
 	}
 
+	/** Gives chips to a friend who's online; the relay answers with chips_sent (or an error). */
+	public void send(String to, int amount) {
+		if (!known() || amount < 1) return;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "chips_send");
+		m.addProperty("to", to);
+		m.addProperty("amount", amount);
+		MinigamesClient.connection().send(m);
+	}
+
+	/** The most I can give away: the relay makes me keep the refill amount. */
+	public int sendable() {
+		return Math.max(0, chips - refill);
+	}
+
 	void onConnected() {
 		chips = -1;
 		request();
