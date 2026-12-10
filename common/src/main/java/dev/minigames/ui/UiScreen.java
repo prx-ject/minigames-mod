@@ -380,15 +380,25 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	}
 
 	/** Keys while typing an amount: digits, K (thousands), Backspace, Enter, Esc. Everything else is swallowed. */
+	// Minecraft's own key constants: 26.3 reads keys through SDL, so its codes differ from GLFW's (1.20.1).
+	private static final int[] DIGIT_KEYS = {InputConstants.KEY_0, InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3,
+			InputConstants.KEY_4, InputConstants.KEY_5, InputConstants.KEY_6, InputConstants.KEY_7, InputConstants.KEY_8, InputConstants.KEY_9};
+	private static final int[] NUMPAD_KEYS = {InputConstants.KEY_NUMPAD0, InputConstants.KEY_NUMPAD1, InputConstants.KEY_NUMPAD2,
+			InputConstants.KEY_NUMPAD3, InputConstants.KEY_NUMPAD4, InputConstants.KEY_NUMPAD5, InputConstants.KEY_NUMPAD6,
+			InputConstants.KEY_NUMPAD7, InputConstants.KEY_NUMPAD8, InputConstants.KEY_NUMPAD9};
+
 	private boolean onAmountKey(int key) {
-		// GLFW key codes: 0-9 = 48-57, keypad 0-9 = 320-329, K = 75, Backspace 259, Enter 257, keypad Enter 335, Esc 256
-		if (key >= 48 && key <= 57) appendDigits(String.valueOf((char) ('0' + key - 48)));
-		else if (key >= 320 && key <= 329) appendDigits(String.valueOf((char) ('0' + key - 320)));
-		else if (key == 75) appendDigits(amountText.length() == 0 ? "1000" : "000");
-		else if (key == 259) {
+		for (int d = 0; d < 10; d++) {
+			if (key == DIGIT_KEYS[d] || key == NUMPAD_KEYS[d]) {
+				appendDigits(String.valueOf((char) ('0' + d)));
+				return true;
+			}
+		}
+		if (key == InputConstants.KEY_K) appendDigits(amountText.length() == 0 ? "1000" : "000");
+		else if (key == InputConstants.KEY_BACKSPACE) {
 			if (amountText.length() > 0) amountText.setLength(amountText.length() - 1);
-		} else if (key == 257 || key == 335) commitAmount();
-		else if (key == 256) cancelAmount();
+		} else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) commitAmount();
+		else if (key == InputConstants.KEY_ESCAPE) cancelAmount();
 		return true;
 	}
 
