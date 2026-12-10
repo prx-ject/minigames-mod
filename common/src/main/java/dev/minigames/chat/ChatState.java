@@ -309,9 +309,10 @@ public final class ChatState {
 		MinigamesConfig cfg = MinigamesClient.config();
 		// mirrored into Minecraft's chat; my own lines come back from the relay once, so they show once
 		if (cfg.mirrorChat || (mine && (m.win() || dev.minigames.ChatSwitch.sentRecently()))) dev.minigames.ChatSwitch.mirror(m, mine);
+		boolean seen = visible();
+		if (m.gif() != null && !seen) dev.minigames.ui.GifHud.push(m.from(), m.gif());
 		if (mine) return;
 		boolean mention = mentionsMe(m.text());
-		boolean seen = visible();
 		if (!seen) unread++;
 		if (mention) ding();
 		if (!seen && cfg.chatNotifications) {

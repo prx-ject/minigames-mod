@@ -27,6 +27,7 @@ public final class Entry implements ClientModInitializer {
 
 		HudElementRegistry.addLast(id("pinned"), (g, delta) -> Overlay.render(Gfx.of(g)));
 		HudElementRegistry.addLast(id("notices"), (g, delta) -> NoticeHud.render(Gfx.of(g)));
+		HudElementRegistry.addLast(id("gifs"), (g, delta) -> dev.minigames.ui.GifHud.render(Gfx.of(g)));
 		ChatSwitch.init();
 		// "/show [message]": show the held item in Minigames chat (a client command, so it works in any chat mode)
 		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(

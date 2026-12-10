@@ -198,9 +198,15 @@ public final class GifCache {
 
 	/** Frees every GIF texture (the menu closed). Downloads still running are dropped when they finish. */
 	public static void clear() {
-		for (Entry e : ENTRIES.values()) kill(e);
-		ENTRIES.clear();
-		usedBytes = 0;
+		// the GIF playing on the HUD stays (see GifHud)
+		String keep = dev.minigames.ui.GifHud.currentUrl();
+		var it = ENTRIES.values().iterator();
+		while (it.hasNext()) {
+			Entry e = it.next();
+			if (!e.preview && e.url.equals(keep)) continue;
+			kill(e);
+			it.remove();
+		}
 	}
 
 	private static void kill(Entry e) {

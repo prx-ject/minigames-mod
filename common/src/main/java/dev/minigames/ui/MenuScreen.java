@@ -1618,6 +1618,8 @@ public final class MenuScreen extends UiScreen {
 				cfg.chatNotifications, rx, y, rw, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
 		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
 				cfg.playGifs, rx, y, rw, 1, true, () -> cfg.playGifs = !cfg.playGifs);
+		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Minigames chat play for a few seconds in the top left, so you don't need the menu open.",
+				cfg.gifsOnScreen, rx, y, rw, 1, true, () -> cfg.gifsOnScreen = !cfg.gifsOnScreen);
 		y += drawSounds(g, cfg, rx, y, rw);
 		y += drawThemes(g, cfg, rx, y, rw);
 		g.disableScissor();

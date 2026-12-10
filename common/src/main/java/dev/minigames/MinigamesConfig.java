@@ -108,6 +108,8 @@ public final class MinigamesConfig {
 	public boolean chatNotifications = true;
 	/** Chat: GIFs animate (off shows their first frame). */
 	public boolean playGifs = true;
+	/** Chat: GIFs sent to Minigames chat play for a few seconds in the top left while the Chat tab isn't open. */
+	public boolean gifsOnScreen = true;
 	/** Board picked in the Scoreboard tab's Leaderboard dropdown, such as wins_all or james_time. */
 	public String leaderboard = "wins_all";
 	/** Game ids played most recently first (the Play tab's "Recently played" row), at most 3. */
