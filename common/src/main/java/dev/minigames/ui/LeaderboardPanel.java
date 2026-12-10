@@ -57,6 +57,12 @@ public final class LeaderboardPanel {
 	/** The rows with each value written by fmt (for example a time) and my row tinted with accent. */
 	public static int rows(Gfx g, Font font, Leaderboards.Board b, int x, int y, int w, int top, int rowH, boolean showWhen,
 			IntFunction<String> fmt, int accent) {
+		return rows(g, font, b, x, y, w, top, rowH, showWhen, fmt, accent, null);
+	}
+
+	/** Same, and with a screen given, clicking a row opens that player's profile card. */
+	public static int rows(Gfx g, Font font, Leaderboards.Board b, int x, int y, int w, int top, int rowH, boolean showWhen,
+			IntFunction<String> fmt, int accent, UiScreen clicks) {
 		if (b == null || top <= 0) return 0;
 		String me = MinigamesState.myName();
 		List<Leaderboards.Entry> entries = b.entries();
@@ -81,6 +87,10 @@ public final class LeaderboardPanel {
 		for (int i = 0; i < shown; i++) {
 			Leaderboards.Entry e = entries.get(i);
 			row(g, font, e.rank(), e.name(), fmt.apply(e.score()), e.at(), x, y + i * rowH + textDy, w, showWhen, e.name().equalsIgnoreCase(me));
+			if (clicks != null) {
+				String who = e.name();
+				clicks.clickable(x - 2, y + i * rowH, w + 4, rowH, () -> ProfileScreen.open(who));
+			}
 		}
 		int h = shown * rowH;
 		if (extra) {

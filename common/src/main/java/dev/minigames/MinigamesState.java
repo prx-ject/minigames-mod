@@ -80,6 +80,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Mines mines = new Mines();
 	private final Plinko plinko = new Plinko();
 	private final Scratch scratch = new Scratch();
+	private final Profiles profiles = new Profiles();
 	private final Slots slots = new Slots();
 	private final Roulette roulette = new Roulette();
 	private final dev.minigames.chat.ChatState chat = new dev.minigames.chat.ChatState();
@@ -154,6 +155,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 	/** My Slots spins and the shared jackpot (run by the relay). */
 	public Slots slots() {
 		return slots;
+	}
+
+	/** Profile cards (asked of the relay as they open). */
+	public Profiles profiles() {
+		return profiles;
 	}
 
 	/** My scratch-off ticket (printed by the relay). */
@@ -642,6 +648,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "mines" -> mines.onMines(msg);
 			case "plinko" -> plinko.onPlinko(msg);
 			case "scratch" -> scratch.onScratch(msg);
+			case "profile" -> profiles.onProfile(msg);
 			case "slots" -> slots.onSpin(msg);
 			case "slots_info" -> slots.onInfo(msg);
 			case "roulette" -> roulette.onRoulette(msg);

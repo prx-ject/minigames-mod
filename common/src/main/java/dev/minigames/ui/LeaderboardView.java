@@ -149,7 +149,7 @@ final class LeaderboardView {
 				Theme.text(g, font, label, tx + tw - font.width(label), ty, Theme.TEXT_FAINT);
 				int rowsY = ty + 12;
 				int top = Math.max(1, Math.min(c.kind() == Kind.CHIPS ? 5 : 10, (bottom - rowsY - ROW_H - 3) / ROW_H));
-				LeaderboardPanel.rows(g, font, b, tx, rowsY, tw, top, ROW_H, c.kind() == Kind.BEST, format(c), c.accent());
+				LeaderboardPanel.rows(g, font, b, tx, rowsY, tw, top, ROW_H, c.kind() == Kind.BEST, format(c), c.accent(), open ? null : screen);
 			}
 		}
 	}

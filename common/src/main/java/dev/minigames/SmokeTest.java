@@ -71,6 +71,23 @@ public final class SmokeTest {
 		step(() -> menu.showTab(1));
 		shot("menu-casino");
 		step(() -> {
+			// a wagered invite waiting, and the bet picker under Friends
+			MinigamesClient.state().onMessage(json("{\"t\":\"invite\",\"id\":\"w1\",\"from\":\"Steve\",\"game\":\"chess\",\"wager\":250}"));
+			menu.showTab(0);
+		});
+		shot("menu-wager");
+		step(() -> {
+			dev.minigames.ui.ProfileScreen.preview = true;
+			MinigamesClient.state().profiles().onProfile(json("{\"t\":\"profile\",\"name\":\"Mira\",\"known\":true,\"online\":true,"
+					+ "\"playing\":\"chess\",\"chips\":8920,\"chipsRank\":1,\"totalWins\":57,\"favourite\":\"chess\",\"jamesTime\":754,"
+					+ "\"wins\":{\"chess\":21,\"connect4\":14,\"tictactoe\":9,\"battleship_team\":6,\"wordweave\":5,\"rps\":2},"
+					+ "\"bests\":{\"updraft\":48,\"snake\":112},\"plays\":{\"chess\":40}}"));
+			Mc.setScreen(new dev.minigames.ui.ProfileScreen("Mira", menu));
+		});
+		shot("profile");
+		step(() -> {
+			dev.minigames.ui.ProfileScreen.preview = false;
+			Mc.setScreen(menu);
 			MenuScreen.previewOnline = false;
 			MinigamesClient.state().onMessage(json("{\"t\":\"online\",\"players\":[]}"));
 		});
@@ -85,6 +102,14 @@ public final class SmokeTest {
 		step(() -> menu.showTab(5));
 		shot("menu-settings");
 		game(Games.TIC_TAC_TOE, "tictactoe");
+		step(() -> {
+			// how a wagered round looks: the pot above the board
+			if (Mc.screen() instanceof dev.minigames.ui.GameScreenBase gs) {
+				gs.session().setWager(250);
+				gs.session().onWager(json("{\"t\":\"wager\",\"id\":\"x\",\"round\":1,\"amount\":250,\"pot\":500,\"state\":\"live\"}"));
+			}
+		});
+		shot("tictactoe-wager");
 		game(Games.CONNECT_4, "connect4");
 		game(Games.ROCK_PAPER_SCISSORS, "rps");
 		game(Games.BLACKJACK, "blackjack");

@@ -524,9 +524,9 @@ final class ChatPanel {
 				Theme.text(g, font, name, left, by + 2, nameHov ? Theme.lerp(nc, 0xFFFFFFFF, 0.4f) : nc);
 				if (nameHov) {
 					g.fill(left, by + 11, left + nw, by + 12, Theme.alpha(nc, 0.7f));
-					screen.hint("Click to send " + name + " a direct message");
+					screen.hint("Click to see " + name + "'s profile");
 				}
-				if (!b.mine && mouseInList) clickRect(left - 1, by + 1, nw + 2, 10, () -> dmPrefill(name));
+				if (!b.mine && mouseInList) clickRect(left - 1, by + 1, nw + 2, 10, () -> ProfileScreen.open(name));
 				int lx = left + nw + 4;
 				if (b.m.dm()) {
 					String label = b.mine ? "→ " + b.m.to() : "→ you";
@@ -759,8 +759,8 @@ final class ChatPanel {
 				Theme.dot(g, colX + 10, ry + 4, 2, nc);
 				Theme.text(g, font, Theme.fit(font, p.name(), colW - 24), colX + 16, ry, Theme.lerp(Theme.TEXT, nc, hv * 0.5f));
 				String name = p.name();
-				screen.clickable(colX + 3, ry - 2, colW - 6, rowH, () -> dmPrefill(name));
-				if (hov) screen.hint("Message " + name + " directly");
+				screen.clickable(colX + 3, ry - 2, colW - 6, rowH, () -> ProfileScreen.open(name));
+				if (hov) screen.hint("See " + name + "'s profile");
 				ry += rowH;
 				shown++;
 			}

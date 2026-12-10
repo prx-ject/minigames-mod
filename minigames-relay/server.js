@@ -18,6 +18,8 @@
 // Roulette (roulette_join / _bet / _clear / _leave): one shared table, everyone bets on the same spin.
 // Scratch-offs (scratch_buy): the relay prints the ticket (and pays it) the moment it's bought.
 // Texas Hold'em ('holdem' matches, holdem_act): the relay deals and runs the table; stacks come from wallets.
+// Profiles ('profile' {name}): one player's chips, wins per game, best scores and most-played game, all
+// from the leaderboards (plays_<game> boards count matches started).
 // Friend wagers: an invite can carry a wager (chips, or "all" = the most every player can cover). The relay
 // holds everyone's stake during each round, then pays the pot to the winner(s) only when the players' games
 // agree on who won ('outcome'); a draw or a disagreement gives the stakes back. Leaving mid-round counts as
@@ -841,6 +843,54 @@ function startChips(seated) {
   return out;
 }
 
+// ---------- profiles ----------
+/** Everything the relay knows about one player, for their profile card. */
+function profileOf(name) {
+  const key = name.toLowerCase();
+  let display = name;
+  let known = false;
+  const wins = {}, bests = {}, plays = {};
+  let chips = null, chipsRank = null, jamesTime = 0;
+  for (const [board, m] of boards) {
+    const e = m.get(key);
+    if (!e) continue;
+    known = true;
+    display = e.name;
+    if (board === CHIPS_BOARD) {
+      chips = e.score;
+      chipsRank = ranked(board).findIndex(x => x.name.toLowerCase() === key) + 1;
+    } else if (board.startsWith('wins_')) {
+      if (board !== 'wins_all') wins[board.slice(5)] = e.score;
+    } else if (board.startsWith('plays_')) {
+      plays[board.slice(6)] = e.score;
+    } else if (board === 'james_time') {
+      jamesTime = e.score;
+    } else {
+      bests[board] = e.score;
+    }
+  }
+  const top = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
+  const fav = top(plays) || top(wins);
+  const online = findPlayer(name);
+  let playing = null;
+  if (online) {
+    for (const id of online.sessions) {
+      const sn = sessions.get(id);
+      if (sn && !sn.ai) { playing = sn.game; break; }
+    }
+  }
+  const totalWins = Object.values(wins).reduce((a, b) => a + b, 0);
+  return {
+    t: 'profile', name: online ? online.name : display, known: known || !!online, online: !!online, playing,
+    chips, chipsRank, wins, totalWins, bests, plays, favourite: fav ? fav[0].replace(/_team$/, '') : null, jamesTime,
+  };
+}
+
+/** Counts a match started, per player and game (for "favourite game" on profiles). */
+function countPlays(session) {
+  for (const n of session.names) addToBoard('plays_' + session.game, n, 1);
+}
+
 // ---------- friend wagers ----------
 /** A wager from an invite: a whole number of chips (at least the minimum bet), or 'all'. null: none. */
 function parseWager(v) {
@@ -1533,6 +1583,7 @@ function handle(client, msg) {
       // Random first player, decided by the relay so both sides agree.
       const first = pair[crypto.randomInt(2)].name;
       const session = newSession(id, inv.game, pair, first, false);
+      countPlays(session);
       if (CHIP_GAMES.has(inv.game)) session.chips = startChips(pair);
       sessions.set(id, session);
       pair.forEach(p => p.sessions.add(id));
@@ -1637,6 +1688,7 @@ function handle(client, msg) {
       const id = newId();
       const names = seated.map(p => p.name);
       const session = newSession(id, lobby.game, seated, names[0], true);
+      countPlays(session);
       if (CHIP_GAMES.has(lobby.game)) session.chips = startChips(seated);
       sessions.set(id, session);
       for (const p of seated) {
@@ -2063,6 +2115,12 @@ function handle(client, msg) {
     case 'unspectate':
       stopSpectating(client, msg.id);
       break;
+
+    case 'profile': {
+      if (typeof msg.name !== 'string' || !NAME_RE.test(msg.name)) return fail(client, 'Bad name');
+      send(client, profileOf(msg.name));
+      break;
+    }
 
     case 'outcome': {
       // who won this round of a wagered match, as this player's game saw it

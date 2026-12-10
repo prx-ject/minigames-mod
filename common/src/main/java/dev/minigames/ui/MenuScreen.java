@@ -121,6 +121,10 @@ public final class MenuScreen extends UiScreen {
 		for (EditBox box : chatPanel.init(px + 16, py + 48, pw - 32, ph - 48 - 12)) addRenderableWidget(box);
 		updateWidgets();
 		if (chatTab && !settings) chatPanel.focusInput();
+		if (pendingDm != null && chatTab) {
+			chatPanel.dmPrefill(pendingDm);
+			pendingDm = null;
+		}
 	}
 
 	@Override
@@ -318,6 +322,10 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, Theme.fit(font, p.name(), bx - x - 30), x + 26, y + h / 2 - 4, Theme.TEXT);
 
 		if (!inClip) return;
+		// the avatar and name open their profile card
+		String who = p.name();
+		clickable(x, y, Math.max(20, bx - x - 4), h, () -> ProfileScreen.open(who));
+		if (isHovered(x, y, Math.max(20, bx - x - 4), h)) hoverHint = "See " + who + "'s profile";
 		if (Games.isSolo(selectedGame)) return; // nothing to invite to
 		if (out != null) {
 			long secs = Math.max(0, 60 - (MinigamesClient.now() - out.sentAt()) / 1000);
@@ -907,6 +915,9 @@ public final class MenuScreen extends UiScreen {
 			String sc = String.valueOf(e.score());
 			Theme.text(g, font, Theme.fit(font, e.name(), rw - 20 - font.width(sc) - 6), rx + 16, ly, Theme.TEXT);
 			Theme.text(g, font, sc, rx + rw - 2 - font.width(sc), ly, gold);
+			String who = e.name();
+			clickable(rx - 2, ty, rw + 2, rowH, () -> ProfileScreen.open(who));
+			if (isHovered(rx - 2, ty, rw + 2, rowH)) hoverHint = "See " + who + "'s profile";
 			ty += rowH + 2;
 		}
 		if (b.youRank() > 5) {
@@ -1206,6 +1217,16 @@ public final class MenuScreen extends UiScreen {
 			Theme.textCentered(g, font, n, bx + bw / 2 + 1, by + 1, 0xFFFFFFFF);
 		}
 		return total;
+	}
+
+	private String pendingDm;
+
+	/** Opens on the Chat tab with "/msg name " typed (from a profile card). Call before the screen is shown. */
+	public void openDm(String name) {
+		casinoTab = watch = scoreboard = false;
+		chatTab = true;
+		tabAnim = CHAT_TAB;
+		pendingDm = name;
 	}
 
 	/** Opens a tab right away (0 Play, 1 Casino, 2 Watch, 3 Scores, 4 Chat, 5 Settings). Used by the screenshot check. */
