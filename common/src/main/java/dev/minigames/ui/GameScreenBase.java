@@ -95,7 +95,11 @@ public abstract class GameScreenBase extends UiScreen {
 		int bx = r[0] + 6;
 		int by = r[1] - bh - 4;
 		if (by < 2) by = r[1] + r[3] + 4;
-		if (by + bh > height) return;
+		if (by + bh > height) {
+			// no room outside the panel (short windows): the middle of the header row, between title and Leave
+			bx = r[0] + (r[2] - bw) / 2;
+			by = r[1] + 13;
+		}
 		Theme.beginBatch();
 		Theme.card(g, bx, by, bw, bh, bh / 2, Theme.PANEL, Theme.lerp(Theme.PANEL_EDGE, accent, 0.6f));
 		// a little chip
