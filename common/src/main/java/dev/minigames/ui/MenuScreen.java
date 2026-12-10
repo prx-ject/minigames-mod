@@ -1526,7 +1526,7 @@ public final class MenuScreen extends UiScreen {
 		UiScreen.Style bs;
 		Runnable act;
 		if (phase == Updater.Phase.READY) {
-			bl = "Restart now";
+			bl = Updater.canRelaunch() ? "Restart now" : "Close to update";
 			bs = UiScreen.Style.SUCCESS;
 			act = Updater::restartNow;
 		} else if (phase != Updater.Phase.NONE) {

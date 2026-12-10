@@ -57,6 +57,10 @@ public final class Updater {
 	/** The downloaded update waiting to be installed, and the jar it replaces. */
 	private static volatile Path pending, oldJar;
 	private static volatile String pendingVersion;
+	/** Set by "Restart now": start Minecraft again once the new jar is in place. */
+	private static volatile boolean relaunch;
+	/** Windows only: this game's full command line, read while it's still running (null = unknown). */
+	private static volatile String windowsCommandLine;
 	/** The newer release the last check found, or null. */
 	private static volatile Release available;
 	private static volatile long bytesDone, bytesTotal;
@@ -340,8 +344,47 @@ public final class Updater {
 	/** Closes Minecraft the normal way; the shutdown hook then installs the downloaded jar. */
 	public static void restartNow() {
 		if (pending == null) return;
-		MinigamesClient.LOGGER.info("Minigames updater: closing Minecraft to install {}", pendingVersion);
+		relaunch = canRelaunch();
+		if (relaunch && isWindows() && windowsCommandLine == null) windowsCommandLine = readWindowsCommandLine();
+		MinigamesClient.LOGGER.info("Minigames updater: closing Minecraft to install {}{}", pendingVersion, relaunch ? " and start it again" : "");
 		Minecraft.getInstance().stop();
+	}
+
+	/**
+	 * True if this game can be started again with its own command line. Prism and MultiMC feed their
+	 * launch settings through a pipe instead, so a copy started by us would never get going.
+	 */
+	public static boolean canRelaunch() {
+		Boolean c = canRelaunch;
+		if (c == null) {
+			String main = System.getProperty("sun.java.command", "");
+			c = !(main.startsWith("org.prismlauncher.") || main.startsWith("org.multimc."))
+					&& (isWindows() || ProcessHandle.current().info().arguments().isPresent());
+			canRelaunch = c;
+		}
+		return c;
+	}
+
+	private static volatile Boolean canRelaunch;
+
+	private static boolean isWindows() {
+		return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+	}
+
+	/** Asks Windows for this process's command line (Java can't read it there). Null if that fails. */
+	private static String readWindowsCommandLine() {
+		try {
+			String ps = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-CimInstance Win32_Process -Filter 'ProcessId=" + ProcessHandle.current().pid()
+					+ "').CommandLine";
+			Process p = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", ps).redirectErrorStream(false).start();
+			p.getOutputStream().close();
+			String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+			if (!p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) p.destroy();
+			return out.isEmpty() ? null : out;
+		} catch (Exception e) {
+			MinigamesClient.LOGGER.warn("Minigames updater: couldn't read the game's command line, so it won't reopen by itself: {}", e.toString());
+			return null;
+		}
 	}
 
 	/** Deletes old .pending files and picks up a newer one whose install didn't happen. */
@@ -382,6 +425,12 @@ public final class Updater {
 		}
 		if (announce) {
 			String text = "Minigames " + version + " downloaded. It installs when you close Minecraft.";
+			if (isWindows() && canRelaunch()) {
+				// read it now, while nothing is waiting on it (it takes a moment)
+				Thread t = new Thread(() -> windowsCommandLine = readWindowsCommandLine(), "Minigames relaunch prep");
+				t.setDaemon(true);
+				t.start();
+			}
 			MinigamesClient.LOGGER.info("Minigames updater: {}", text);
 			Minecraft.getInstance().execute(() -> {
 				// the prompt says it itself
@@ -399,17 +448,36 @@ public final class Updater {
 		String finalName = from.getFileName().toString();
 		finalName = finalName.substring(0, finalName.length() - PENDING.length());
 		long pid = ProcessHandle.current().pid();
+		String dir = System.getProperty("user.dir", ".");
 		try {
 			ProcessBuilder pb;
-			if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+			if (isWindows()) {
 				String script = "Wait-Process -Id " + pid + " -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500; "
 						+ "Remove-Item -LiteralPath " + psQuote(old.toString()) + " -Force; "
 						+ "Rename-Item -LiteralPath " + psQuote(from.toString()) + " -NewName " + psQuote(finalName);
+				String cl = windowsCommandLine;
+				if (relaunch && cl != null) {
+					// the command line can be longer than an encoded command allows, so it goes in a file
+					Path f = Files.createTempFile("minigames-relaunch", ".txt");
+					Files.writeString(f, cl, StandardCharsets.UTF_8);
+					script += "; $cl = (Get-Content -Raw -Encoding UTF8 -LiteralPath " + psQuote(f.toString()) + ").Trim(); "
+							+ "Remove-Item -LiteralPath " + psQuote(f.toString()) + " -Force; "
+							+ "if ($cl.StartsWith('\"')) { $i = $cl.IndexOf('\"', 1); $exe = $cl.Substring(1, $i - 1); $rest = $cl.Substring($i + 1).Trim() } "
+							+ "else { $i = $cl.IndexOf(' '); if ($i -lt 0) { $exe = $cl; $rest = '' } else { $exe = $cl.Substring(0, $i); $rest = $cl.Substring($i + 1).Trim() } }; "
+							+ "if ($rest) { Start-Process -FilePath $exe -ArgumentList $rest -WorkingDirectory " + psQuote(dir) + " } "
+							+ "else { Start-Process -FilePath $exe -WorkingDirectory " + psQuote(dir) + " }";
+				}
 				String encoded = java.util.Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
 				pb = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded);
 			} else {
 				String script = "while kill -0 " + pid + " 2>/dev/null; do sleep 0.5; done; rm -f " + shQuote(old.toString()) + "; mv "
 						+ shQuote(from.toString()) + " " + shQuote(from.resolveSibling(finalName).toString());
+				ProcessHandle.Info info = ProcessHandle.current().info();
+				if (relaunch && info.command().isPresent() && info.arguments().isPresent()) {
+					StringBuilder cmd = new StringBuilder(shQuote(info.command().get()));
+					for (String a : info.arguments().get()) cmd.append(' ').append(shQuote(a));
+					script += "; cd " + shQuote(dir) + " && nohup " + cmd + " >/dev/null 2>&1 &";
+				}
 				pb = new ProcessBuilder("sh", "-c", script);
 			}
 			pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);

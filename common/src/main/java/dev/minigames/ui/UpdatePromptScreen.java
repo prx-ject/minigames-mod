@@ -154,7 +154,7 @@ public final class UpdatePromptScreen extends UiScreen {
 			}
 			case READY -> {
 				button(g, "later", "Later", x, y, bw, 20, Style.SECONDARY, true, this::onClose);
-				button(g, "restart", "Restart now", rightX, y, bw, 20, Style.SUCCESS, true, Updater::restartNow);
+				button(g, "restart", Updater.canRelaunch() ? "Restart now" : "Close to update", rightX, y, bw, 20, Style.SUCCESS, true, Updater::restartNow);
 			}
 			default -> button(g, "later", "Close", x, y, inner, 20, Style.SECONDARY, true, this::onClose);
 		}
