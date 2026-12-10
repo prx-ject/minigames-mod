@@ -304,8 +304,8 @@ public final class SmokeTest {
 			MinigamesClient.LOGGER.info("Minigames smoke test: potato mode {} -> {} chunks, {} fps", before, Mc.renderDistance(), Mc.framerateLimit());
 		});
 		step(() -> {
-			Pranks.stopAll();
 			Pranks.holdGhost = false;
+			Pranks.stopAll();
 			MinigamesClient.LOGGER.info("Minigames smoke test: pranks stopped, {} chunks, {} fps, ghost {}", Mc.renderDistance(), Mc.framerateLimit(),
 					dev.minigames.mc.Ghost.exists() ? "STILL THERE" : "gone");
 		});
