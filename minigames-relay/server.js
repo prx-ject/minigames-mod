@@ -1122,7 +1122,7 @@ let chatSaveTimer = null;
 function loadChat() {
   try {
     const data = JSON.parse(fs.readFileSync(CHAT_FILE, 'utf8'));
-    if (Array.isArray(data)) chatLog = data.filter(m => m && (typeof m.text === 'string' || m.gif || m.item)).slice(-CHAT_HISTORY);
+    if (Array.isArray(data)) chatLog = data.filter(m => m && (typeof m.text === 'string' || m.gif || m.item || m.image)).slice(-CHAT_HISTORY);
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CHAT_FILE}: ${e.message}`);
   }
@@ -1145,6 +1145,21 @@ function saveChatNow() {
 }
 
 /** Strips control and Minecraft formatting characters, trims and caps the length. */
+// pictures players can link in chat: direct https links on these big image hosts only, so a link
+// can't be used to collect players' IP addresses
+const IMAGE_HOSTS = ['i.imgur.com', 'cdn.discordapp.com', 'media.discordapp.net'];
+const IMAGE_HOST_SUFFIXES = ['.tenor.com', '.giphy.com', '.klipy.com'];
+function imageLink(url) {
+  if (typeof url !== 'string' || url.length > 600) return null;
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return null;
+  const host = u.hostname.toLowerCase();
+  if (!IMAGE_HOSTS.includes(host) && !IMAGE_HOST_SUFFIXES.some(s => host.endsWith(s))) return null;
+  if (!/\.(gif|png|jpe?g)$/i.test(u.pathname)) return null;
+  return u.toString();
+}
+
 function cleanChat(text) {
   if (typeof text !== 'string') return '';
   // eslint-disable-next-line no-control-regex
@@ -1861,13 +1876,20 @@ function handle(client, msg) {
         gif = gifMedia.get(String(msg.gif));
         if (!gif) return fail(client, 'That GIF expired, pick it again');
       }
-      if (!text && !gif && !item) return;
+      let image = null;
+      if (msg.image !== undefined) {
+        image = imageLink(msg.image);
+        if (!image) return fail(client, 'Image links work from Imgur, Discord, Tenor, Giphy or Klipy (a direct link to the picture)');
+      }
+      if (!text && !gif && !item && !image) return;
       const mute = activeMark('mutes', client.name);
       if (mute) return fail(client, `You're muted in Minigames chat ${untilText(mute.until)}`);
       if (!chatAllowed(client)) return fail(client, "You're sending messages too fast");
       const out = { t: 'chat', id: newId(), from: client.name, at: Date.now() };
       if (text) out.text = text;
+      else if (image && [...image].length <= CHAT_MAX_LEN) out.text = image; // older mods show the link
       if (gif) out.gif = gif;
+      if (image) out.image = image;
       if (item) out.item = item;
       if (msg.to !== undefined) {
         const target = findPlayer(msg.to);

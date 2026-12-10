@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Set;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,7 +36,7 @@ import dev.minigames.mc.Gfx;
 public final class GifCache {
 	public enum Phase { LOADING, READY, FAILED }
 
-	private static final int FULL_MAX_BYTES = 4 * 1024 * 1024;
+	private static final int FULL_MAX_BYTES = 8 * 1024 * 1024;
 	private static final int PREVIEW_MAX_BYTES = 1024 * 1024;
 	private static final int MAX_FRAMES = 120;
 	private static final int FULL_MAX_PX = 200;
@@ -107,6 +108,27 @@ public final class GifCache {
 	private GifCache() {
 	}
 
+	/** Hosts players may link pictures from in chat (besides Klipy); big sites only, so links can't collect IPs. */
+	private static final Set<String> IMAGE_HOSTS = Set.of("i.imgur.com", "cdn.discordapp.com", "media.discordapp.net");
+	private static final String[] IMAGE_HOST_SUFFIXES = {".tenor.com", ".giphy.com", ".klipy.com"};
+
+	/** A direct https link to a .gif, .png or .jpg on one of the image hosts above. */
+	public static boolean imageLinkAllowed(String url) {
+		if (url == null || url.isEmpty() || url.length() > 600) return false;
+		try {
+			URI u = new URI(url);
+			String host = u.getHost(), path = u.getPath();
+			if (!"https".equalsIgnoreCase(u.getScheme()) || host == null || path == null || u.getRawUserInfo() != null) return false;
+			if (u.getPort() != -1 && u.getPort() != 443) return false;
+			host = host.toLowerCase(Locale.ROOT);
+			boolean ok = IMAGE_HOSTS.contains(host) || allowedUrl(url);
+			for (String s : IMAGE_HOST_SUFFIXES) ok |= host.endsWith(s);
+			return ok && path.toLowerCase(Locale.ROOT).matches(".*\\.(gif|png|jpe?g)");
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
 	/** Only https links on klipy.com or its subdomains, with no login part or odd port. */
 	public static boolean allowedUrl(String url) {
 		if (url == null || url.isEmpty() || url.length() > 2048) return false;
@@ -129,7 +151,7 @@ public final class GifCache {
 		if (e == null) {
 			e = new Entry(media.url(), preview);
 			ENTRIES.put(key, e);
-			if (!allowedUrl(media.url())) {
+			if (!allowedUrl(media.url()) && !imageLinkAllowed(media.url())) {
 				e.phase = Phase.FAILED;
 			} else {
 				Entry job = e;
@@ -322,7 +344,7 @@ public final class GifCache {
 		HttpRequest req = HttpRequest.newBuilder(URI.create(url))
 				.timeout(Duration.ofSeconds(12))
 				.header("User-Agent", "Minigames-mod")
-				.header("Accept", "image/gif")
+				.header("Accept", "image/gif, image/png, image/jpeg")
 				.GET().build();
 		HttpResponse<InputStream> res = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
 		InputStream body = res.body();

@@ -41,6 +41,8 @@ public final class GifDecoder {
 	}
 
 	public static Result decode(byte[] data, int maxFrames, int maxSize) throws IOException {
+		boolean gif = data.length >= 4 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8';
+		if (!gif) return decodeStill(data, maxSize);
 		Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("gif");
 		if (!readers.hasNext()) throw new IOException("No GIF reader");
 		ImageReader reader = readers.next();
@@ -119,6 +121,38 @@ public final class GifDecoder {
 			return new Result(outW, outH, frames, d);
 		} finally {
 			reader.dispose();
+		}
+	}
+
+	/** A PNG or JPEG picture: one frame, scaled to fit maxSize. The size is checked before it's decoded. */
+	private static Result decodeStill(byte[] data, int maxSize) throws IOException {
+		try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+			if (in == null) throw new IOException("Can't read image");
+			Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+			if (!readers.hasNext()) throw new IOException("Not a picture");
+			ImageReader reader = readers.next();
+			String format = reader.getFormatName().toLowerCase(java.util.Locale.ROOT);
+			if (!format.equals("png") && !format.equals("jpeg") && !format.equals("jpg")) {
+				reader.dispose();
+				throw new IOException("Unsupported picture: " + format);
+			}
+			try {
+				reader.setInput(in, true, true);
+				int w = reader.getWidth(0), h = reader.getHeight(0);
+				if (w <= 0 || h <= 0 || (long) w * h > MAX_CANVAS_PIXELS * 4L) throw new IOException("Picture too large: " + w + "x" + h);
+				BufferedImage raw = reader.read(0);
+				BufferedImage src = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+				Graphics2D g = src.createGraphics();
+				g.drawImage(raw, 0, 0, null);
+				g.dispose();
+				float s = Math.min(1f, maxSize / (float) Math.max(w, h));
+				int ow = Math.max(1, Math.round(w * s)), oh = Math.max(1, Math.round(h * s));
+				List<int[]> frames = new ArrayList<>();
+				frames.add(pixels(scale(src, ow, oh)));
+				return new Result(ow, oh, frames, new int[] {0});
+			} finally {
+				reader.dispose();
+			}
 		}
 	}
 

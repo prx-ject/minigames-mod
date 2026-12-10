@@ -115,7 +115,7 @@ final class ChatPanel {
 
 		Font font = font();
 		input = new EditBox(font, inputX + 8, inputY + 6, inputW - 16, 12, Component.literal("Chat message"));
-		input.setMaxLength(ChatState.MAX_LEN + 40);
+		input.setMaxLength(ChatState.MAX_LEN + 600); // room for a picture link, which is sent apart from the text
 		input.setBordered(false);
 		input.setTextColor(Theme.TEXT);
 		input.setValue(draft);

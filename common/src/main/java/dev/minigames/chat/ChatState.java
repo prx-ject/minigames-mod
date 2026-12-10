@@ -177,11 +177,15 @@ public final class ChatState {
 			return Sent.COMMAND;
 		}
 		if (text.isEmpty()) return Sent.EMPTY;
+		// a direct link to a picture on a big image site goes as an image, not as text
+		String image = imageLink(text);
+		if (image != null) text = withoutLink(text, image);
 		if (length(text) > MAX_LEN) return Sent.TOO_LONG;
 		if (!online()) return Sent.OFFLINE;
 		JsonObject m = new JsonObject();
 		m.addProperty("t", "chat");
-		m.addProperty("text", text);
+		if (!text.isEmpty() || image == null) m.addProperty("text", text);
+		if (image != null) m.addProperty("image", image);
 		if (to != null) m.addProperty("to", to);
 		MinigamesClient.connection().send(m);
 		lastSendAt = MinigamesClient.now();
@@ -385,9 +389,42 @@ public final class ChatState {
 		Gif gif = o.has("gif") && o.get("gif").isJsonObject() ? parseGif(o.getAsJsonObject("gif")) : null;
 		ItemCard item = o.has("item") && o.get("item").isJsonObject() ? ItemCard.fromJson(o.getAsJsonObject("item")) : null;
 		String text = str(o, "text");
+		String image = str(o, "image");
+		if (gif == null && !image.isEmpty() && GifCache.imageLinkAllowed(image)) {
+			Media media = new Media(image, 0, 0, 0);
+			gif = new Gif("link:" + image, "", media, media);
+			text = withoutLink(text, image);
+		}
 		if (text.isEmpty() && gif == null && item == null) return null;
 		boolean win = "win".equals(str(o, "kind")) && !text.isEmpty() && gif == null && item == null;
 		return new Msg(id, from, at, text, gif, item, win ? "" : str(o, "to"), false, win);
+	}
+
+	/** The first direct picture link (Imgur, Discord, Tenor, Giphy, Klipy) in a line, or null. */
+	public static String imageLink(String text) {
+		for (String word : text.split("\\s+")) {
+			if (!word.startsWith("https://")) continue;
+			String w = word;
+			if (w.toLowerCase(Locale.ROOT).startsWith("https://i.imgur.com/") && w.toLowerCase(Locale.ROOT).endsWith(".gifv")) w = w.substring(0, w.length() - 1);
+			if (GifCache.imageLinkAllowed(w)) return w;
+		}
+		return null;
+	}
+
+	private static String withoutLink(String text, String link) {
+		StringBuilder out = new StringBuilder();
+		boolean removed = false;
+		for (String word : text.split("\\s+")) {
+			if (word.isEmpty()) continue;
+			String w = word.toLowerCase(Locale.ROOT).startsWith("https://i.imgur.com/") && word.toLowerCase(Locale.ROOT).endsWith(".gifv") ? word.substring(0, word.length() - 1) : word;
+			if (!removed && w.equals(link)) {
+				removed = true;
+				continue;
+			}
+			if (out.length() > 0) out.append(' ');
+			out.append(word);
+		}
+		return out.toString();
 	}
 
 	private static Gif parseGif(JsonObject o) {
