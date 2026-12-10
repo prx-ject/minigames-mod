@@ -1477,7 +1477,7 @@ function resultLine(game, team, others, score, points) {
 let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
-const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'stop']);
+const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'timeout', 'stop']);
 // a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
 const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
 // what each role may do ("mod" is for friends who keep chat tidy)
@@ -1768,7 +1768,7 @@ function adminAct(client, msg) {
       }
       send(target, out);
       const what = effect === 'sound' && out.sound ? `sound ${out.sound}${out.behind ? ' (behind them)' : ''}` : effect;
-      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${what}${effect === 'notice' || effect === 'sound' ? '' : `, ${seconds}s`}`);
+      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${what}${effect === 'notice' || effect === 'sound' || effect === 'timeout' ? '' : `, ${seconds}s`}`);
       return null;
     }
     default:

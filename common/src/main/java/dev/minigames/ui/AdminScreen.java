@@ -229,13 +229,15 @@ public final class AdminScreen extends UiScreen {
 		button(g, "phb", "Herobrine", px2 + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "herobrine", "seconds", secs));
 		y += 17;
-		bw = (x + w - bx - 6) / 3;
+		bw = (x + w - bx - 9) / 4;
 		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "dinnerbone", "seconds", secs));
 		button(g, "ph", pick("Hotbar shuffle", "Hotbar", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "hotbar", "seconds", secs));
 		button(g, "pp", pick("Potato mode", "Potato", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "potato", "seconds", secs));
+		button(g, "pto", armed("pto:" + name) ? "Sure?" : "Time out", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+				() -> confirmClick("pto:" + name, () -> a.act("prank", "name", name, "effect", "timeout")));
 		y += 17;
 		bw = (x + w - bx - 9) / 4;
 		button(g, "pn", pick("Fake jackpot", "Jackpot", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, full(),

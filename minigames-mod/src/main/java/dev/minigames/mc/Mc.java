@@ -179,4 +179,17 @@ public final class Mc {
 	public static void saveOptions() {
 		Minecraft.getInstance().options.save();
 	}
+
+	/** The "Time out" prank: leaves the world and shows Minecraft's own "Connection Lost / Timed out" screen. */
+	public static void fakeTimeout() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) return;
+		boolean local = mc.isLocalServer();
+		net.minecraft.client.gui.screens.Screen back = local ? new net.minecraft.client.gui.screens.TitleScreen()
+				: new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new net.minecraft.client.gui.screens.TitleScreen());
+		net.minecraft.client.gui.screens.Screen screen = new net.minecraft.client.gui.screens.DisconnectedScreen(back,
+				Component.translatable("disconnect.lost"), Component.translatable("disconnect.timeout"));
+		mc.level.disconnect(Component.translatable("disconnect.timeout"));
+		mc.disconnect(screen, false);
+	}
 }

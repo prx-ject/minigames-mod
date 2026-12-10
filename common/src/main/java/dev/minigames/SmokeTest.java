@@ -326,6 +326,9 @@ public final class SmokeTest {
 		step(() -> MinigamesClient.chat("a line from the mod in Minecraft's chat"));
 		step(() -> Mc.runCommand("show smoke test")); // offline, so it answers "Minigames chat is offline"
 		shot("chat-line");
+		step(Mc::fakeTimeout);
+		step(() -> MinigamesClient.LOGGER.info("Minigames smoke test: after time out, in world: {}", Mc.inWorld()));
+		shot("timeout");
 
 		STEPS.add(() -> true); // marker the no-world path jumps to
 		step(() -> {
