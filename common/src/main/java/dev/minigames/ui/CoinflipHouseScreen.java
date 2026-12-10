@@ -76,9 +76,6 @@ public final class CoinflipHouseScreen extends UiScreen {
 		Coinflip.Toss t = c.current();
 		int r = Math.max(18, Math.min(34, Math.min(w, h) / 5));
 		float cx = x + w / 2f, cy = y + h / 2f + 4;
-		Theme.beginBatch();
-		Theme.dot(g, Math.round(cx), Math.round(cy + r + 6), Math.max(3, r * 2 / 3), Theme.alpha(0xFF000000, 0.25f));
-		Theme.endBatch(g);
 		if (c.waiting()) {
 			Coin.drawSpinning(g, font, cx, cy, r, now);
 		} else if (t != null) {

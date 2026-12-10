@@ -54,9 +54,6 @@ public final class CoinflipScreen extends GameScreenBase {
 		float cx = px + pw / 2f, cy = py + 40 + 30 + 20 + r + 18;
 		CoinflipSession.Flip f = game.lastFlip();
 		boolean landed = f != null && game.isMatchOver() && now - f.at() >= CoinflipSession.FLIP_MS;
-		Theme.beginBatch();
-		Theme.dot(g, Math.round(cx), Math.round(cy + r + 6), Math.max(3, r * 2 / 3), Theme.alpha(0xFF000000, 0.25f));
-		Theme.endBatch(g);
 		if (f != null && game.isMatchOver()) {
 			Coin.drawToss(g, font, cx, cy, r, f.face(), now - f.at(), r * 1.6f);
 		} else if (game.flipping()) {
