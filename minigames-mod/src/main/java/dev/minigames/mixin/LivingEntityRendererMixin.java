@@ -14,7 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
 	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V",
-			at = @At("TAIL"), require = 1)
+			at = @At("TAIL"), require = 0)
 	private void minigames$dinnerbone(LivingEntity entity, LivingEntityRenderState state, float partialTick, CallbackInfo ci) {
 		if (Pranks.dinnerbone()) state.isUpsideDown = true;
 	}

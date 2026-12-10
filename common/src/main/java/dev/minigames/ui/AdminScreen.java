@@ -243,7 +243,7 @@ public final class AdminScreen extends UiScreen {
 			soundOpen = true;
 			scroll = scrollTarget = 0;
 		});
-		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.GHOST, full(), () -> a.act("prank", "name", name, "effect", "stop"));
+		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "stop"));
 		y += 22;
 
 		// leaderboards
@@ -295,7 +295,7 @@ public final class AdminScreen extends UiScreen {
 		button(g, "spitch", "Pitch " + trimPitch(PITCHES[pitchIdx]), x + bw + 3, cy, bw, 14, UiScreen.Style.SECONDARY, true,
 				() -> pitchIdx = (pitchIdx + 1) % PITCHES.length);
 		boolean has = !soundPick.isEmpty();
-		button(g, "stry", pick("Try it", "Try", bw), x + (bw + 3) * 2, cy, bw, 14, UiScreen.Style.GHOST, has,
+		button(g, "stry", pick("Try it", "Try", bw), x + (bw + 3) * 2, cy, bw, 14, UiScreen.Style.SECONDARY, has,
 				() -> dev.minigames.mc.Mc.playSoundId(soundPick, PITCHES[pitchIdx], false));
 		button(g, "splay", pick("Play to them", "Play", bw), x + (bw + 3) * 3, cy, bw, 14, UiScreen.Style.PRIMARY, has && full(),
 				() -> a.act("prank", "name", name, "effect", "sound", "sound", soundPick, "behind", soundBehind, "pitch", PITCHES[pitchIdx]));
