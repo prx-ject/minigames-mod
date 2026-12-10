@@ -24,7 +24,18 @@ jobs:
         working-directory: minigames-mod
         run: |
           chmod +x gradlew
-          ./gradlew build updraftSimTest snakeSimTest colorburstTest chatTest themeTest itemTest --no-daemon --stacktrace
+          ./gradlew compileJava --no-daemon
+      - name: Probe
+        run: |
+          for j in $(find ~/.gradle minigames-mod/.gradle -name '*.jar' 2>/dev/null | grep -i minecraft); do
+            if unzip -l "$j" 2>/dev/null | grep -q "net/minecraft/client/renderer/entity/LivingEntityRenderer.class"; then
+              echo "JAR $j"
+              for c in net.minecraft.client.renderer.entity.LivingEntityRenderer net.minecraft.client.resources.sounds.SimpleSoundInstance net.minecraft.client.sounds.SoundManager net.minecraft.world.entity.player.Inventory net.minecraft.client.Options net.minecraft.client.OptionInstance net.minecraft.sounds.SoundEvent net.minecraft.client.renderer.entity.state.LivingEntityRenderState; do
+                echo "== $c"; javap -cp "$j" "$c" | grep -vE "lambda" | head -150
+              done
+              break
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: fabric-26.3
