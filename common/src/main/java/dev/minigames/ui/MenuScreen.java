@@ -39,7 +39,7 @@ public final class MenuScreen extends UiScreen {
 	/** Friend wagers for invites: chips each, -1 = all in. */
 	/** Invite bets: 0 off, -2 a typed amount (customWager), -1 all in. */
 	private static final int[] WAGERS = {0, 50, 250, -2, -1};
-	private static final String[] WAGER_LABELS = {"Off", "50", "250", "Other", "All"};
+	private static final String[] WAGER_LABELS = {"Off", "50", "250", "Any", "All"};
 	private static int customWager;
 	private static int wagerIdx;
 	private float watchScroll, watchScrollTarget;
