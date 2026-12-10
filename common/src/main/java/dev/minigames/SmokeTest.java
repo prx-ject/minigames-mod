@@ -101,6 +101,7 @@ public final class SmokeTest {
 				c4.add(new Replays.Entry(i % 2 == 0 ? "Steve" : me, json("{\"type\":\"move\",\"col\":" + cols[i] + ",\"round\":1}")));
 			}
 			Replays.putForPreview(new Replays.Replay("connect4", me, "Steve", false, c4, System.currentTimeMillis() - 600_000L, "loss", false));
+			Mc.setScreen(menu);
 			menu.showTab(2);
 		});
 		shot("menu-watch-replays");
