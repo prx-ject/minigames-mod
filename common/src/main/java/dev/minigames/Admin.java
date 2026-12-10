@@ -263,6 +263,14 @@ public final class Admin {
 			return;
 		}
 		if (!MinigamesClient.config().allowPranks) return;
+		String from = str(msg, "from");
+		if (!from.isEmpty() && !effect.equals("timeout")) {
+			// a prank someone paid for: say who, once it's over
+			MinigamesClient.runLater(effect.equals("sound") ? 1500 : 5500,
+					() -> MinigamesClient.state().notice("Pranked!", from + " paid chips to prank you", 0xFFB388FF));
+		} else if (!from.isEmpty()) {
+			MinigamesClient.chat(from + " paid chips to time you out");
+		}
 		boolean forever = msg.has("forever") && msg.get("forever").getAsBoolean();
 		long ms = forever ? Pranks.FOREVER_MS : Math.max(3, Math.min(600, num(msg, "seconds"))) * 1000L;
 		switch (effect) {

@@ -71,6 +71,16 @@ public final class ChipWallet {
 	}
 
 	/** The most I can give away: the relay makes me keep the refill amount. */
+	/** Pays chips to prank another player (the relay checks the price and a cooldown). */
+	public void prank(String to, String effect) {
+		if (!known()) return;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "prank_buy");
+		m.addProperty("to", to);
+		m.addProperty("effect", effect);
+		MinigamesClient.connection().send(m);
+	}
+
 	public int sendable() {
 		return Math.max(0, chips - refill);
 	}
