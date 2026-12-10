@@ -41,8 +41,10 @@ public final class Entry implements ClientModInitializer {
 									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
 									return 1;
 								}))));
-		// "/mgadmin [login KEY | logout]": admin sign-in and the admin panel
-		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+		// "/mgadmin [login KEY | logout]": only there once this computer has an admin key (the first sign-in is typed in the Chat tab)
+		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+			if (!adminKnown()) return; // hidden from everyone who isn't an admin
+			dispatcher.register(
 				net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("mgadmin")
 						.executes(ctx -> {
 							dev.minigames.MinigamesClient.state().admin().command("");
@@ -54,6 +56,7 @@ public final class Entry implements ClientModInitializer {
 									dev.minigames.MinigamesClient.state().admin().command(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args"));
 									return 1;
 								}))));
+		});
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
 			if (!(screen instanceof AbstractContainerScreen<?>)) return;
@@ -75,5 +78,10 @@ public final class Entry implements ClientModInitializer {
 			while (Keys.james.consumeClick()) MinigamesClient.toggleJames(false);
 			while (Keys.jamesWorse.consumeClick()) MinigamesClient.toggleJames(true);
 		});
+	}
+
+	private static boolean adminKnown() {
+		dev.minigames.MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+		return cfg != null && cfg.adminKey != null && !cfg.adminKey.isEmpty();
 	}
 }

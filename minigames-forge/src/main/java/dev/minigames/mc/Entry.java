@@ -63,8 +63,10 @@ public final class Entry {
 									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
 									return 1;
 								}))));
-		// "/mgadmin [login KEY | logout]": admin sign-in and the admin panel
-		bus.addListener((net.minecraftforge.client.event.RegisterClientCommandsEvent e) -> e.getDispatcher().register(
+		// "/mgadmin [login KEY | logout]": only there once this computer has an admin key (the first sign-in is typed in the Chat tab)
+		bus.addListener((net.minecraftforge.client.event.RegisterClientCommandsEvent e) -> {
+			if (!adminKnown()) return; // hidden from everyone who isn't an admin
+			e.getDispatcher().register(
 				net.minecraft.commands.Commands.literal("mgadmin")
 						.executes(ctx -> {
 							dev.minigames.MinigamesClient.state().admin().command("");
@@ -75,6 +77,7 @@ public final class Entry {
 									dev.minigames.MinigamesClient.state().admin().command(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args"));
 									return 1;
 								}))));
+		});
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		bus.addListener((ScreenEvent.KeyPressed.Pre e) -> {
 			if (e.getScreen() instanceof AbstractContainerScreen<?> && Keys.showItemMatches(e.getKeyCode(), e.getScanCode())
@@ -125,5 +128,10 @@ public final class Entry {
 			in.right = t;
 			in.leftImpulse = -in.leftImpulse;
 		}
+	}
+
+	private static boolean adminKnown() {
+		dev.minigames.MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+		return cfg != null && cfg.adminKey != null && !cfg.adminKey.isEmpty();
 	}
 }

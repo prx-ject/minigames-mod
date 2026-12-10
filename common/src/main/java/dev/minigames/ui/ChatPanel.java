@@ -216,6 +216,13 @@ final class ChatPanel {
 
 	void submit() {
 		String raw = input.getValue();
+		// admin sign-in typed here stays on this computer (never sent to chat); see Admin.command
+		String lower = raw.trim().toLowerCase(java.util.Locale.ROOT);
+		if (lower.equals("/mgadmin") || lower.startsWith("/mgadmin ")) {
+			input.setValue("");
+			MinigamesClient.state().admin().command(raw.trim().substring(8).trim());
+			return;
+		}
 		ChatState.Sent r = chat().send(raw);
 		switch (r) {
 			case SENT -> {
