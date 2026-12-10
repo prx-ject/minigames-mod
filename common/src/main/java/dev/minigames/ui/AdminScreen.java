@@ -120,7 +120,7 @@ public final class AdminScreen extends UiScreen {
 
 	private void drawPlayers(Gfx g, int top, int bottom) {
 		List<Admin.Player> ps = preview ? previewPlayers() : admin().players();
-		int lx = px + 16, lw = 150;
+		int lx = px + 16, lw = Math.max(100, Math.min(150, pw / 4));
 		Theme.text(g, font, "ONLINE (" + ps.size() + ")", lx, top, Theme.TEXT_FAINT);
 		int y = top + 12;
 		Admin.Player sel = null;
@@ -133,7 +133,7 @@ public final class AdminScreen extends UiScreen {
 					on ? Theme.ACCENT : Theme.SURFACE_EDGE);
 			Theme.dot(g, lx + 9, y + 10, 3, ChatState.nameColor(p.name()));
 			String tag = p.mutedUntil() != null ? " (muted)" : !p.role().isEmpty() ? " (" + p.role() + ")" : "";
-			Theme.text(g, font, Theme.fit(font, p.name() + tag, lw - 60), lx + 16, y + 6, p.mutedUntil() != null ? Theme.AMBER : Theme.TEXT);
+			Theme.text(g, font, Theme.fit(font, p.name() + tag, lw - 22 - font.width(String.valueOf(p.chips()))), lx + 16, y + 6, p.mutedUntil() != null ? Theme.AMBER : Theme.TEXT);
 			String chips = String.valueOf(p.chips());
 			Theme.text(g, font, chips, lx + lw - 6 - font.width(chips), y + 6, GOLD);
 			final String name = p.name();
@@ -174,10 +174,10 @@ public final class AdminScreen extends UiScreen {
 		bx = x + 44;
 		bw = (x + w - bx - 9) / 4;
 		boolean muted = sel.mutedUntil() != null;
-		button(g, "m10", "Mute 10m", bx, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 10));
-		button(g, "m60", "Mute 1h", bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 60));
-		button(g, "mall", "Mute", bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 0));
-		button(g, "unmute", "Unmute", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SUCCESS, muted, () -> a.act("unmute", "name", name));
+		button(g, "m10", pick("Mute 10m", "10m", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 10));
+		button(g, "m60", pick("Mute 1h", "1h", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 60));
+		button(g, "mall", pick("Mute", "Mute", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 0));
+		button(g, "unmute", pick("Unmute", "Un", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SUCCESS, muted, () -> a.act("unmute", "name", name));
 		y += 22;
 
 		// access
@@ -185,36 +185,41 @@ public final class AdminScreen extends UiScreen {
 		bw = (x + w - bx - 6) / 3;
 		button(g, "kick", armed("kick:" + name) ? "Sure?" : "Kick", bx, y, bw, 14, UiScreen.Style.DANGER, true,
 				() -> confirmClick("kick:" + name, () -> a.act("kick", "name", name)));
-		button(g, "ban1", armed("ban1:" + name) ? "Sure?" : "Ban 1 day", bx + bw + 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "ban1", armed("ban1:" + name) ? "Sure?" : pick("Ban 1 day", "Ban 1d", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("ban1:" + name, () -> a.act("ban", "name", name, "minutes", 1440)));
-		button(g, "banall", armed("banall:" + name) ? "Sure?" : "Ban for good", bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "banall", armed("banall:" + name) ? "Sure?" : pick("Ban for good", "Ban", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("banall:" + name, () -> a.act("ban", "name", name, "minutes", 0)));
 		y += 22;
 
 		// pranks
 		Theme.text(g, font, "PRANKS", x, y + 3, Theme.TEXT_FAINT);
 		int secs = PRANK_SECONDS[prankIdx];
-		button(g, "secs", secs >= 60 ? secs / 60 + " min" : secs + "s", bx, y, 40, 14, UiScreen.Style.GHOST, full(),
+		button(g, "secs", secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, full(),
 				() -> prankIdx = (prankIdx + 1) % PRANK_SECONDS.length);
-		int px2 = bx + 43;
+		int px2 = bx + 33;
 		bw = (x + w - px2 - 3) / 2;
-		button(g, "pj", "James Mode", px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "james", "seconds", secs));
-		button(g, "pjw", "...but WORSE", px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "james", "seconds", secs));
+		button(g, "pjw", pick("...but WORSE", "WORSE", bw), px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
 				() -> a.act("prank", "name", name, "effect", "james_worse", "seconds", secs));
 		y += 17;
 		bw = (x + w - bx - 6) / 3;
-		button(g, "pn", "Fake jackpot", bx, y, bw, 14, UiScreen.Style.SECONDARY, full(),
+		button(g, "pn", pick("Fake jackpot", "Jackpot", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, full(),
 				() -> a.act("prank", "name", name, "effect", "notice", "title", "JACKPOT!", "text", "You won 1,000,000 chips"));
-		button(g, "ps", "Spooky sound", bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "sound"));
-		button(g, "pstop", "Stop pranks", bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.GHOST, full(), () -> a.act("prank", "name", name, "effect", "stop"));
+		button(g, "ps", pick("Spooky sound", "Spooky", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "sound"));
+		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "stop"));
 		y += 22;
 
 		// leaderboards
 		Theme.text(g, font, "SCORES", x, y + 3, Theme.TEXT_FAINT);
-		button(g, "lbrm", armed("lbrm:" + name) ? "Sure? Can't be undone" : "Remove from every leaderboard", bx, y, x + w - bx, 14, UiScreen.Style.DANGER, full(),
+		button(g, "lbrm", armed("lbrm:" + name) ? "Sure? Can't be undone" : pick("Remove from every leaderboard", "Wipe scores", x + w - bx), bx, y, x + w - bx, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
 		y += 20;
 		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, "Pranks switch off by themselves (or when they toggle James Mode).", w), x, y, Theme.TEXT_FAINT);
+	}
+
+	/** The long label when it fits the button, otherwise the short one. */
+	private String pick(String longLabel, String shortLabel, int bw) {
+		return font.width(longLabel) + 8 <= bw ? longLabel : shortLabel;
 	}
 
 	private static String gameNames(List<String> ids) {
