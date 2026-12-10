@@ -25,6 +25,11 @@
 // agree on who won ('outcome'); a draw or a disagreement gives the stakes back. Leaving mid-round counts as
 // a loss. A rematch is wagered again once every player asks for it ('wager_round') and can still cover it.
 //
+// Admins ('admin_login' {key}, then 'admin_state' / 'admin_act' / 'admin_log'): config.json "admins" lists
+// [{name, key, role}] (role "admin" or "mod"). Admins can edit chips, mute/kick/ban, end matches (refunding
+// wagers), delete chat, announce, fix leaderboards, switch games off and send harmless pranks (James Mode,
+// a fake pop-up, a sound) that switch themselves off. Every admin action is kept in moderation.json.
+//
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
 
@@ -52,6 +57,12 @@ const KLIPY_BASE = (process.env.KLIPY_BASE || 'https://api.klipy.com/api/v1').re
 // off | low | medium | high
 const KLIPY_FILTER = (process.env.KLIPY_FILTER || fileConfig.klipyFilter || 'medium').toString();
 const CHAT_FILE = process.env.CHAT_FILE || fileConfig.chatFile || path.join(__dirname, 'chat.json');
+const MOD_FILE = process.env.MOD_FILE || fileConfig.moderationFile || path.join(__dirname, 'moderation.json');
+// Admins: [{name, key, role: "admin" | "mod"}]. ADMIN_KEY (env) adds one admin with any name, for testing.
+const ADMINS = (Array.isArray(fileConfig.admins) ? fileConfig.admins : [])
+  .filter(a => a && typeof a.key === 'string' && a.key.length >= 6)
+  .map(a => ({ name: typeof a.name === 'string' ? a.name : '', key: a.key, role: a.role === 'mod' ? 'mod' : 'admin' }));
+if (process.env.ADMIN_KEY) ADMINS.push({ name: process.env.ADMIN_NAME || '', key: process.env.ADMIN_KEY, role: process.env.ADMIN_ROLE === 'mod' ? 'mod' : 'admin' });
 
 const PROTOCOL_VERSION = 1;
 const MAX_LINE = 16 * 1024;          // drop clients that send absurdly long lines
@@ -1460,6 +1471,301 @@ function resultLine(game, team, others, score, points) {
   return `${w} has beaten ${nameList(others)} in ${name}`;
 }
 
+
+// ---------- admins and moderation ----------
+/** bans/mutes: name lower case -> {name, until (0 = for good), reason, by}; disabled: game ids; log: newest last */
+let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
+let modSaveTimer = null;
+const ADMIN_LOG_MAX = 500;
+const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'stop']);
+// what each role may do ("mod" is for friends who keep chat tidy)
+const MOD_ACTS = new Set(['mute', 'unmute', 'kick', 'chat_delete', 'announce']);
+
+function loadModeration() {
+  try {
+    const d = JSON.parse(fs.readFileSync(MOD_FILE, 'utf8'));
+    moderation = {
+      bans: d.bans && typeof d.bans === 'object' ? d.bans : {},
+      mutes: d.mutes && typeof d.mutes === 'object' ? d.mutes : {},
+      disabled: Array.isArray(d.disabled) ? d.disabled.filter(g => typeof g === 'string' && GAME_RE.test(g)) : [],
+      log: Array.isArray(d.log) ? d.log.slice(-ADMIN_LOG_MAX) : [],
+    };
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`Could not read ${MOD_FILE}: ${e.message}`);
+  }
+}
+
+function saveModerationSoon() {
+  if (modSaveTimer) return;
+  modSaveTimer = setTimeout(saveModerationNow, 1000);
+}
+
+function saveModerationNow() {
+  clearTimeout(modSaveTimer);
+  modSaveTimer = null;
+  try {
+    fs.writeFileSync(MOD_FILE + '.tmp', JSON.stringify(moderation, null, 1));
+    fs.renameSync(MOD_FILE + '.tmp', MOD_FILE);
+  } catch (e) {
+    log(`Could not save ${MOD_FILE}: ${e.message}`);
+  }
+}
+
+function adminLog(by, act, target, detail) {
+  const entry = { at: Date.now(), by, act, target: target || '', detail: detail || '' };
+  moderation.log.push(entry);
+  if (moderation.log.length > ADMIN_LOG_MAX) moderation.log = moderation.log.slice(-ADMIN_LOG_MAX);
+  saveModerationSoon();
+  log(`admin ${by}: ${act} ${target || ''} ${detail || ''}`.trim());
+  // admins online see it live
+  for (const c of players.values()) if (c.role) send(c, { t: 'admin_log_add', entry });
+}
+
+/** The active ban or mute for a name (expired ones are dropped), or null. */
+function activeMark(table, name) {
+  const key = String(name).toLowerCase();
+  const m = moderation[table][key];
+  if (!m) return null;
+  if (m.until && m.until <= Date.now()) {
+    delete moderation[table][key];
+    saveModerationSoon();
+    return null;
+  }
+  return m;
+}
+
+function untilText(until) {
+  if (!until) return 'for good';
+  const mins = Math.max(1, Math.round((until - Date.now()) / 60000));
+  return mins < 120 ? `for ${mins} more minute${mins === 1 ? '' : 's'}` : mins < 2880 ? `for ${Math.round(mins / 60)} more hours` : `for ${Math.round(mins / 1440)} more days`;
+}
+
+function gameDisabled(game) {
+  return moderation.disabled.includes(game);
+}
+
+/** The game a casino or match message is for, so switched-off games can be refused in one place. */
+function gameOfMsg(msg) {
+  switch (msg.t) {
+    case 'invite': case 'group_invite': return typeof msg.game === 'string' ? msg.game : null;
+    case 'mines_start': return 'mines';
+    case 'plinko_drop': return 'plinko';
+    case 'slots_spin': return 'slots';
+    case 'roulette_join': case 'roulette_bet': return 'roulette';
+    case 'scratch_buy': return 'scratch';
+    default: return null;
+  }
+}
+
+function sameKey(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function adminState() {
+  const now = Date.now();
+  const playing = new Map();
+  for (const s of sessions.values()) for (const p of s.players) {
+    const k = p.name.toLowerCase();
+    playing.set(k, [...(playing.get(k) || []), s.game]);
+  }
+  const list = [...players.values()].map(c => ({
+    name: c.name,
+    chips: wallet(c.name).score,
+    muted: activeMark('mutes', c.name) ? (moderation.mutes[c.name.toLowerCase()].until || 0) : null,
+    playing: playing.get(c.name.toLowerCase()) || [],
+    role: c.role || '',
+  }));
+  const matches = [...sessions.values()].map(s => ({
+    id: s.id, game: s.game, players: s.names || s.players.map(p => p.name),
+    pot: s.wager && s.wager.state === 'live' ? [...s.wager.stakes.values()].reduce((a, b) => a + b, 0) : 0,
+    age: Math.round((now - (s.started || now)) / 1000),
+    vsAi: !!s.ai,
+  }));
+  const bans = Object.values(moderation.bans).filter(b => activeMark('bans', b.name)).map(b => ({ name: b.name, until: b.until || 0, reason: b.reason || '' }));
+  const mutes = Object.values(moderation.mutes).filter(m => activeMark('mutes', m.name)).map(m => ({ name: m.name, until: m.until || 0 }));
+  return { t: 'admin_state', players: list, matches, bans, mutes, disabled: moderation.disabled, jackpot, boards: [...boards.keys()].sort() };
+}
+
+function int(v, min, max) {
+  return Number.isInteger(v) && v >= min && v <= max ? v : null;
+}
+
+/** One admin action. Returns an error text, or null when it worked. */
+function adminAct(client, msg) {
+  const act = String(msg.act || '');
+  if (client.role !== 'admin' && !MOD_ACTS.has(act)) return "Mods can't do that";
+  const name = typeof msg.name === 'string' ? msg.name.slice(0, 16) : '';
+  const target = findPlayer(name);
+  const by = client.name;
+  switch (act) {
+    case 'chips_set':
+    case 'chips_give': {
+      if (!NAME_RE.test(name)) return 'Pick a player';
+      const amount = int(msg.amount, act === 'chips_set' ? 0 : -CHIPS_MAX_DELTA, CHIPS_MAX_DELTA);
+      if (amount === null) return 'Bad amount';
+      const e = wallet(name);
+      const before = e.score;
+      e.score = Math.max(0, Math.min(CHIPS_MAX_DELTA, act === 'chips_set' ? amount : e.score + amount));
+      e.at = Date.now();
+      saveBoardsSoon();
+      if (target) send(target, chipsMsg(e, false));
+      adminLog(by, act === 'chips_set' ? 'set chips' : amount >= 0 ? 'gave chips' : 'took chips', e.name, `${before} -> ${e.score}`);
+      return null;
+    }
+    case 'wallet_reset': {
+      if (!NAME_RE.test(name)) return 'Pick a player';
+      const e = wallet(name);
+      const before = e.score;
+      e.score = CHIPS_START;
+      e.at = Date.now();
+      saveBoardsSoon();
+      if (target) send(target, chipsMsg(e, false));
+      adminLog(by, 'reset wallet', e.name, `${before} -> ${CHIPS_START}`);
+      return null;
+    }
+    case 'jackpot_set': {
+      const amount = int(msg.amount, JACKPOT_SEED, CHIPS_MAX_DELTA);
+      if (amount === null) return `The jackpot can't go under ${JACKPOT_SEED}`;
+      const before = jackpot;
+      jackpot = amount;
+      saveCasinoSoon();
+      adminLog(by, 'set jackpot', '', `${before} -> ${amount}`);
+      return null;
+    }
+    case 'mute': {
+      if (!NAME_RE.test(name)) return 'Pick a player';
+      const mins = int(msg.minutes, 0, 525600);
+      if (mins === null) return 'Bad time';
+      moderation.mutes[name.toLowerCase()] = { name: target ? target.name : name, until: mins ? Date.now() + mins * 60000 : 0, by };
+      saveModerationSoon();
+      if (target) send(target, { t: 'moderation', kind: 'muted', text: `An admin muted you in Minigames chat ${untilText(moderation.mutes[name.toLowerCase()].until)}` });
+      adminLog(by, 'muted', name, mins ? `${mins} min` : 'for good');
+      return null;
+    }
+    case 'unmute': {
+      if (!moderation.mutes[name.toLowerCase()]) return `${name} isn't muted`;
+      delete moderation.mutes[name.toLowerCase()];
+      saveModerationSoon();
+      if (target) send(target, { t: 'moderation', kind: 'unmuted', text: 'You can chat in Minigames again' });
+      adminLog(by, 'unmuted', name);
+      return null;
+    }
+    case 'kick': {
+      if (!target) return `${name} isn't online`;
+      if (target.role && client.role !== 'admin') return "Mods can't kick admins";
+      adminLog(by, 'kicked', target.name);
+      send(target, { t: 'error', msg: 'An admin disconnected you from Minigames', fatal: true, kicked: true });
+      target.socket.end();
+      setTimeout(() => target.socket.destroy(), 500).unref();
+      return null;
+    }
+    case 'ban': {
+      if (!NAME_RE.test(name)) return 'Pick a player';
+      if (name.toLowerCase() === by.toLowerCase()) return "You can't ban yourself";
+      const mins = int(msg.minutes, 0, 5256000);
+      if (mins === null) return 'Bad time';
+      const reason = cleanChat(msg.reason || '').slice(0, 100);
+      const ban = { name: target ? target.name : name, until: mins ? Date.now() + mins * 60000 : 0, reason, by };
+      moderation.bans[name.toLowerCase()] = ban;
+      saveModerationSoon();
+      adminLog(by, 'banned', ban.name, (mins ? `${mins} min` : 'for good') + (reason ? `: ${reason}` : ''));
+      if (target) {
+        send(target, { t: 'error', msg: `You're banned from Minigames ${untilText(ban.until)}${reason ? ': ' + reason : ''}`, fatal: true, banned: true });
+        target.socket.end();
+        setTimeout(() => target.socket.destroy(), 500).unref();
+      }
+      return null;
+    }
+    case 'unban': {
+      if (!moderation.bans[name.toLowerCase()]) return `${name} isn't banned`;
+      delete moderation.bans[name.toLowerCase()];
+      saveModerationSoon();
+      adminLog(by, 'unbanned', name);
+      return null;
+    }
+    case 'match_end': {
+      const session = sessions.get(String(msg.id || ''));
+      if (!session) return 'That match already ended';
+      const w = session.wager;
+      let note = '';
+      if (w && w.state === 'live') {
+        // an admin ending it gives everyone their stake back
+        w.reports.clear();
+        wagerSettle(session);
+        note = ', stakes returned';
+      }
+      adminLog(by, 'ended match', (session.names || []).join(' vs '), session.game + note);
+      endSession(session, 'An admin ended this match');
+      return null;
+    }
+    case 'chat_delete': {
+      const id = String(msg.id || '');
+      const i = chatLog.findIndex(m => m.id === id);
+      if (i < 0) return 'That message is gone already';
+      const [m] = chatLog.splice(i, 1);
+      saveChatSoon();
+      for (const c of players.values()) send(c, { t: 'chat_delete', id });
+      adminLog(by, 'deleted a message', m.from, (m.text || (m.gif ? '[GIF]' : '[item]')).slice(0, 60));
+      return null;
+    }
+    case 'announce': {
+      const text = cleanChat(msg.text || '').slice(0, 160);
+      if (!text) return 'Type an announcement';
+      for (const c of players.values()) send(c, { t: 'announce', text, from: by });
+      adminLog(by, 'announced', '', text);
+      return null;
+    }
+    case 'board_remove': {
+      if (!NAME_RE.test(name)) return 'Pick a player';
+      const which = typeof msg.board === 'string' ? msg.board : 'all';
+      let n = 0;
+      for (const [board, m] of boards) {
+        if (board === CHIPS_BOARD) continue; // chips have their own tools
+        if (which !== 'all' && board !== which) continue;
+        if (m.delete(name.toLowerCase())) n++;
+      }
+      saveBoardsSoon();
+      adminLog(by, 'removed from leaderboards', name, which === 'all' ? `${n} board(s)` : which);
+      return null;
+    }
+    case 'board_reset': {
+      const board = typeof msg.board === 'string' ? msg.board : '';
+      if (!boards.has(board) || board === CHIPS_BOARD) return 'Pick a leaderboard';
+      boards.get(board).clear();
+      saveBoardsSoon();
+      adminLog(by, 'reset leaderboard', '', board);
+      return null;
+    }
+    case 'game_toggle': {
+      const game = typeof msg.game === 'string' && GAME_RE.test(msg.game) ? msg.game : '';
+      if (!game) return 'Pick a game';
+      const off = !!msg.off;
+      moderation.disabled = moderation.disabled.filter(g => g !== game);
+      if (off) moderation.disabled.push(game);
+      saveModerationSoon();
+      adminLog(by, off ? 'switched off' : 'switched on', '', game);
+      return null;
+    }
+    case 'prank': {
+      if (!target) return `${name} isn't online`;
+      const effect = String(msg.effect || '');
+      if (!PRANKS.has(effect)) return 'Unknown prank';
+      const seconds = int(msg.seconds, 3, 600) ?? 30;
+      const out = { t: 'prank', effect, seconds };
+      if (effect === 'notice') {
+        out.title = cleanChat(msg.title || '').slice(0, 40) || 'Minigames';
+        out.text = cleanChat(msg.text || '').slice(0, 80);
+      }
+      send(target, out);
+      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${effect}${effect === 'notice' || effect === 'sound' ? '' : `, ${seconds}s`}`);
+      return null;
+    }
+    default:
+      return 'Unknown admin action';
+  }
+}
+
 // ---------- message handling ----------
 function handle(client, msg) {
   if (!client.name) {
@@ -1469,6 +1775,8 @@ function handle(client, msg) {
     }
     if (RELAY_KEY && msg.key !== RELAY_KEY) return fail(client, 'Wrong relay key. Check config/minigames.json.', true);
     if (typeof msg.name !== 'string' || !NAME_RE.test(msg.name)) return fail(client, 'Bad player name', true);
+    const ban = activeMark('bans', msg.name);
+    if (ban) return fail(client, `You're banned from Minigames ${untilText(ban.until)}${ban.reason ? ': ' + ban.reason : ''}`, true);
     const existing = findPlayer(msg.name);
     if (existing) {
       // Same player reconnecting (e.g. relaunch): replace the old connection.
@@ -1487,7 +1795,42 @@ function handle(client, msg) {
     return;
   }
 
+  const offGame = gameOfMsg(msg);
+  if (offGame && gameDisabled(offGame)) {
+    return fail(client, `${GAME_NAMES[offGame] || offGame.charAt(0).toUpperCase() + offGame.slice(1)} is switched off by an admin for now`);
+  }
+
   switch (msg.t) {
+    case 'admin_login': {
+      client.adminTries = (client.adminTries || 0) + 1;
+      if (client.adminTries > 5) return fail(client, 'Too many tries');
+      const a = ADMINS.find(x => sameKey(x.key, msg.key) && (!x.name || x.name.toLowerCase() === client.name.toLowerCase()));
+      if (!a) {
+        log(`admin login failed for ${client.name}`);
+        return send(client, { t: 'admin', ok: false });
+      }
+      client.role = a.role;
+      log(`${client.name} signed in as ${a.role}`);
+      send(client, { t: 'admin', ok: true, role: a.role });
+      break;
+    }
+
+    case 'admin_state':
+      if (client.role) send(client, adminState());
+      break;
+
+    case 'admin_log':
+      if (client.role) send(client, { t: 'admin_log', entries: moderation.log.slice(-200) });
+      break;
+
+    case 'admin_act': {
+      if (!client.role) break; // not an admin: say nothing, like an old relay
+      const err = adminAct(client, msg);
+      send(client, { t: 'admin_done', act: String(msg.act || ''), ok: !err, msg: err || '' });
+      if (!err) send(client, adminState());
+      break;
+    }
+
     case 'chat': {
       // {text}, {gif: id} or {item: {...}} (any mix), optionally {to: name} for a direct message
       // (not kept in history)
@@ -1503,6 +1846,8 @@ function handle(client, msg) {
         if (!gif) return fail(client, 'That GIF expired, pick it again');
       }
       if (!text && !gif && !item) return;
+      const mute = activeMark('mutes', client.name);
+      if (mute) return fail(client, `You're muted in Minigames chat ${untilText(mute.until)}`);
       if (!chatAllowed(client)) return fail(client, "You're sending messages too fast");
       const out = { t: 'chat', id: newId(), from: client.name, at: Date.now() };
       if (text) out.text = text;
@@ -2244,6 +2589,7 @@ setInterval(() => {
 loadBoards();
 loadChat();
 loadCasino();
+loadModeration();
 // write pending high scores before the panel stops the relay
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
@@ -2253,6 +2599,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       try { fs.writeFileSync(LEADERBOARD_FILE, boardsJson()); } catch (_) { /* nothing more to do */ }
     }
     if (chatSaveTimer) saveChatNow();
+    if (modSaveTimer) saveModerationNow();
     process.exit(0);
   });
 }
