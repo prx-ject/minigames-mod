@@ -679,7 +679,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "coinflip" -> coinflip.onCoinflip(msg);
 			case "scratch" -> scratch.onScratch(msg);
 			case "profile" -> profiles.onProfile(msg);
-			case "admin", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
+			case "admin", "admin_key", "staff_key", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
 			case "announce" -> Admin.onAnnounce(msg);
 			case "prank" -> Admin.onPrank(msg);
 			case "moderation" -> Admin.onModeration(msg);

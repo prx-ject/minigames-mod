@@ -28,8 +28,31 @@ public final class Admin {
 	public record LogEntry(long at, String by, String act, String target, String detail) {
 	}
 
+	/** Someone added in the Staff tab. perms only matter for mods. */
+	public record Staff(String id, String name, String uuid, String role, List<String> perms, String by, boolean delivered, boolean online) {
+		public String label() {
+			return name.isEmpty() ? uuid.substring(0, 8) + "..." : name;
+		}
+	}
+
+	/** An admin from the relay's config.json (can't be changed in game). */
+	public record Owner(String name, String role) {
+	}
+
+	/** A key the relay just made for new staff: shown once to the admin who added them. */
+	public record NewKey(String id, String who, String key, boolean delivered) {
+	}
+
+	/** What a mod can be allowed to do: relay permission id and its label. */
+	public static final String[][] PERMS = {{"chat", "Mute, delete chat, announce"}, {"kick", "Kick"}, {"ban", "Ban"}, {"chips", "Chips and jackpot"},
+			{"pranks", "Pranks"}, {"matches", "End matches"}, {"games", "Switch games off"}, {"scores", "Wipe scores"}};
+
 	/** "admin", "mod", or "" (not signed in). */
 	private String role = "";
+	private java.util.Set<String> perms = java.util.Set.of();
+	private List<Staff> staff = List.of();
+	private List<Owner> owners = List.of();
+	private NewKey newKey;
 	private List<Player> players = List.of();
 	private List<Match> matches = List.of();
 	private List<Mark> bans = List.of();
@@ -52,9 +75,29 @@ public final class Admin {
 		return !role.isEmpty();
 	}
 
-	/** Full admin (chips, bans, pranks, games); a "mod" can only mute, kick, delete chat and announce. */
+	/** Full admin: everything, including the Staff tab. A "mod" only has the permissions an admin gave them. */
 	public boolean isFullAdmin() {
 		return role.equals("admin");
+	}
+
+	public boolean can(String perm) {
+		return isFullAdmin() || (role.equals("mod") && perms.contains(perm));
+	}
+
+	public List<Staff> staff() {
+		return staff;
+	}
+
+	public List<Owner> owners() {
+		return owners;
+	}
+
+	public NewKey newKey() {
+		return newKey;
+	}
+
+	public void forgetNewKey() {
+		newKey = null;
 	}
 
 	public List<Player> players() {
@@ -148,18 +191,59 @@ public final class Admin {
 		MinigamesClient.connection().send(m);
 	}
 
+	/** Like act, but values may be JSON (for lists). */
+	public void actJson(String act, Object... kv) {
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "admin_act");
+		m.addProperty("act", act);
+		for (int i = 0; i + 1 < kv.length; i += 2) {
+			String k = String.valueOf(kv[i]);
+			Object v = kv[i + 1];
+			if (v instanceof JsonElement j) m.add(k, j);
+			else if (v instanceof Number n) m.addProperty(k, n);
+			else if (v instanceof Boolean b) m.addProperty(k, b);
+			else if (v != null) m.addProperty(k, String.valueOf(v));
+		}
+		MinigamesClient.connection().send(m);
+	}
+
 	public void onMessage(String type, JsonObject msg) {
 		switch (type) {
 			case "admin" -> {
 				boolean ok = msg.has("ok") && msg.get("ok").getAsBoolean();
 				if (ok) {
+					boolean was = isAdmin();
+					String before = role;
 					role = str(msg, "role");
-					MinigamesClient.chat("Signed in as " + role + ". Open the panel with /mgadmin or the Admin button in the menu.");
+					perms = new java.util.HashSet<>(strings(msg, "perms"));
+					if (!was) MinigamesClient.chat("Signed in as " + role + ". Open the panel with the Admin button in the menu.");
+					else if (!before.equals(role)) MinigamesClient.chat("You're now " + (role.equals("mod") ? "a mod" : "an admin") + " in Minigames.");
 					refresh(true);
+				} else if (msg.has("removed") && msg.get("removed").getAsBoolean()) {
+					role = "";
+					perms = java.util.Set.of();
+					MinigamesConfig cfg = MinigamesClient.config();
+					cfg.adminKey = "";
+					cfg.save();
+					MinigamesClient.chat("Your Minigames staff access was removed.");
 				} else {
 					role = "";
 					MinigamesClient.chat("That admin key wasn't accepted.");
 				}
+			}
+			case "admin_key" -> {
+				// an admin added me in the Staff tab: keep the key and sign in with it
+				String key = str(msg, "key");
+				if (key.isEmpty()) return;
+				MinigamesConfig cfg = MinigamesClient.config();
+				cfg.adminKey = key;
+				cfg.save();
+				String by = str(msg, "by");
+				MinigamesClient.chat((by.isEmpty() ? "An admin" : by) + " made you " + ("mod".equals(str(msg, "role")) ? "a mod" : "an admin") + " in Minigames.");
+				sendLogin(key);
+			}
+			case "staff_key" -> {
+				newKey = new NewKey(str(msg, "id"), str(msg, "who"), str(msg, "key"), msg.has("delivered") && msg.get("delivered").getAsBoolean());
 			}
 			case "admin_state" -> onState(msg);
 			case "admin_log" -> {
@@ -206,6 +290,18 @@ public final class Admin {
 			disabled = strings(msg, "disabled");
 			boards = strings(msg, "boards");
 			jackpot = num(msg, "jackpot");
+			if (msg.has("staff")) {
+				List<Staff> st = new ArrayList<>();
+				for (JsonElement e : arr(msg, "staff")) {
+					JsonObject o = e.getAsJsonObject();
+					st.add(new Staff(str(o, "id"), str(o, "name"), str(o, "uuid"), str(o, "role"), strings(o, "perms"), str(o, "by"),
+							o.has("delivered") && o.get("delivered").getAsBoolean(), o.has("online") && o.get("online").getAsBoolean()));
+				}
+				staff = st;
+				List<Owner> ow = new ArrayList<>();
+				for (JsonElement e : arr(msg, "owners")) ow.add(new Owner(str(e.getAsJsonObject(), "name"), str(e.getAsJsonObject(), "role")));
+				owners = ow;
+			}
 			stateAt = MinigamesClient.now();
 		} catch (RuntimeException ignored) {
 		}

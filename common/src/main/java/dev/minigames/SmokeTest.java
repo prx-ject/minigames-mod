@@ -135,6 +135,11 @@ public final class SmokeTest {
 			Mc.setScreen(new dev.minigames.ui.AdminScreen());
 		});
 		shot("admin-matches");
+		step(() -> {
+			dev.minigames.ui.AdminScreen.previewTab(5, "");
+			Mc.setScreen(new dev.minigames.ui.AdminScreen());
+		});
+		shot("admin-staff");
 		step(() -> dev.minigames.ui.AdminScreen.preview = false);
 		step(() -> Mc.setScreen(menu));
 		step(() -> {

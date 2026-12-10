@@ -61,7 +61,7 @@ const MOD_FILE = process.env.MOD_FILE || fileConfig.moderationFile || path.join(
 // Admins: [{name, key, role: "admin" | "mod"}]. ADMIN_KEY (env) adds one admin with any name, for testing.
 const ADMINS = (Array.isArray(fileConfig.admins) ? fileConfig.admins : [])
   .filter(a => a && typeof a.key === 'string' && a.key.length >= 6)
-  .map(a => ({ name: typeof a.name === 'string' ? a.name : '', key: a.key, role: a.role === 'mod' ? 'mod' : 'admin' }));
+  .map(a => ({ name: typeof a.name === 'string' ? a.name : '', key: a.key, role: a.role === 'mod' ? 'mod' : 'admin', perms: Array.isArray(a.perms) ? a.perms : null }));
 if (process.env.ADMIN_KEY) ADMINS.push({ name: process.env.ADMIN_NAME || '', key: process.env.ADMIN_KEY, role: process.env.ADMIN_ROLE === 'mod' ? 'mod' : 'admin' });
 
 const PROTOCOL_VERSION = 1;
@@ -1491,7 +1491,7 @@ function resultLine(game, team, others, score, points) {
 
 // ---------- admins and moderation ----------
 /** bans/mutes: name lower case -> {name, until (0 = for good), reason, by}; disabled: game ids; log: newest last */
-let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
+let moderation = { bans: {}, mutes: {}, disabled: [], log: [], staff: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
 // pranks any player can buy for chips (price, and how long a timed one lasts)
@@ -1506,8 +1506,108 @@ const PRANK_SHOP_COOLDOWN_MS = Number(process.env.PRANK_SHOP_COOLDOWN_MS) || 20_
 const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'herobrine', 'jumpscare', 'all', 'timeout', 'stop']);
 // a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
 const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
-// what each role may do ("mod" is for friends who keep chat tidy)
-const MOD_ACTS = new Set(['mute', 'unmute', 'kick', 'chat_delete', 'announce']);
+// Admins may do everything. Mods only get the permissions an admin ticks for them; each action needs one.
+const PERM_OF = {
+  chips_set: 'chips', chips_give: 'chips', wallet_reset: 'chips', jackpot_set: 'chips',
+  mute: 'chat', unmute: 'chat', chat_delete: 'chat', announce: 'chat',
+  kick: 'kick', ban: 'ban', unban: 'ban', match_end: 'matches',
+  board_remove: 'scores', board_reset: 'scores', game_toggle: 'games', prank: 'pranks',
+};
+const ALL_PERMS = ['chat', 'kick', 'ban', 'chips', 'pranks', 'matches', 'games', 'scores'];
+const DEFAULT_MOD_PERMS = ['chat', 'kick'];
+// actions a mod can't aim at an admin, whatever their permissions
+const NOT_ON_ADMINS = new Set(['kick', 'ban', 'mute', 'prank', 'chips_set', 'chips_give', 'wallet_reset']);
+
+function cleanPerms(list) {
+  return Array.isArray(list) ? ALL_PERMS.filter(p => list.includes(p)) : [...DEFAULT_MOD_PERMS];
+}
+
+/** A Minecraft UUID as 32 lower-case hex digits, or '' if it isn't one. */
+function normUuid(u) {
+  const t = typeof u === 'string' ? u.replace(/-/g, '').toLowerCase() : '';
+  return /^[0-9a-f]{32}$/.test(t) ? t : '';
+}
+
+/** Does this staff entry (added in the Staff tab) mean this connected player? */
+function staffMatches(entry, c) {
+  if (!c || !c.name) return false;
+  return (!!entry.uuid && normUuid(c.uuid) === entry.uuid) || (!!entry.name && entry.name.toLowerCase() === c.name.toLowerCase());
+}
+
+/** Signs a player in with a role, and tells their mod what they may do. */
+function grantRole(c, role, perms, staffId) {
+  c.role = role;
+  c.perms = role === 'mod' ? new Set(cleanPerms(perms)) : null;
+  c.staffId = staffId || null;
+  send(c, { t: 'admin', ok: true, role, perms: role === 'mod' ? [...c.perms] : ALL_PERMS });
+}
+
+/** A staff entry's key goes to that player's mod, which saves it and signs in. */
+function deliverStaffKey(entry, c, by) {
+  send(c, { t: 'admin_key', key: entry.key, role: entry.role, by: by || entry.by || '' });
+  entry.delivered = true;
+  saveModerationSoon();
+}
+
+/** On connect: hand over keys for staff added while this player was away. */
+function deliverPendingStaff(c) {
+  for (const e of moderation.staff) if (!e.delivered && staffMatches(e, c)) deliverStaffKey(e, c);
+}
+
+/** The Staff tab: add, change or remove admins and mods. Full admins only. */
+function staffAct(client, msg, act) {
+  const by = client.name;
+  if (act === 'staff_add') {
+    const name = typeof msg.name === 'string' ? msg.name.trim() : '';
+    let uuid = normUuid(msg.uuid);
+    if (msg.uuid && !uuid) return "That isn't a UUID";
+    if (name && !NAME_RE.test(name)) return "That isn't a Minecraft name";
+    let who = name;
+    const online = name ? findPlayer(name) : [...players.values()].find(c => uuid && normUuid(c.uuid) === uuid);
+    if (!uuid && online) uuid = normUuid(online.uuid);
+    if (!who && online) who = online.name;
+    if (!who && !uuid) return 'Type a name or a UUID';
+    const role = msg.role === 'mod' ? 'mod' : 'admin';
+    if (who && ADMINS.some(a => a.name && a.name.toLowerCase() === who.toLowerCase())) return `${who} is already an admin in config.json`;
+    const probe = { name: who, uuid };
+    if (moderation.staff.some(e => (e.uuid && e.uuid === uuid) || (e.name && who && e.name.toLowerCase() === who.toLowerCase()))) return `${who || uuid} is already staff: change them in the list`;
+    if (moderation.staff.length >= 100) return 'That is a lot of staff';
+    const entry = { id: newId(), name: who, uuid, role, perms: role === 'mod' ? [...DEFAULT_MOD_PERMS] : [], key: crypto.randomBytes(9).toString('base64url'), by, at: Date.now(), delivered: false };
+    moderation.staff.push(entry);
+    saveModerationSoon();
+    const target = [...players.values()].find(c => staffMatches(probe, c));
+    if (target) deliverStaffKey(entry, target, by);
+    send(client, { t: 'staff_key', id: entry.id, who: who || uuid, key: entry.key, delivered: !!target });
+    adminLog(by, role === 'mod' ? 'added mod' : 'added admin', who || uuid, uuid && who ? uuid : '');
+    return null;
+  }
+  const entry = moderation.staff.find(e => e.id === String(msg.id || ''));
+  if (!entry) return 'They were already removed';
+  const who = entry.name || entry.uuid;
+  const signedIn = [...players.values()].filter(c => c.staffId === entry.id);
+  if (act === 'staff_update') {
+    if (msg.role === 'mod' || msg.role === 'admin') entry.role = msg.role;
+    if (Array.isArray(msg.perms)) entry.perms = cleanPerms(msg.perms);
+    if (entry.role === 'mod' && !entry.perms.length && !Array.isArray(msg.perms)) entry.perms = [...DEFAULT_MOD_PERMS];
+    saveModerationSoon();
+    for (const c of signedIn) grantRole(c, entry.role, entry.perms, entry.id);
+    adminLog(by, 'changed staff', who, entry.role === 'mod' ? `mod: ${entry.perms.join(', ') || 'nothing'}` : 'admin');
+    return null;
+  }
+  if (act === 'staff_remove') {
+    moderation.staff = moderation.staff.filter(e => e !== entry);
+    saveModerationSoon();
+    for (const c of signedIn) {
+      c.role = null;
+      c.perms = null;
+      c.staffId = null;
+      send(c, { t: 'admin', ok: false, removed: true });
+    }
+    adminLog(by, 'removed staff', who);
+    return null;
+  }
+  return 'Unknown admin action';
+}
 
 function loadModeration() {
   try {
@@ -1517,6 +1617,8 @@ function loadModeration() {
       mutes: d.mutes && typeof d.mutes === 'object' ? d.mutes : {},
       disabled: Array.isArray(d.disabled) ? d.disabled.filter(g => typeof g === 'string' && GAME_RE.test(g)) : [],
       log: Array.isArray(d.log) ? d.log.slice(-ADMIN_LOG_MAX) : [],
+      staff: Array.isArray(d.staff) ? d.staff.filter(e => e && typeof e.id === 'string' && typeof e.key === 'string' && (e.name || e.uuid))
+        .map(e => ({ ...e, role: e.role === 'mod' ? 'mod' : 'admin', perms: cleanPerms(e.perms), uuid: normUuid(e.uuid) })) : [],
     };
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${MOD_FILE}: ${e.message}`);
@@ -1591,7 +1693,7 @@ function sameKey(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-function adminState() {
+function adminState(forClient) {
   const now = Date.now();
   const playing = new Map();
   for (const s of sessions.values()) for (const p of s.players) {
@@ -1613,7 +1715,14 @@ function adminState() {
   }));
   const bans = Object.values(moderation.bans).filter(b => activeMark('bans', b.name)).map(b => ({ name: b.name, until: b.until || 0, reason: b.reason || '' }));
   const mutes = Object.values(moderation.mutes).filter(m => activeMark('mutes', m.name)).map(m => ({ name: m.name, until: m.until || 0 }));
-  return { t: 'admin_state', players: list, matches, bans, mutes, disabled: moderation.disabled, jackpot, boards: [...boards.keys()].sort() };
+  const out = { t: 'admin_state', players: list, matches, bans, mutes, disabled: moderation.disabled, jackpot, boards: [...boards.keys()].sort() };
+  if (forClient && forClient.role === 'admin') {
+    // keys stay on the relay: the adder sees a new key once, in 'staff_key'
+    out.staff = moderation.staff.map(e => ({ id: e.id, name: e.name, uuid: e.uuid, role: e.role, perms: e.perms, by: e.by, at: e.at,
+      delivered: !!e.delivered, online: [...players.values()].some(c => c.staffId === e.id) }));
+    out.owners = ADMINS.map(a => ({ name: a.name, role: a.role }));
+  }
+  return out;
 }
 
 function int(v, min, max) {
@@ -1623,9 +1732,11 @@ function int(v, min, max) {
 /** One admin action. Returns an error text, or null when it worked. */
 function adminAct(client, msg) {
   const act = String(msg.act || '');
-  if (client.role !== 'admin' && !MOD_ACTS.has(act)) return "Mods can't do that";
+  if (act.startsWith('staff_')) return client.role === 'admin' ? staffAct(client, msg, act) : 'Only admins can change staff';
+  if (client.role !== 'admin' && !(client.perms && client.perms.has(PERM_OF[act]))) return "Mods can't do that";
   const name = typeof msg.name === 'string' ? msg.name.slice(0, 16) : '';
   const target = findPlayer(name);
+  if (client.role !== 'admin' && NOT_ON_ADMINS.has(act) && (target ? target.role === 'admin' : ADMINS.concat(moderation.staff).some(a => a.role === 'admin' && a.name && a.name.toLowerCase() === name.toLowerCase()))) return "Mods can't do that to an admin";
   const by = client.name;
   switch (act) {
     case 'chips_set':
@@ -1831,6 +1942,7 @@ function handle(client, msg) {
     log(`+ ${client.name} (${client.socket.remoteAddress}) - ${players.size} online`);
     send(client, { t: 'welcome', name: client.name, ver: PROTOCOL_VERSION, gifs: !!KLIPY_KEY });
     send(client, { t: 'chat_history', messages: chatLog });
+    deliverPendingStaff(client);
     broadcastOnline();
     return;
   }
@@ -1845,18 +1957,19 @@ function handle(client, msg) {
       client.adminTries = (client.adminTries || 0) + 1;
       if (client.adminTries > 5) return fail(client, 'Too many tries');
       const a = ADMINS.find(x => sameKey(x.key, msg.key) && (!x.name || x.name.toLowerCase() === client.name.toLowerCase()));
-      if (!a) {
+      const st = a ? null : moderation.staff.find(x => sameKey(x.key, msg.key) && staffMatches(x, client));
+      if (!a && !st) {
         log(`admin login failed for ${client.name}`);
         return send(client, { t: 'admin', ok: false });
       }
-      client.role = a.role;
-      log(`${client.name} signed in as ${a.role}`);
-      send(client, { t: 'admin', ok: true, role: a.role });
+      const role = (a || st).role;
+      grantRole(client, role, (a || st).perms, st ? st.id : null);
+      log(`${client.name} signed in as ${role}`);
       break;
     }
 
     case 'admin_state':
-      if (client.role) send(client, adminState());
+      if (client.role) send(client, adminState(client));
       break;
 
     case 'admin_log':
@@ -1867,7 +1980,7 @@ function handle(client, msg) {
       if (!client.role) break; // not an admin: say nothing, like an old relay
       const err = adminAct(client, msg);
       send(client, { t: 'admin_done', act: String(msg.act || ''), ok: !err, msg: err || '' });
-      if (!err) send(client, adminState());
+      if (!err) send(client, adminState(client));
       break;
     }
 

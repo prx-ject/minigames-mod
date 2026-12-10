@@ -20,7 +20,7 @@ import net.minecraft.network.chat.Component;
  * A "mod" sees the same panel with only mute, kick, chat delete and announcements enabled.
  */
 public final class AdminScreen extends UiScreen {
-	private static final String[] TABS = {"Players", "Matches", "Chat", "Server", "Log"};
+	private static final String[] TABS = {"Players", "Matches", "Chat", "Server", "Log", "Staff"};
 	/** 0 = until "Stop pranks". */
 	private static final int[] PRANK_SECONDS = {15, 30, 60, 120, 300, 600, 0};
 	private static final int GOLD = 0xFFFFD770;
@@ -30,6 +30,9 @@ public final class AdminScreen extends UiScreen {
 
 	private static int tab;
 	private static String selected = "";
+	private static String staffSel = "";
+	private static boolean addAsMod = true;
+	private EditBox staffBox;
 	private static int prankIdx = 1;
 	private static int chipsInput = 1000;
 	private static int jackpotInput;
@@ -79,6 +82,12 @@ public final class AdminScreen extends UiScreen {
 		soundBox.setValue(startQuery);
 		startQuery = "";
 		addRenderableWidget(soundBox);
+		staffBox = new EditBox(font, 0, 0, 100, 12, Component.literal("Name or UUID"));
+		staffBox.setMaxLength(36);
+		staffBox.setBordered(false);
+		staffBox.setTextColor(Theme.TEXT);
+		staffBox.visible = staffBox.active = false;
+		addRenderableWidget(staffBox);
 	}
 
 	@Override
@@ -106,7 +115,9 @@ public final class AdminScreen extends UiScreen {
 		Theme.card(g, rx, py + 14, font.width(role) + 10, 12, 6, Theme.lerp(Theme.PANEL, GOLD, 0.25f), GOLD);
 		Theme.text(g, font, role, rx + 5, py + 16, GOLD);
 		int tx = rx + font.width(role) + 18;
+		if (tab == 5 && !full()) tab = 0;
 		for (int i = 0; i < TABS.length; i++) {
+			if (i == 5 && !full()) continue; // the Staff tab is for admins only
 			int w = font.width(TABS[i]) + 14;
 			final int idx = i;
 			button(g, "tab" + i, TABS[i], tx, py + 12, w, 16, i == tab ? UiScreen.Style.PRIMARY : UiScreen.Style.GHOST, true, () -> {
@@ -119,6 +130,7 @@ public final class AdminScreen extends UiScreen {
 		g.fill(px + 1, py + 38, px + pw - 1, py + 39, Theme.PANEL_EDGE);
 
 		announceBox.visible = announceBox.active = tab == 3;
+		staffBox.visible = staffBox.active = tab == 5;
 		soundBox.visible = soundBox.active = false; // drawSoundPicker shows it
 		int top = py + 46, bottom = py + ph - 22;
 		switch (tab) {
@@ -126,6 +138,7 @@ public final class AdminScreen extends UiScreen {
 			case 1 -> drawMatches(g, top, bottom);
 			case 2 -> drawChat(g, top, bottom);
 			case 3 -> drawServer(g, top, bottom);
+			case 5 -> drawStaff(g, top, bottom);
 			default -> drawLog(g, top, bottom);
 		}
 
@@ -136,6 +149,11 @@ public final class AdminScreen extends UiScreen {
 
 	private boolean full() {
 		return preview || admin().isFullAdmin();
+	}
+
+	/** Admins can do everything; a mod only what an admin ticked for them in the Staff tab. */
+	private boolean can(String perm) {
+		return preview || admin().can(perm);
 	}
 
 	// ----- players -----
@@ -185,13 +203,13 @@ public final class AdminScreen extends UiScreen {
 		// chips
 		Theme.text(g, font, "CHIPS", x, y + 3, Theme.TEXT_FAINT);
 		int bx = x + 44;
-		amountField(g, "chips", bx, y, 58, 14, chipsInput, 10_000_000, full(), v -> chipsInput = v);
+		amountField(g, "chips", bx, y, 58, 14, chipsInput, 10_000_000, can("chips"), v -> chipsInput = v);
 		bx += 62;
 		int bw = (x + w - bx - 9) / 4;
-		button(g, "set", "Set", bx, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("chips_set", "name", name, "amount", chipsInput));
-		button(g, "give", "Give", bx + bw + 3, y, bw, 14, UiScreen.Style.SUCCESS, full(), () -> a.act("chips_give", "name", name, "amount", chipsInput));
-		button(g, "take", "Take", bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, full(), () -> a.act("chips_give", "name", name, "amount", -chipsInput));
-		button(g, "reset", armed("reset:" + name) ? "Sure?" : "Reset", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, full(),
+		button(g, "set", "Set", bx, y, bw, 14, UiScreen.Style.SECONDARY, can("chips"), () -> a.act("chips_set", "name", name, "amount", chipsInput));
+		button(g, "give", "Give", bx + bw + 3, y, bw, 14, UiScreen.Style.SUCCESS, can("chips"), () -> a.act("chips_give", "name", name, "amount", chipsInput));
+		button(g, "take", "Take", bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, can("chips"), () -> a.act("chips_give", "name", name, "amount", -chipsInput));
+		button(g, "reset", armed("reset:" + name) ? "Sure?" : "Reset", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, can("chips"),
 				() -> confirmClick("reset:" + name, () -> a.act("wallet_reset", "name", name)));
 		y += 22;
 
@@ -200,61 +218,61 @@ public final class AdminScreen extends UiScreen {
 		bx = x + 44;
 		bw = (x + w - bx - 9) / 4;
 		boolean muted = sel.mutedUntil() != null;
-		button(g, "m10", pick("Mute 10m", "10m", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 10));
-		button(g, "m60", pick("Mute 1h", "1h", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 60));
-		button(g, "mall", pick("Mute", "Mute", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, true, () -> a.act("mute", "name", name, "minutes", 0));
-		button(g, "unmute", pick("Unmute", "Un", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SUCCESS, muted, () -> a.act("unmute", "name", name));
+		button(g, "m10", pick("Mute 10m", "10m", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, can("chat"), () -> a.act("mute", "name", name, "minutes", 10));
+		button(g, "m60", pick("Mute 1h", "1h", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, can("chat"), () -> a.act("mute", "name", name, "minutes", 60));
+		button(g, "mall", pick("Mute", "Mute", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, can("chat"), () -> a.act("mute", "name", name, "minutes", 0));
+		button(g, "unmute", pick("Unmute", "Un", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SUCCESS, muted && can("chat"), () -> a.act("unmute", "name", name));
 		y += 22;
 
 		// access
 		Theme.text(g, font, "ACCESS", x, y + 3, Theme.TEXT_FAINT);
 		bw = (x + w - bx - 9) / 4;
-		button(g, "kick", armed("kick:" + name) ? "Sure?" : "Kick", bx, y, bw, 14, UiScreen.Style.DANGER, true,
+		button(g, "kick", armed("kick:" + name) ? "Sure?" : "Kick", bx, y, bw, 14, UiScreen.Style.DANGER, can("kick"),
 				() -> confirmClick("kick:" + name, () -> a.act("kick", "name", name)));
-		button(g, "ban1", armed("ban1:" + name) ? "Sure?" : pick("Ban 1 day", "Ban 1d", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "ban1", armed("ban1:" + name) ? "Sure?" : pick("Ban 1 day", "Ban 1d", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.DANGER, can("ban"),
 				() -> confirmClick("ban1:" + name, () -> a.act("ban", "name", name, "minutes", 1440)));
-		button(g, "banall", armed("banall:" + name) ? "Sure?" : pick("Ban for good", "Ban", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "banall", armed("banall:" + name) ? "Sure?" : pick("Ban for good", "Ban", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.DANGER, can("ban"),
 				() -> confirmClick("banall:" + name, () -> a.act("ban", "name", name, "minutes", 0)));
-		button(g, "lbrm", armed("lbrm:" + name) ? "Sure?" : pick("Wipe scores", "Wipe", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "lbrm", armed("lbrm:" + name) ? "Sure?" : pick("Wipe scores", "Wipe", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, can("scores"),
 				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
 		y += 22;
 
 		// pranks
 		Theme.text(g, font, "PRANKS", x, y + 3, Theme.TEXT_FAINT);
 		int secs = PRANK_SECONDS[prankIdx];
-		button(g, "secs", secs == 0 ? "\u221E" : secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, full(),
+		button(g, "secs", secs == 0 ? "\u221E" : secs >= 60 ? secs / 60 + "m" : secs + "s", bx, y, 30, 14, UiScreen.Style.SECONDARY, can("pranks"),
 				() -> prankIdx = (prankIdx + 1) % PRANK_SECONDS.length);
 		int px2 = bx + 33;
 		bw = (x + w - px2 - 6) / 3;
-		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> prank(a, name, "james", secs));
-		button(g, "pjw", pick("...but WORSE", "WORSE", bw), px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "pj", pick("James Mode", "James", bw), px2, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"), () -> prank(a, name, "james", secs));
+		button(g, "pjw", pick("...but WORSE", "WORSE", bw), px2 + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"),
 				() -> prank(a, name, "james_worse", secs));
-		button(g, "phb", "Herobrine", px2 + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "phb", "Herobrine", px2 + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"),
 				() -> prank(a, name, "herobrine", secs));
 		y += 17;
 		bw = (x + w - bx - 9) / 4;
-		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"),
 				() -> prank(a, name, "dinnerbone", secs));
-		button(g, "ph", pick("Hotbar shuffle", "Hotbar", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "ph", pick("Hotbar shuffle", "Hotbar", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"),
 				() -> prank(a, name, "hotbar", secs));
-		button(g, "pp", pick("Potato mode", "Potato", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+		button(g, "pp", pick("Potato mode", "Potato", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"),
 				() -> prank(a, name, "potato", secs));
-		button(g, "pto", armed("pto:" + name) ? "Sure?" : "Time out", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, full(),
+		button(g, "pto", armed("pto:" + name) ? "Sure?" : "Time out", bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.DANGER, can("pranks"),
 				() -> confirmClick("pto:" + name, () -> a.act("prank", "name", name, "effect", "timeout")));
 		y += 17;
 		bw = (x + w - bx - 9) / 4;
-		button(g, "pn", pick("Fake jackpot", "Jackpot", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, full(),
+		button(g, "pn", pick("Fake jackpot", "Jackpot", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, can("pranks"),
 				() -> a.act("prank", "name", name, "effect", "notice", "title", "JACKPOT!", "text", "You won 1,000,000 chips"));
-		button(g, "ps", pick("Spooky sound", "Spooky", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "sound"));
-		button(g, "pany", pick("Any sound...", "Sound...", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> {
+		button(g, "ps", pick("Spooky sound", "Spooky", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, can("pranks"), () -> a.act("prank", "name", name, "effect", "sound"));
+		button(g, "pany", pick("Any sound...", "Sound...", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, can("pranks"), () -> {
 			soundOpen = true;
 			scroll = scrollTarget = 0;
 		});
-		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "stop"));
+		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.SECONDARY, can("pranks"), () -> a.act("prank", "name", name, "effect", "stop"));
 		y += 17;
-		button(g, "pjs", "Jumpscare", bx, y, bw, 14, UiScreen.Style.PRIMARY, full(), () -> a.act("prank", "name", name, "effect", "jumpscare"));
+		button(g, "pjs", "Jumpscare", bx, y, bw, 14, UiScreen.Style.PRIMARY, can("pranks"), () -> a.act("prank", "name", name, "effect", "jumpscare"));
 		int allW = x + w - (bx + bw + 3);
-		button(g, "pall", pick("Prank all (everything but Time out)", "Prank all", allW), bx + bw + 3, y, allW, 14, UiScreen.Style.DANGER, full(),
+		button(g, "pall", pick("Prank all (everything but Time out)", "Prank all", allW), bx + bw + 3, y, allW, 14, UiScreen.Style.DANGER, can("pranks"),
 				() -> prank(a, name, "all", secs));
 		y += 22;
 		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, secs == 0 ? "\u221E keeps pranks on until you press Stop." : "Pranks switch off by themselves, or with Stop.", w), x, y, Theme.TEXT_FAINT);
@@ -303,7 +321,7 @@ public final class AdminScreen extends UiScreen {
 		boolean has = !soundPick.isEmpty();
 		button(g, "stry", pick("Try it", "Try", bw), x + (bw + 3) * 2, cy, bw, 14, UiScreen.Style.SECONDARY, has,
 				() -> dev.minigames.mc.Mc.playSoundId(soundPick, PITCHES[pitchIdx], false));
-		button(g, "splay", pick("Play to them", "Play", bw), x + (bw + 3) * 3, cy, bw, 14, UiScreen.Style.PRIMARY, has && full(),
+		button(g, "splay", pick("Play to them", "Play", bw), x + (bw + 3) * 3, cy, bw, 14, UiScreen.Style.PRIMARY, has && can("pranks"),
 				() -> a.act("prank", "name", name, "effect", "sound", "sound", soundPick, "behind", soundBehind, "pitch", PITCHES[pitchIdx]));
 
 		// results
@@ -361,6 +379,124 @@ public final class AdminScreen extends UiScreen {
 
 	// ----- matches -----
 
+	// ----- Staff: add admins and mods by name or UUID, and pick what each mod may do -----
+
+	private void drawStaff(Gfx g, int top, int bottom) {
+		Admin a = admin();
+		int lx = px + 16, lw = Math.min(210, (pw - 44) / 2);
+		int x = lx + lw + 12, w = px + pw - 16 - x;
+		g.fill(x - 6, top, x - 5, bottom, Theme.PANEL_EDGE);
+
+		// left: add someone
+		Theme.text(g, font, "ADD STAFF", lx, top, Theme.TEXT_FAINT);
+		int y = top + 11;
+		Theme.card(g, lx, y, lw, 16, 6, Theme.PANEL, staffBox.isFocused() ? Theme.ACCENT : Theme.SURFACE_EDGE);
+		staffBox.setX(lx + 6);
+		staffBox.setY(y + 4);
+		staffBox.setWidth(lw - 12);
+		staffBox.setTextColor(Theme.TEXT);
+		if (staffBox.getValue().isEmpty() && !staffBox.isFocused()) Theme.text(g, font, "Minecraft name or UUID", lx + 6, y + 4, Theme.TEXT_FAINT);
+		clickable(lx, y, lw, 16, () -> {
+			staffBox.setFocused(true);
+			setFocused(staffBox);
+		});
+		y += 20;
+		int hw = (lw - 3) / 2;
+		button(g, "asadmin", "Admin", lx, y, hw, 14, addAsMod ? UiScreen.Style.SECONDARY : UiScreen.Style.PRIMARY, true, () -> addAsMod = false);
+		button(g, "asmod", "Mod", lx + hw + 3, y, hw, 14, addAsMod ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true, () -> addAsMod = true);
+		y += 18;
+		String typed = staffBox.getValue().trim();
+		boolean isUuid = typed.replace("-", "").matches("[0-9a-fA-F]{32}");
+		button(g, "staffadd", "Add " + (addAsMod ? "mod" : "admin"), lx, y, lw, 16, UiScreen.Style.SUCCESS, !typed.isEmpty(), () -> {
+			if (isUuid) a.act("staff_add", "uuid", typed, "role", addAsMod ? "mod" : "admin");
+			else a.act("staff_add", "name", typed, "role", addAsMod ? "mod" : "admin");
+			staffBox.setValue("");
+		});
+		y += 24;
+		Admin.NewKey nk = preview ? new Admin.NewKey("", "Steve", "kX3v9QpL2mNa", true) : a.newKey();
+		if (nk != null) {
+			Theme.card(g, lx, y, lw, 52, 6, Theme.SURFACE, GOLD);
+			Theme.text(g, font, Theme.fit(font, "Key for " + nk.who(), lw - 12), lx + 6, y + 5, Theme.TEXT_DIM);
+			Theme.text(g, font, nk.key(), lx + 6, y + 17, GOLD);
+			String how = nk.delivered() ? "Sent to their game. They're signed in." : "They get it the next time they join.";
+			Theme.text(g, font, Theme.fit(font, how, lw - 12), lx + 6, y + 29, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, "Or they type /mgadmin login KEY in Chat.", lw - 12), lx + 6, y + 39, Theme.TEXT_FAINT);
+			y += 58;
+		}
+		if (y + 20 <= bottom) {
+			Theme.text(g, font, Theme.fit(font, "Admins can do everything.", lw), lx, y, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, "Pick what each mod can do on the right.", lw), lx, y + 10, Theme.TEXT_FAINT);
+		}
+
+		// right: everyone with a role
+		Theme.text(g, font, "STAFF", x, top, Theme.TEXT_FAINT);
+		y = top + 11;
+		List<Admin.Owner> owners = preview ? List.of(new Admin.Owner("Hades", "admin")) : a.owners();
+		List<Admin.Staff> staff = preview
+				? List.of(new Admin.Staff("s1", "Mira", "", "mod", List.of("chat", "kick", "pranks"), "Hades", true, true),
+						new Admin.Staff("s2", "", "1234567890abcdef1234567890abcdef", "admin", List.of(), "Hades", false, false))
+				: a.staff();
+		if (staffSel.isEmpty() && preview) staffSel = "s1";
+		for (Admin.Owner o : owners) {
+			if (y + 16 > bottom) break;
+			Theme.card(g, x, y, w, 14, 5, Theme.SURFACE, Theme.SURFACE_EDGE);
+			Theme.text(g, font, Theme.fit(font, (o.name().isEmpty() ? "(any name)" : o.name()), w - 80), x + 6, y + 3, Theme.TEXT);
+			String tag = o.role() + " · config";
+			Theme.text(g, font, tag, x + w - 6 - font.width(tag), y + 3, Theme.TEXT_FAINT);
+			y += 16;
+		}
+		Admin.Staff sel = null;
+		for (Admin.Staff st : staff) {
+			if (st.id().equals(staffSel)) sel = st;
+			if (y + 16 > bottom) continue;
+			boolean on = st.id().equals(staffSel);
+			float hv = hoverAnim("st:" + st.id(), isHovered(x, y, w, 14));
+			Theme.card(g, x, y, w, 14, 5, on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.3f) : Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv),
+					on ? Theme.ACCENT : Theme.SURFACE_EDGE);
+			Theme.dot(g, x + 8, y + 7, 3, st.online() ? Theme.GREEN : Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, st.label(), w - 100), x + 15, y + 3, Theme.TEXT);
+			String tag = st.role() + (st.delivered() ? "" : " · waiting");
+			Theme.text(g, font, tag, x + w - 6 - font.width(tag), y + 3, st.role().equals("admin") ? GOLD : Theme.TEXT_DIM);
+			final String id = st.id();
+			clickable(x, y, w, 14, () -> staffSel = id);
+			y += 16;
+		}
+		if (owners.isEmpty() && staff.isEmpty()) Theme.text(g, font, "Nobody yet", x, y + 2, Theme.TEXT_DIM);
+		if (sel == null) return;
+
+		// the picked one: role, a mod's permissions, remove
+		y += 6;
+		if (y + 60 > bottom) y = bottom - 60;
+		final Admin.Staff s = sel;
+		Theme.text(g, font, Theme.fit(font, s.label() + (s.uuid().isEmpty() ? "" : "  " + s.uuid().substring(0, 8)), w - 70), x, y + 3, Theme.TEXT);
+		String rk = "strm:" + s.id();
+		button(g, rk, armed(rk) ? "Sure?" : "Remove", x + w - 60, y, 60, 14, UiScreen.Style.DANGER, true,
+				() -> confirmClick(rk, () -> a.act("staff_remove", "id", s.id())));
+		y += 17;
+		int rw = (w - 3) / 2;
+		button(g, "stadm", "Admin", x, y, rw, 14, s.role().equals("admin") ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true,
+				() -> a.act("staff_update", "id", s.id(), "role", "admin"));
+		button(g, "stmod", "Mod", x + rw + 3, y, rw, 14, s.role().equals("mod") ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true,
+				() -> a.act("staff_update", "id", s.id(), "role", "mod"));
+		y += 18;
+		if (!s.role().equals("mod")) return;
+		for (int i = 0; i < Admin.PERMS.length; i++) {
+			String perm = Admin.PERMS[i][0];
+			boolean has = s.perms().contains(perm);
+			int bx = x + (i % 2) * (rw + 3), by = y + (i / 2) * 16;
+			if (by + 14 > bottom) break;
+			button(g, "perm:" + perm, Theme.fit(font, (has ? "\u2714 " : "") + Admin.PERMS[i][1], rw - 8), bx, by, rw, 14,
+					has ? UiScreen.Style.SUCCESS : UiScreen.Style.SECONDARY, true, () -> {
+						List<String> next = new java.util.ArrayList<>(s.perms());
+						if (has) next.remove(perm);
+						else next.add(perm);
+						com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
+						for (String p : next) arr.add(p);
+						a.actJson("staff_update", "id", s.id(), "perms", arr);
+					});
+		}
+	}
+
 	private void drawMatches(Gfx g, int top, int bottom) {
 		List<Admin.Match> ms = preview ? List.of(new Admin.Match("a", "chess", List.of("Steve", "Mira"), 500, 320, false),
 				new Admin.Match("b", "connect4", List.of("Alex", "Computer"), 0, 45, true)) : admin().matches();
@@ -381,7 +517,7 @@ public final class AdminScreen extends UiScreen {
 			}
 			String key = "end:" + m.id();
 			String label = armed(key) ? "Sure?" : m.pot() > 0 ? "End + refund" : "End";
-			button(g, key, label, x + w - 92, y + 5, 86, 14, UiScreen.Style.DANGER, true, () -> confirmClick(key, () -> admin().act("match_end", "id", m.id())));
+			button(g, key, label, x + w - 92, y + 5, 86, 14, UiScreen.Style.DANGER, can("matches"), () -> confirmClick(key, () -> admin().act("match_end", "id", m.id())));
 			y += 27;
 		}
 	}
@@ -409,7 +545,7 @@ public final class AdminScreen extends UiScreen {
 			Theme.text(g, font, m.from(), x, y + 4, ChatState.nameColor(m.from()));
 			int tx = x + font.width(m.from()) + 6;
 			Theme.text(g, font, Theme.fit(font, text, x + w - 60 - tx), tx, y + 4, Theme.TEXT_DIM);
-			button(g, "del:" + m.id(), "Delete", x + w - 52, y + 1, 52, 13, UiScreen.Style.GHOST, true, () -> admin().act("chat_delete", "id", m.id()));
+			button(g, "del:" + m.id(), "Delete", x + w - 52, y + 1, 52, 13, UiScreen.Style.GHOST, can("chat"), () -> admin().act("chat_delete", "id", m.id()));
 			y += rowH;
 		}
 	}
@@ -433,7 +569,7 @@ public final class AdminScreen extends UiScreen {
 			announceBox.setFocused(true);
 			setFocused(announceBox);
 		});
-		button(g, "announce", "Send", x + w - 58, y, 58, 16, UiScreen.Style.PRIMARY, !announceBox.getValue().isBlank(), () -> {
+		button(g, "announce", "Send", x + w - 58, y, 58, 16, UiScreen.Style.PRIMARY, can("chat") && !announceBox.getValue().isBlank(), () -> {
 			a.act("announce", "text", announceBox.getValue());
 			announceBox.setValue("");
 		});
@@ -449,7 +585,7 @@ public final class AdminScreen extends UiScreen {
 			int cx = x + (i % cols) * (cw + 3), cy = y + (i / cols) * 16;
 			boolean off = (preview ? List.of("holdem") : a.disabled()).contains(gm.id());
 			button(g, "game:" + gm.id(), Theme.fit(font, (off ? "OFF  " : "") + gm.name(), cw - 8), cx, cy, cw, 14,
-					off ? UiScreen.Style.DANGER : UiScreen.Style.SECONDARY, full(), () -> a.act("game_toggle", "game", gm.id(), "off", !off));
+					off ? UiScreen.Style.DANGER : UiScreen.Style.SECONDARY, can("games"), () -> a.act("game_toggle", "game", gm.id(), "off", !off));
 		}
 		y += ((games.size() + cols - 1) / cols) * 16 + 6;
 
@@ -458,8 +594,8 @@ public final class AdminScreen extends UiScreen {
 		Theme.text(g, font, "SLOTS JACKPOT", x, y + 3, Theme.TEXT_FAINT);
 		if (jackpotInput == 0) jackpotInput = preview ? 4210 : a.jackpot();
 		int jx = x + font.width("SLOTS JACKPOT") + 6;
-		amountField(g, "jackpot", jx, y, 60, 14, jackpotInput, 10_000_000, full(), v -> jackpotInput = v);
-		button(g, "jset", "Set", jx + 64, y, 34, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("jackpot_set", "amount", jackpotInput));
+		amountField(g, "jackpot", jx, y, 60, 14, jackpotInput, 10_000_000, can("chips"), v -> jackpotInput = v);
+		button(g, "jset", "Set", jx + 64, y, 34, 14, UiScreen.Style.SECONDARY, can("chips"), () -> a.act("jackpot_set", "amount", jackpotInput));
 		List<String> boards = new ArrayList<>();
 		for (String b : preview ? List.of("updraft", "snake", "wins_chess") : a.boards()) {
 			if (!b.startsWith("plays_") && !b.equals("casino")) boards.add(b);
@@ -470,9 +606,9 @@ public final class AdminScreen extends UiScreen {
 			boardIdx = Math.floorMod(boardIdx, boards.size());
 			String board = boards.get(boardIdx);
 			int sx = bx + font.width("RESET BOARD") + 6, sw = x + w - sx - 52;
-			button(g, "board", Theme.fit(font, board, sw - 8), sx, y, sw, 14, UiScreen.Style.GHOST, full(), () -> boardIdx++);
+			button(g, "board", Theme.fit(font, board, sw - 8), sx, y, sw, 14, UiScreen.Style.GHOST, can("scores"), () -> boardIdx++);
 			String key = "breset:" + board;
-			button(g, key, armed(key) ? "Sure?" : "Reset", x + w - 48, y, 48, 14, UiScreen.Style.DANGER, full(),
+			button(g, key, armed(key) ? "Sure?" : "Reset", x + w - 48, y, 48, 14, UiScreen.Style.DANGER, can("scores"),
 					() -> confirmClick(key, () -> a.act("board_reset", "board", board)));
 		}
 		y += 22;
@@ -486,14 +622,14 @@ public final class AdminScreen extends UiScreen {
 		for (Admin.Mark b : bans) {
 			if (by + 14 > bottom) break;
 			Theme.text(g, font, Theme.fit(font, b.name() + "  " + untilText(b.until()) + (b.reason().isEmpty() ? "" : "  · " + b.reason()), half - 56), x, by + 3, Theme.TEXT_DIM);
-			button(g, "unban:" + b.name(), "Unban", x + half - 50, by, 50, 13, UiScreen.Style.SUCCESS, full(), () -> a.act("unban", "name", b.name()));
+			button(g, "unban:" + b.name(), "Unban", x + half - 50, by, 50, 13, UiScreen.Style.SUCCESS, can("ban"), () -> a.act("unban", "name", b.name()));
 			by += 15;
 		}
 		by = y + 11;
 		for (Admin.Mark m : mutes) {
 			if (by + 14 > bottom) break;
 			Theme.text(g, font, Theme.fit(font, m.name() + "  " + untilText(m.until()), half - 56), bx, by + 3, Theme.TEXT_DIM);
-			button(g, "unmute:" + m.name(), "Unmute", x + w - 50, by, 50, 13, UiScreen.Style.SUCCESS, true, () -> a.act("unmute", "name", m.name()));
+			button(g, "unmute:" + m.name(), "Unmute", x + w - 50, by, 50, 13, UiScreen.Style.SUCCESS, can("chat"), () -> a.act("unmute", "name", m.name()));
 			by += 15;
 		}
 	}
