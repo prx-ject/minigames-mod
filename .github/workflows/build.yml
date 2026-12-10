@@ -29,8 +29,8 @@ jobs:
         run: |
           for j in $(find ~/.gradle/caches/fabric-loom -name 'minecraft-client.jar' | head -1); do
             echo "JAR $j"
-            for c in net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.player.RemotePlayer net.minecraft.client.player.AbstractClientPlayer com.mojang.authlib.GameProfile net.minecraft.client.resources.PlayerSkin net.minecraft.world.entity.player.PlayerSkin net.minecraft.client.renderer.entity.player.AvatarRenderer net.minecraft.client.renderer.entity.player.PlayerRenderer net.minecraft.core.ClientAsset net.minecraft.core.ClientAsset\$Texture net.minecraft.core.ClientAsset\$ResourceTexture; do
-              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |record |entity|player|skin|public .*\(|texture|invisible|name" | head -60
+            for c in net.minecraft.client.Minecraft net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.gui.screens.DisconnectedScreen net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.client.gui.screens.PauseScreen net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen net.minecraft.client.gui.screens.TitleScreen; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |disconnect|clearLevel|public .*Screen\(|isLocalServer|getCurrentServer|singleplayer" | head -60
             done
           done
           for j in $(find ~/.gradle/caches/fabric-loom ~/.gradle/caches/forge_gradle \( -name 'minecraft-client.jar' -o -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' \) 2>/dev/null | head -1); do
@@ -63,8 +63,8 @@ jobs:
         run: |
           for j in $(find ~/.gradle/caches/forge_gradle -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' | head -1); do
             echo "JAR $j"
-            for c in net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.player.RemotePlayer net.minecraft.client.player.AbstractClientPlayer com.mojang.authlib.GameProfile net.minecraft.client.resources.PlayerSkin net.minecraft.world.entity.player.PlayerSkin net.minecraft.client.renderer.entity.player.AvatarRenderer net.minecraft.client.renderer.entity.player.PlayerRenderer net.minecraft.core.ClientAsset net.minecraft.core.ClientAsset\$Texture net.minecraft.core.ClientAsset\$ResourceTexture; do
-              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |record |entity|player|skin|public .*\(|texture|invisible|name" | head -60
+            for c in net.minecraft.client.Minecraft net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.gui.screens.DisconnectedScreen net.minecraft.client.multiplayer.ClientPacketListener net.minecraft.client.gui.screens.PauseScreen net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen net.minecraft.client.gui.screens.TitleScreen; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |disconnect|clearLevel|public .*Screen\(|isLocalServer|getCurrentServer|singleplayer" | head -60
             done
           done
           for j in $(find ~/.gradle/caches/fabric-loom ~/.gradle/caches/forge_gradle \( -name 'minecraft-client.jar' -o -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' \) 2>/dev/null | head -1); do
