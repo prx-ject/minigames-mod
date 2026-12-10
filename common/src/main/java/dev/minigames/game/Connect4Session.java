@@ -274,6 +274,7 @@ public final class Connect4Session extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		for (int[] col : board) Arrays.fill(col, EMPTY);
 		for (long[] col : placedAt) Arrays.fill(col, 0L);
 		lastCol = lastRow = -1;

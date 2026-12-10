@@ -356,6 +356,7 @@ public final class ChessSession extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		pos = ChessPosition.start();
 		history.clear();
 		history.add(pos.repetitionKey());

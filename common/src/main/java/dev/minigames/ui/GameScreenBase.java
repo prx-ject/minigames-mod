@@ -38,6 +38,7 @@ public abstract class GameScreenBase extends UiScreen {
 	protected void drawExtras(Gfx g) {
 		int[] r = panelRect();
 		if (r[2] <= 0) return;
+		drawWagerBadge(g, r);
 		java.util.List<String> w = session.watchers();
 		String label;
 		int accent;
@@ -70,6 +71,27 @@ public abstract class GameScreenBase extends UiScreen {
 			Theme.card(g, nx, mouseY + 10, nw, 14, 6, Theme.TOOLTIP, Theme.SURFACE_EDGE);
 			Theme.text(g, font, names, nx + 6, mouseY + 13, Theme.TEXT_DIM);
 		}
+	}
+
+	/** The wager above the panel's left edge: the pot while a round is on, then how it went. */
+	private void drawWagerBadge(Gfx g, int[] r) {
+		String line = session.wagerLine();
+		if (line.isEmpty()) return;
+		int res = session.wagerResult();
+		boolean live = "live".equals(session.wagerState());
+		int accent = live ? 0xFFFFD770 : res > 0 ? Theme.GREEN : res < 0 ? Theme.RED : Theme.TEXT_DIM;
+		int bw = font.width(line) + 24, bh = 14;
+		int bx = r[0] + 6;
+		int by = r[1] - bh - 4;
+		if (by < 2) by = r[1] + r[3] + 4;
+		if (by + bh > height) return;
+		Theme.beginBatch();
+		Theme.card(g, bx, by, bw, bh, bh / 2, Theme.PANEL, Theme.lerp(Theme.PANEL_EDGE, accent, 0.6f));
+		// a little chip
+		Theme.dot(g, bx + 9, by + bh / 2, 4, 0xFFC9971F);
+		Theme.dot(g, bx + 9, by + bh / 2, 2, 0xFFFFCF5C);
+		Theme.endBatch(g);
+		Theme.text(g, font, line, bx + 17, by + 3, live ? 0xFFFFD770 : accent);
 	}
 
 	/** Leave button: quits a running match, or just closes a finished one. */
@@ -115,8 +137,21 @@ public abstract class GameScreenBase extends UiScreen {
 	/** Title on the left and a Leave/Close button on the right. */
 	protected void header(Gfx g, String title, int px, int py, int pw) {
 		Theme.textScaled(g, font, title, px + 16, py + 14, 1.35f, Theme.TEXT);
-		button(g, "leave", session.isEnded() ? "Close" : "Leave", px + pw - 16 - 50, py + 12, 50, 16, UiScreen.Style.DANGER, true,
-				this::leaveMatch);
+		leaveButton(g, px + pw - 16, py + 12);
+	}
+
+	/**
+	 * Leave/Close, right-aligned at rightX. While my chips are on a wagered round, leaving loses them, so it
+	 * takes a second click ("Lose 250?").
+	 */
+	protected void leaveButton(Gfx g, int rightX, int y) {
+		if (session.wagerAtRisk()) {
+			String label = armed("leave") ? "Lose " + session.wager() + "?" : "Leave";
+			int bw = Math.max(50, font.width(label) + 14);
+			button(g, "leave", label, rightX - bw, y, bw, 16, UiScreen.Style.DANGER, true, () -> confirmClick("leave", this::leaveMatch));
+			return;
+		}
+		button(g, "leave", session.isEnded() ? "Close" : "Leave", rightX - 50, y, 50, 16, UiScreen.Style.DANGER, true, this::leaveMatch);
 	}
 
 	/** Rounded name chip. Leaves room on the left (centre x+12, y+11) for the caller's icon. */

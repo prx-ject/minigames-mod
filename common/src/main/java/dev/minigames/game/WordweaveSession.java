@@ -619,6 +619,7 @@ public final class WordweaveSession extends GameSession {
 			for (Seat o : seats) {
 				if (o != s && o.active) other = o;
 			}
+			if (meIdx >= 0 && other != null) reportOutcome(List.of(other.name));
 			if (idx == meIdx) {
 				if (other != null) rec.put(other.name, Stats.Result.LOSS);
 				finish(Outcome.LOSS, "You resigned", rec);
@@ -676,6 +677,10 @@ public final class WordweaveSession extends GameSession {
 			rec.put(s.name, me.score > s.score ? Stats.Result.WIN : me.score < s.score ? Stats.Result.LOSS : Stats.Result.DRAW);
 		}
 		Outcome o = !top.contains(me) ? Outcome.LOSS : top.size() == 1 ? Outcome.WIN : Outcome.DRAW;
+		if (me != null && phase != Phase.OVER) {
+			// a tie for first is a draw for the wager: everyone still in gets their stake back
+			reportOutcome(top.size() == 1 ? List.of(top.get(0).name) : List.of());
+		}
 		String text;
 		if (me == null) {
 			// spectating
@@ -733,6 +738,7 @@ public final class WordweaveSession extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		round++;
 		epoch = 0;
 		starter = nextActive(starter, false);

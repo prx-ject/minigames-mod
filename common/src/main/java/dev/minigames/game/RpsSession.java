@@ -268,6 +268,7 @@ public final class RpsSession extends GameSession {
 	}
 
 	private void newMatch() {
+		wagerNextRound();
 		match++;
 		myScore = 0;
 		theirScore = 0;

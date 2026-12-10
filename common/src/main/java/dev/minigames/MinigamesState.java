@@ -31,13 +31,13 @@ public final class MinigamesState implements RelayConnection.Handler {
 	 * An invite to me. For a group invite, players lists everyone invited (host first); it's empty
 	 * for a 1-on-1 challenge.
 	 */
-	public record Invite(String id, String from, MiniGame game, long receivedAt, List<String> players) {
+	public record Invite(String id, String from, MiniGame game, long receivedAt, List<String> players, int wager, boolean allIn) {
 		public boolean group() {
 			return !players.isEmpty();
 		}
 	}
 
-	public record Outgoing(String id, String to, MiniGame game, long sentAt) {
+	public record Outgoing(String id, String to, MiniGame game, long sentAt, int wager) {
 	}
 
 	public record Notice(String title, String body, int accent, long createdAt) {
@@ -48,7 +48,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	}
 
 	/** A group lobby I host or was invited to. */
-	public record Lobby(String id, MiniGame game, String host, List<Member> members, long createdAt) {
+	public record Lobby(String id, MiniGame game, String host, List<Member> members, long createdAt, int wager) {
 		public boolean mine() {
 			return host.equalsIgnoreCase(myName());
 		}
@@ -194,11 +194,32 @@ public final class MinigamesState implements RelayConnection.Handler {
 	// ----- actions from the UI -----
 
 	public void invite(String name, MiniGame game) {
+		invite(name, game, 0);
+	}
+
+	/** wager: chips each player puts in (0: none, -1: all in = the most both of us can cover). */
+	public void invite(String name, MiniGame game, int wager) {
 		JsonObject m = new JsonObject();
 		m.addProperty("t", "invite");
 		m.addProperty("to", name);
 		m.addProperty("game", game.id());
+		addWager(m, wager);
 		MinigamesClient.connection().send(m);
+	}
+
+	private static void addWager(JsonObject m, int wager) {
+		if (wager < 0) m.addProperty("wager", "all");
+		else if (wager > 0) m.addProperty("wager", wager);
+	}
+
+	/** Games friends can bet chips on (not the casino's own chip games, nor anything played alone). */
+	public static boolean wagerable(MiniGame game) {
+		return game != null && !Games.isSolo(game) && game != Games.BLACKJACK && game != Games.HOLDEM;
+	}
+
+	/** A wager result, as a notice. */
+	public void notifyWager(String title, String body) {
+		notify(title, body, title.startsWith("You won") ? 0xFFFFD770 : 0xFFFF5C5C);
 	}
 
 	/**
@@ -206,9 +227,13 @@ public final class MinigamesState implements RelayConnection.Handler {
 	 * Colorburst, whose host picks the rules in the lobby).
 	 */
 	public void inviteGroup(List<String> names, MiniGame game) {
+		inviteGroup(names, game, 0);
+	}
+
+	public void inviteGroup(List<String> names, MiniGame game, int wager) {
 		if (names.isEmpty()) return;
 		if (names.size() == 1 && game != Games.COLORBURST) {
-			invite(names.get(0), game);
+			invite(names.get(0), game, wager);
 			return;
 		}
 		JsonObject m = new JsonObject();
@@ -217,6 +242,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		for (String n : names) to.add(n);
 		m.add("to", to);
 		m.addProperty("game", game.id());
+		addWager(m, wager);
 		MinigamesClient.connection().send(m);
 	}
 
@@ -420,9 +446,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 				if (game == null) return; // a game this version doesn't have
 				String from = str(msg, "from");
 				invites.removeIf(i -> !i.group() && i.from().equalsIgnoreCase(from));
-				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), List.of()));
-				notify(from + " challenged you", game.name() + "  ·  press " + MinigamesClient.openKeyName() + " to answer", game.accent());
-				MinigamesClient.chat(from + " challenged you to " + game.name() + ". Press " + MinigamesClient.openKeyName() + " to answer.");
+				int wager = num(msg, "wager");
+				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), List.of(), wager, bool(msg, "allIn", false)));
+				String bet = wager > 0 ? " for " + wager + " chips" : "";
+				notify(from + " challenged you", game.name() + bet + "  ·  press " + MinigamesClient.openKeyName() + " to answer", game.accent());
+				MinigamesClient.chat(from + " challenged you to " + game.name() + bet + ". Press " + MinigamesClient.openKeyName() + " to answer.");
 				dev.minigames.Sounds.invite();
 			}
 			case "group_invite" -> {
@@ -431,10 +459,12 @@ public final class MinigamesState implements RelayConnection.Handler {
 				String from = str(msg, "from");
 				List<String> players = names(msg.get("players"));
 				if (players.size() < 2) return;
-				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), players));
-				String body = players.size() + "-player " + game.name() + "  ·  press " + MinigamesClient.openKeyName();
+				int wager = num(msg, "wager");
+				invites.add(new Invite(str(msg, "id"), from, game, MinigamesClient.now(), players, wager, bool(msg, "allIn", false)));
+				String bet = wager > 0 ? " for " + wager + " chips each" : "";
+				String body = players.size() + "-player " + game.name() + bet + "  ·  press " + MinigamesClient.openKeyName();
 				notify(from + " invited you to a group game", body, game.accent());
-				MinigamesClient.chat(from + " invited you to a " + players.size() + "-player game of " + game.name()
+				MinigamesClient.chat(from + " invited you to a " + players.size() + "-player game of " + game.name() + bet
 						+ " with " + String.join(", ", players) + ". Press " + MinigamesClient.openKeyName() + " to answer.");
 				dev.minigames.Sounds.invite();
 			}
@@ -450,7 +480,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				}
 				String id = str(msg, "id");
 				Lobby old = lobbies.get(id);
-				Lobby now = new Lobby(id, game, str(msg, "host"), members, old == null ? MinigamesClient.now() : old.createdAt());
+				Lobby now = new Lobby(id, game, str(msg, "host"), members, old == null ? MinigamesClient.now() : old.createdAt(), num(msg, "wager"));
 				lobbies.put(id, now);
 				if (now.mine() && old != null) {
 					for (Member m : members) {
@@ -478,7 +508,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "invite_sent" -> {
 				MiniGame game = matchGame(str(msg, "game"));
 				if (game == null) return;
-				outgoing.put(str(msg, "id"), new Outgoing(str(msg, "id"), str(msg, "to"), game, MinigamesClient.now()));
+				outgoing.put(str(msg, "id"), new Outgoing(str(msg, "id"), str(msg, "to"), game, MinigamesClient.now(), num(msg, "wager")));
 			}
 			case "invite_gone" -> {
 				String id = str(msg, "id");
@@ -486,6 +516,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 				Outgoing o = outgoing.remove(id);
 				if (o != null && str(msg, "reason").equals("declined")) {
 					notify(o.to() + " declined", o.game().name(), 0xFFFF5C5C);
+				} else if (o != null && str(msg, "reason").equals("chips")) {
+					notify("Wager called off", str(msg, "by") + " doesn't have the chips any more", 0xFFFF5C5C);
 				}
 			}
 			case "start" -> {
@@ -508,6 +540,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 					info = new GameSession.Info(game, str(msg, "id"), myName(), opponent, str(msg, "first").equalsIgnoreCase(myName()));
 				}
 				GameSession session = game.sessions().apply(info);
+				session.setWager(num(msg, "wager"));
 				if (session instanceof dev.minigames.game.BlackjackSession bj && msg.has("chips")) bj.useWallet(chipMap(msg), true);
 				sessions.put(session.id(), session);
 				MinigamesClient.config().notePlayed(game.id());
@@ -612,6 +645,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "slots" -> slots.onSpin(msg);
 			case "slots_info" -> slots.onInfo(msg);
 			case "roulette" -> roulette.onRoulette(msg);
+			case "wager" -> {
+				GameSession ws = sessions.get(str(msg, "id"));
+				if (ws != null) ws.onWager(msg);
+			}
 			case "holdem" -> {
 				GameSession hs = sessions.get(str(msg, "id"));
 				if (hs instanceof dev.minigames.game.HoldemSession h) h.onTable(msg);
@@ -727,6 +764,14 @@ public final class MinigamesState implements RelayConnection.Handler {
 			if (n.isJsonPrimitive()) out.add(n.getAsString());
 		}
 		return out;
+	}
+
+	private static int num(JsonObject o, String key) {
+		try {
+			return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsInt() : 0;
+		} catch (RuntimeException e) {
+			return 0;
+		}
 	}
 
 	private static boolean bool(JsonObject o, String key, boolean def) {

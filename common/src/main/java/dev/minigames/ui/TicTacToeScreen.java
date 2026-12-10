@@ -42,7 +42,7 @@ public final class TicTacToeScreen extends GameScreenBase {
 
 		// header
 		Theme.textScaled(g, font, "Tic Tac Toe", px + 16, py + 14, 1.35f, Theme.TEXT);
-		button(g, "leave", session.isEnded() ? "Close" : "Leave", px + pw - 16 - 50, py + 12, 50, 16, UiScreen.Style.DANGER, true, this::leave);
+		leaveButton(g, px + pw - 16, py + 12);
 
 		drawPlayers(g);
 		drawBoard(g, now);
@@ -227,12 +227,6 @@ public final class TicTacToeScreen extends GameScreenBase {
 				Theme.textCentered(g, font, game.opponent() + " wants a rematch", cx, by - 12, Theme.TEXT_DIM);
 			}
 		}
-	}
-
-	private void leave() {
-		if (session.isEnded()) MinigamesClient.state().forget(session);
-		else MinigamesClient.state().leave(session);
-		dev.minigames.mc.Mc.setScreen(new MenuScreen());
 	}
 
 	@Override

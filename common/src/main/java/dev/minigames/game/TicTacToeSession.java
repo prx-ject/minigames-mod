@@ -227,6 +227,7 @@ public final class TicTacToeSession extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		java.util.Arrays.fill(board, EMPTY);
 		java.util.Arrays.fill(placedAt, 0L);
 		lastPlaced = -1;

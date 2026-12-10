@@ -300,7 +300,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	 */
 	protected int allInPill(Gfx g, String key, int x, int y, boolean enabled, Runnable action) {
 		long now = dev.minigames.MinigamesClient.now();
-		boolean armed = enabled && key.equals(armedKey) && now - armedAt < ALL_IN_ARM_MS;
+		boolean armed = enabled && armed(key);
 		String label = armed ? "Confirm all in" : "All in";
 		int w = font.width(label) + 8, h = 11;
 		float hv = hoverAnim("allin:" + key, enabled && isHovered(x, y - 2, w, h));
@@ -310,17 +310,25 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		Theme.card(g, x, y - 2, w, h, h / 2, fill, edge);
 		Theme.textCentered(g, font, label, x + w / 2, y, armed ? 0xFFFFFFFF : enabled ? Theme.AMBER : Theme.TEXT_FAINT);
 		if (enabled) {
-			clickable(x, y - 2, w, h, () -> {
-				if (key.equals(armedKey) && dev.minigames.MinigamesClient.now() - armedAt < ALL_IN_ARM_MS) {
-					armedKey = null;
-					action.run();
-				} else {
-					armedKey = key;
-					armedAt = dev.minigames.MinigamesClient.now();
-				}
-			});
+			clickable(x, y - 2, w, h, () -> confirmClick(key, action));
 		}
 		return w;
+	}
+
+	/** True while the control with this key is waiting for its confirming second click. */
+	protected boolean armed(String key) {
+		return key.equals(armedKey) && dev.minigames.MinigamesClient.now() - armedAt < ALL_IN_ARM_MS;
+	}
+
+	/** First click arms the control; a second one within a couple of seconds runs the action. */
+	protected void confirmClick(String key, Runnable action) {
+		if (armed(key)) {
+			armedKey = null;
+			action.run();
+		} else {
+			armedKey = key;
+			armedAt = dev.minigames.MinigamesClient.now();
+		}
 	}
 
 	protected void button(Gfx g, String key, String label, int x, int y, int w, int h, Style style, boolean enabled, Runnable action) {

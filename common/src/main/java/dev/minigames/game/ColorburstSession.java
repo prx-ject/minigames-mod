@@ -495,6 +495,7 @@ public final class ColorburstSession extends GameSession {
 		resultText = idx == meIdx ? "You win!" : seats.get(idx).name + " wins";
 		if (recordedRound == round || isEnded() || meIdx < 0) return;
 		recordedRound = round;
+		reportOutcome(List.of(seats.get(idx).name));
 		if (idx == meIdx) {
 			for (int i = 0; i < seats.size(); i++) {
 				if (i != meIdx && seats.get(i).active) recordStat(seats.get(i).name, Stats.Result.WIN);
@@ -511,6 +512,7 @@ public final class ColorburstSession extends GameSession {
 		for (Seat s : seats) {
 			if (s.active && !s.wantRematch) return false;
 		}
+		wagerNextRound();
 		round++;
 		epoch = 0;
 		starter = nextActiveSeat(starter, false);

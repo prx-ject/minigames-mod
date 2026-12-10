@@ -525,6 +525,7 @@ public final class BattleshipSession extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		round++;
 		iStartRound = !iStartRound;
 		phase = Phase.PLACING;

@@ -914,6 +914,13 @@ public final class BattleshipTeamSession extends GameSession {
 			m.aim = -1;
 		}
 		setPhase(Phase.OVER);
+		if (me != null) {
+			List<String> winners = new ArrayList<>();
+			for (Member m : members) {
+				if (m.team == win) winners.add(m.name);
+			}
+			reportOutcome(winners);
+		}
 		if (byForfeit) {
 			// the other team left: shown as our win, so it counts on the wins leaderboard too
 			if (me != null && me.active && me.team == win) reportWin(round, "team");
@@ -1068,6 +1075,7 @@ public final class BattleshipTeamSession extends GameSession {
 	}
 
 	private void newRound() {
+		wagerNextRound();
 		round++;
 		for (Member m : members) {
 			m.readySnap = null;

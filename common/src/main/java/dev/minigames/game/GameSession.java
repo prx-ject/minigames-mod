@@ -287,6 +287,127 @@ public abstract class GameSession {
 		}
 		if (info.kind() != Kind.PLAY) return;
 		Stats.record(opponent, game().id(), result);
+		// head to head, this one result says who won the round (bigger games report it themselves)
+		if (info.players().size() <= 2) {
+			reportOutcome(result == Stats.Result.WIN ? List.of(info.me()) : result == Stats.Result.LOSS ? List.of(opponent) : List.of());
+		}
+	}
+
+	// ----- friend wagers (the relay holds the chips and pays out) -----
+
+	private int wager;
+	private int pot;
+	private int wagerRound;
+	private String wagerState = "";
+	private String wagerReason = "";
+	private List<String> wagerWinners = List.of();
+	private int myPayout = -1;
+	private boolean outcomeSent;
+
+	/** Each player's stake for a round (0: not a wagered match). */
+	public int wager() {
+		return wager;
+	}
+
+	public int pot() {
+		return pot;
+	}
+
+	/** live, settled or off (empty until the relay says). */
+	public String wagerState() {
+		return wagerState;
+	}
+
+	/** My chips are on the table and I haven't finished this round: leaving now loses them. */
+	public boolean wagerAtRisk() {
+		return wager > 0 && "live".equals(wagerState) && !outcomeSent && info.kind() == Kind.PLAY && !isEnded();
+	}
+
+	/** A short line for the screen: the pot, or how the last wagered round went. Empty: nothing to show. */
+	public String wagerLine() {
+		if (wager <= 0) return "";
+		return switch (wagerState) {
+			case "live" -> "Pot " + pot + " chips";
+			case "settled" -> {
+				boolean iWon = wagerWinners.stream().anyMatch(n -> n.equalsIgnoreCase(info.me()));
+				if (spectating()) yield wagerWinners.isEmpty() ? "Pot returned" : String.join(" & ", wagerWinners) + " won " + pot;
+				if (iWon) yield "You won " + Math.max(0, myPayout) + " chips";
+				if (wagerReason.equals("draw")) yield "Draw: stakes returned";
+				if (wagerReason.equals("disagree") || wagerReason.equals("no_result")) yield "Results didn't match: stakes returned";
+				yield "You lost " + wager + " chips";
+			}
+			case "off" -> "No wager: not enough chips";
+			default -> "Wager " + wager;
+		};
+	}
+
+	/** 1 = I won the last wagered round, -1 = lost, 0 = otherwise. */
+	public int wagerResult() {
+		if (!"settled".equals(wagerState) || spectating()) return 0;
+		if (wagerWinners.stream().anyMatch(n -> n.equalsIgnoreCase(info.me()))) return 1;
+		return wagerReason.isEmpty() || wagerReason.equals("forfeit") ? -1 : 0;
+	}
+
+	public void setWager(int amount) {
+		wager = Math.max(0, amount);
+	}
+
+	/** The relay's word on the wager: a round's stakes held (live), paid out (settled), or no more wagers (off). */
+	public void onWager(JsonObject msg) {
+		try {
+			int round = msg.has("round") ? msg.get("round").getAsInt() : 0;
+			if (msg.has("amount")) wager = msg.get("amount").getAsInt();
+			pot = msg.has("pot") ? msg.get("pot").getAsInt() : pot;
+			String state = msg.has("state") ? msg.get("state").getAsString() : "";
+			if (state.equals("live") && round != wagerRound) {
+				outcomeSent = false;
+				wagerWinners = List.of();
+				myPayout = -1;
+				wagerReason = "";
+			}
+			wagerRound = round;
+			wagerState = state;
+			if (state.equals("settled")) {
+				List<String> w = new ArrayList<>();
+				if (msg.has("winners") && msg.get("winners").isJsonArray()) msg.getAsJsonArray("winners").forEach(e -> w.add(e.getAsString()));
+				wagerWinners = w;
+				wagerReason = msg.has("reason") ? msg.get("reason").getAsString() : "";
+				myPayout = -1;
+				if (msg.has("payouts") && msg.get("payouts").isJsonObject()) {
+					for (var e : msg.getAsJsonObject("payouts").entrySet()) {
+						if (e.getKey().equalsIgnoreCase(info.me())) myPayout = e.getValue().getAsInt();
+					}
+				}
+				if (!spectating()) {
+					int r = wagerResult();
+					if (r > 0) MinigamesClient.state().notifyWager("You won " + Math.max(0, myPayout) + " chips", game().name());
+					else if (r < 0) MinigamesClient.state().notifyWager("You lost " + wager + " chips", game().name());
+				}
+			}
+		} catch (RuntimeException ignored) {
+		}
+	}
+
+	/** Tells the relay who won this round, as my game saw it (wagered matches only; once a round). */
+	protected void reportOutcome(java.util.Collection<String> winners) {
+		if (info.kind() != Kind.PLAY || wager <= 0 || !"live".equals(wagerState) || outcomeSent) return;
+		outcomeSent = true;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "outcome");
+		m.addProperty("id", info.id());
+		com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+		for (String n : winners) a.add(n);
+		m.add("winners", a);
+		MinigamesClient.connection().send(m);
+	}
+
+	/** A rematch began: the relay wagers it again once everyone has started it (and can still cover it). */
+	protected void wagerNextRound() {
+		if (info.kind() != Kind.PLAY || wager <= 0 || "off".equals(wagerState)) return;
+		JsonObject m = new JsonObject();
+		m.addProperty("t", "wager_round");
+		m.addProperty("id", info.id());
+		MinigamesClient.connection().send(m);
 	}
 
 	/** Tells the relay I won this match, for the wins leaderboard. Relay matches only (never vs AI or solo). */

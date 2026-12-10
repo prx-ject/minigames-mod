@@ -72,7 +72,7 @@ public final class ColorburstScreen extends GameScreenBase {
 			String st = Theme.fit(font, status, stW);
 			Theme.text(g, font, st, px + pw - 16 - 50 - 10 - font.width(st), py + 15, game.isMyTurn() ? Theme.GREEN : Theme.TEXT_DIM);
 		}
-		button(g, "leave", session.isEnded() ? "Close" : "Leave", px + pw - 16 - 50, py + 10, 50, 16, UiScreen.Style.DANGER, true, this::leaveMatch);
+		leaveButton(g, px + pw - 16, py + 10);
 
 		if (t == null) {
 			// first deal: everyone is still exchanging seeds

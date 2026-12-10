@@ -36,6 +36,10 @@ public final class MenuScreen extends UiScreen {
 	private boolean scoreboard, watch;
 	/** Difficulty picked for "Play vs AI": 0 Easy, 1 Medium, 2 Hard. */
 	private static int aiLevel = 1;
+	/** Friend wagers for invites: chips each, -1 = all in. */
+	private static final int[] WAGERS = {0, 50, 250, 1000, -1};
+	private static final String[] WAGER_LABELS = {"Off", "50", "250", "1k", "All"};
+	private static int wagerIdx;
 	private float watchScroll, watchScrollTarget;
 	/** 0 = pill on Play, 1 = pill on Scoreboard; slides toward the open tab. */
 	private float tabAnim;
@@ -264,7 +268,10 @@ public final class MenuScreen extends UiScreen {
 		List<MinigamesState.Player> players = state.online();
 		picked.removeIf(n -> players.stream().noneMatch(p -> p.name().equalsIgnoreCase(n)));
 		boolean group = isGroupGame();
-		int listY = cy + 14, listH = ch - 14 - (group ? 26 : 0);
+		boolean wagers = MinigamesState.wagerable(selectedGame) && (state.wallet().known() || previewOnline);
+		int wagerH = wagers ? 17 : 0;
+		if (wagers) drawWagerRow(g, cx, cy + 13, cw);
+		int listY = cy + 14 + wagerH, listH = ch - 14 - wagerH - (group ? 26 : 0);
 		if (group) drawGroupBar(g, cx, listY + listH + 6, cw);
 		if (players.isEmpty()) {
 			Theme.card(g, cx, listY, cw, 46, 6, Theme.SURFACE, Theme.SURFACE_EDGE);
@@ -328,7 +335,56 @@ public final class MenuScreen extends UiScreen {
 					!inLobby && lobby == null && (on || !full), () -> togglePick(p.name()));
 		} else {
 			button(g, "invite:" + p.name(), "Invite", bx, by, bw, 16, UiScreen.Style.PRIMARY, true,
-					() -> state.invite(p.name(), selectedGame));
+					() -> state.invite(p.name(), selectedGame, currentWager()));
+		}
+	}
+
+	// ----- friend wagers -----
+
+	/** The wager my next invite carries (0: none, -1: all in). */
+	private int currentWager() {
+		return MinigamesState.wagerable(selectedGame) ? WAGERS[wagerIdx] : 0;
+	}
+
+	/** "BET  Off 50 250 1k All" under the friends header: chips each player puts in for invites I send. */
+	private void drawWagerRow(Gfx g, int x, int y, int w) {
+		int chips = MinigamesClient.state().wallet().chips();
+		if (WAGERS[wagerIdx] > chips) wagerIdx = 0;
+		Theme.text(g, font, "BET", x, y + 3, Theme.TEXT_FAINT);
+		int sx0 = x + font.width("BET") + 5, sw = w - (sx0 - x), h = 13;
+		int n = WAGERS.length, seg = (sw - 4) / n;
+		final int gold = 0xFFFFD770;
+		Theme.beginBatch();
+		Theme.card(g, sx0, y, sw, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		for (int i = 0; i < n; i++) {
+			int sx = sx0 + 2 + i * seg;
+			boolean can = WAGERS[i] <= chips && (WAGERS[i] >= 0 || chips >= 10);
+			float hv = hoverAnim("wager:" + i, can && isHovered(sx, y, seg, h));
+			if (i == wagerIdx) {
+				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, i == 0 ? Theme.SURFACE_HOVER : Theme.lerp(gold, 0xFF000000, 0.45f));
+			} else if (WAGERS[i] < 0 && armed("wager:all")) {
+				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.lerp(Theme.RED, 0xFF000000, 0.25f));
+			} else if (hv > 0.01f) {
+				Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv));
+			}
+		}
+		Theme.endBatch(g);
+		for (int i = 0; i < n; i++) {
+			int sx = sx0 + 2 + i * seg;
+			boolean can = WAGERS[i] <= chips && (WAGERS[i] >= 0 || chips >= 10);
+			boolean sure = WAGERS[i] < 0 && i != wagerIdx && armed("wager:all");
+			String label = Theme.fit(font, sure ? "Sure?" : WAGER_LABELS[i], seg - 2);
+			int color = !can ? Theme.TEXT_FAINT : i == wagerIdx ? (i == 0 ? Theme.TEXT : 0xFFFFF2C4) : sure ? 0xFFFFFFFF : Theme.TEXT_DIM;
+			Theme.textCentered(g, font, label, sx + seg / 2, y + (h - 8) / 2, color);
+			final int idx = i;
+			if (!can) continue;
+			if (WAGERS[i] < 0 && i != wagerIdx) clickable(sx, y, seg, h, () -> confirmClick("wager:all", () -> wagerIdx = idx));
+			else clickable(sx, y, seg, h, () -> wagerIdx = idx);
+			if (isHovered(sx, y, seg, h)) {
+				hoverHint = WAGERS[i] == 0 ? "Invites without a bet"
+						: WAGERS[i] < 0 ? "All in: as many chips as every player can cover (click twice)"
+						: "Invites bet " + WAGERS[i] + " chips each. Winner takes the pot";
+			}
 		}
 	}
 
@@ -398,7 +454,7 @@ public final class MenuScreen extends UiScreen {
 		int bw = Math.min(w, font.width(label) + 28);
 		if (team && n < 3 && isHovered(x, y, bw, 18)) hoverHint = "2v2 needs exactly 3 more players (" + n + "/3)";
 		button(g, "groupinvite", label, x, y, bw, 18, UiScreen.Style.PRIMARY, !team || n == 3, () -> {
-			state.inviteGroup(new ArrayList<>(picked), selectedGame);
+			state.inviteGroup(new ArrayList<>(picked), selectedGame, currentWager());
 			picked.clear();
 		});
 		button(g, "groupclear", "Clear", x + bw + 4, y, Math.min(48, w - bw - 4), 18, UiScreen.Style.GHOST, true, picked::clear);
@@ -633,7 +689,13 @@ public final class MenuScreen extends UiScreen {
 				String what = !inv.group() ? inv.game().name()
 						: inv.game() == Games.BATTLESHIP ? "2v2 " + inv.game().name()
 						: inv.players().size() + "-player " + inv.game().name();
-				Theme.text(g, font, Theme.fit(font, what, Math.max(0, w - 20 - font.width(from))), x + 8 + font.width(from) + 4, y + 6, Theme.TEXT_FAINT);
+				String bet = inv.wager() > 0 ? inv.wager() + (inv.allIn() ? " all in" : " chips") : "";
+				int betW = bet.isEmpty() ? 0 : font.width(bet) + 6;
+				Theme.text(g, font, Theme.fit(font, what, Math.max(0, w - 20 - font.width(from) - betW)), x + 8 + font.width(from) + 4, y + 6, Theme.TEXT_FAINT);
+				if (!bet.isEmpty()) {
+					Theme.text(g, font, bet, x + w - 8 - font.width(bet), y + 6, 0xFFFFD770);
+					if (isHovered(x, y, w, 42)) hoverHint = "You each put in " + inv.wager() + " chips. The winner takes the pot; leaving mid-game loses yours";
+				}
 				if (inv.group() && isHovered(x, y, w, 42)) {
 					List<String> others = new ArrayList<>();
 					for (String n : inv.players()) {
@@ -653,8 +715,8 @@ public final class MenuScreen extends UiScreen {
 			int h = lobbyHeight(l);
 			if (y + 18 + h > bottom) break;
 			if (y > y0) y += 4;
-			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "");
-			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase(), w), x, y, Theme.TEXT_FAINT);
+			String gameLabel = l.game().name().toUpperCase() + (l.game() == Games.BATTLESHIP ? " 2V2" : "") + (l.wager() > 0 ? "  ·  " + l.wager() + " EACH" : "");
+			Theme.text(g, font, Theme.fit(font, l.mine() ? "YOUR LOBBY  ·  " + gameLabel : "LOBBY  ·  " + l.host().toUpperCase() + (l.wager() > 0 ? "  ·  " + l.wager() + " EACH" : ""), w), x, y, Theme.TEXT_FAINT);
 			y += 14;
 			y += drawLobby(g, l, x, y, w) + 4;
 		}
