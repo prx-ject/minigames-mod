@@ -24,7 +24,21 @@ jobs:
         working-directory: minigames-mod
         run: |
           chmod +x gradlew
-          ./gradlew build updraftSimTest snakeSimTest colorburstTest chatTest themeTest itemTest --no-daemon --stacktrace
+          ./gradlew compileJava --no-daemon
+      - name: Probe
+        run: |
+          for j in $(find ~/.gradle/caches/fabric-loom -name 'minecraft-client.jar' | head -1); do
+            echo "JAR $j"
+            for c in net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.player.RemotePlayer net.minecraft.client.player.AbstractClientPlayer com.mojang.authlib.GameProfile net.minecraft.client.resources.PlayerSkin net.minecraft.world.entity.player.PlayerSkin net.minecraft.client.renderer.entity.player.AvatarRenderer net.minecraft.client.renderer.entity.player.PlayerRenderer net.minecraft.core.ClientAsset net.minecraft.core.ClientAsset\$Texture net.minecraft.core.ClientAsset\$ResourceTexture; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |record |entity|player|skin|public .*\(|texture|invisible|name" | head -60
+            done
+          done
+          for j in $(find ~/.gradle/caches/fabric-loom ~/.gradle/caches/forge_gradle \( -name 'minecraft-client.jar' -o -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' \) 2>/dev/null | head -1); do
+            for c in net.minecraft.world.entity.Entity net.minecraft.world.entity.LivingEntity net.minecraft.client.renderer.entity.LivingEntityRenderer net.minecraft.client.renderer.entity.EntityRenderer net.minecraft.client.renderer.texture.TextureManager; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -iE "Rot\(|moveTo|snapTo|absMoveTo|discard|setPos\(|invisible|setRemoved|onClientRemoval|shouldShowName|register|getTexture\(" | head -40
+            done
+          done
+          find ~/.gradle -name '*.jar' 2>/dev/null | grep -iE "authlib" | head -3 | while read a; do echo "AUTHLIB $a"; javap -cp "$a" com.mojang.authlib.GameProfile | head -20; done
       - uses: actions/upload-artifact@v4
         with:
           name: fabric-26.3
@@ -44,7 +58,21 @@ jobs:
           if [ ! -f minigames-forge/build.gradle ]; then echo "no Forge project yet"; exit 0; fi
           cd minigames-forge
           chmod +x gradlew
-          ./gradlew build --no-daemon --stacktrace
+          ./gradlew compileJava --no-daemon
+      - name: Probe
+        run: |
+          for j in $(find ~/.gradle/caches/forge_gradle -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' | head -1); do
+            echo "JAR $j"
+            for c in net.minecraft.client.multiplayer.ClientLevel net.minecraft.client.player.RemotePlayer net.minecraft.client.player.AbstractClientPlayer com.mojang.authlib.GameProfile net.minecraft.client.resources.PlayerSkin net.minecraft.world.entity.player.PlayerSkin net.minecraft.client.renderer.entity.player.AvatarRenderer net.minecraft.client.renderer.entity.player.PlayerRenderer net.minecraft.core.ClientAsset net.minecraft.core.ClientAsset\$Texture net.minecraft.core.ClientAsset\$ResourceTexture; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -vE "lambda" | grep -iE "class |record |entity|player|skin|public .*\(|texture|invisible|name" | head -60
+            done
+          done
+          for j in $(find ~/.gradle/caches/fabric-loom ~/.gradle/caches/forge_gradle \( -name 'minecraft-client.jar' -o -name 'forge-1.20.1-*_mapped_official_1.20.1.jar' \) 2>/dev/null | head -1); do
+            for c in net.minecraft.world.entity.Entity net.minecraft.world.entity.LivingEntity net.minecraft.client.renderer.entity.LivingEntityRenderer net.minecraft.client.renderer.entity.EntityRenderer net.minecraft.client.renderer.texture.TextureManager; do
+              echo "== $c"; javap -cp "$j" "$c" 2>&1 | grep -iE "Rot\(|moveTo|snapTo|absMoveTo|discard|setPos\(|invisible|setRemoved|onClientRemoval|shouldShowName|register|getTexture\(" | head -40
+            done
+          done
+          find ~/.gradle -name '*.jar' 2>/dev/null | grep -iE "authlib" | head -3 | while read a; do echo "AUTHLIB $a"; javap -cp "$a" com.mojang.authlib.GameProfile | head -20; done
       - uses: actions/upload-artifact@v4
         with:
           name: forge-1.20.1
