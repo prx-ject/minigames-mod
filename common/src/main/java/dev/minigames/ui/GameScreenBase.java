@@ -96,8 +96,9 @@ public abstract class GameScreenBase extends UiScreen {
 		int by = r[1] - bh - 4;
 		if (by < 2) by = r[1] + r[3] + 4;
 		if (by + bh > height) {
-			// no room outside the panel (short windows): the middle of the header row, between title and Leave
-			bx = r[0] + (r[2] - bw) / 2;
+			// no room outside the panel (short windows): in the header row, just left of Leave
+			int leaveW = session.wagerAtRisk() ? Math.max(50, font.width("Lose " + session.wager() + "?") + 14) : 50;
+			bx = r[0] + r[2] - 16 - leaveW - 6 - bw;
 			by = r[1] + 13;
 		}
 		Theme.beginBatch();
