@@ -48,7 +48,10 @@ public final class MinigamesConfig {
 	public boolean jamesMode = false;
 	/** "James Mode but WORSE": upside-down camera plus inverted mouse and flipped movement. */
 	public boolean jamesWorse = false;
-	/** Lets admins send harmless pranks (James Mode for a little while, a fake pop-up, a sound). */
+	/**
+	 * Lets admins send harmless pranks (James Mode for a little while, a fake pop-up, a sound). No setting
+	 * for it yet (Hades wants the first prank to be a surprise); a "Let admins prank me" toggle comes later.
+	 */
 	public boolean allowPranks = true;
 	/** The admin key this player signed in with (empty: not an admin). Kept only on this computer. */
 	public String adminKey = "";

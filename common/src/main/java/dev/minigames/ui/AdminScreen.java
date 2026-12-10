@@ -214,7 +214,7 @@ public final class AdminScreen extends UiScreen {
 		button(g, "lbrm", armed("lbrm:" + name) ? "Sure? Can't be undone" : "Remove from every leaderboard", bx, y, x + w - bx, 14, UiScreen.Style.DANGER, full(),
 				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
 		y += 20;
-		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, "Pranks switch off by themselves. Players can turn them off in Settings.", w), x, y, Theme.TEXT_FAINT);
+		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, "Pranks switch off by themselves (or when they toggle James Mode).", w), x, y, Theme.TEXT_FAINT);
 	}
 
 	private static String gameNames(List<String> ids) {

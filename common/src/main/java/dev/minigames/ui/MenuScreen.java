@@ -1565,11 +1565,6 @@ public final class MenuScreen extends UiScreen {
 		g.enableScissor(rx - 6, top - 4, rx + rw + 6, bottom);
 		int y = top - Math.round(settingsScroll);
 		if (!jamesLeft) y += drawJamesToggles(g, cfg, rx, y, rw);
-		y += drawToggle(g, "pranks", "Let admins prank me", "Admins can flip your screen for a bit, or send a fake pop-up or a sound.",
-				cfg.allowPranks, rx, y, rw, 1, true, () -> {
-					cfg.allowPranks = !cfg.allowPranks;
-					if (!cfg.allowPranks) MinigamesConfig.endPrank();
-				});
 		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
 				cfg.moveWhilePlaying, rx, y, rw, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
 		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
