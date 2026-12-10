@@ -76,7 +76,7 @@ public final class Entry {
 								.executes(ctx -> {
 									dev.minigames.MinigamesClient.state().admin().command(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args"));
 									return 1;
-								}))));
+								})));
 		});
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		bus.addListener((ScreenEvent.KeyPressed.Pre e) -> {

@@ -55,7 +55,7 @@ public final class Entry implements ClientModInitializer {
 								.executes(ctx -> {
 									dev.minigames.MinigamesClient.state().admin().command(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args"));
 									return 1;
-								}))));
+								})));
 		});
 		// the show-item key in inventories and containers (key binds don't fire while a screen is open)
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
