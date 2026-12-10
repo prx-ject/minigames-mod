@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_17",
 	"refmap": "minigames.refmap.json",
 	"client": [
+		"LivingEntityRendererMixin",
 		"MinecraftAccessor",
 		"MouseHandlerMixin"
 	],

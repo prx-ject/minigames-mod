@@ -1477,7 +1477,9 @@ function resultLine(game, team, others, score, points) {
 let moderation = { bans: {}, mutes: {}, disabled: [], log: [] };
 let modSaveTimer = null;
 const ADMIN_LOG_MAX = 500;
-const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'stop']);
+const PRANKS = new Set(['james', 'james_worse', 'notice', 'sound', 'dinnerbone', 'hotbar', 'potato', 'stop']);
+// a Minecraft sound id such as minecraft:entity.creeper.primed (any namespace, so modpack sounds work too)
+const SOUND_ID = /^([a-z0-9_.-]{1,40}:)?[a-z0-9_./-]{1,100}$/;
 // what each role may do ("mod" is for friends who keep chat tidy)
 const MOD_ACTS = new Set(['mute', 'unmute', 'kick', 'chat_delete', 'announce']);
 
@@ -1757,8 +1759,16 @@ function adminAct(client, msg) {
         out.title = cleanChat(msg.title || '').slice(0, 40) || 'Minigames';
         out.text = cleanChat(msg.text || '').slice(0, 80);
       }
+      if (effect === 'sound' && msg.sound != null) {
+        const id = String(msg.sound).toLowerCase();
+        if (!SOUND_ID.test(id)) return 'That isn\'t a sound id';
+        out.sound = id;
+        out.behind = msg.behind === true;
+        out.pitch = Math.max(0.5, Math.min(2, Number(msg.pitch) || 1));
+      }
       send(target, out);
-      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${effect}${effect === 'notice' || effect === 'sound' ? '' : `, ${seconds}s`}`);
+      const what = effect === 'sound' && out.sound ? `sound ${out.sound}${out.behind ? ' (behind them)' : ''}` : effect;
+      adminLog(by, effect === 'stop' ? 'stopped pranks on' : 'pranked', target.name, effect === 'stop' ? '' : `${what}${effect === 'notice' || effect === 'sound' ? '' : `, ${seconds}s`}`);
       return null;
     }
     default:

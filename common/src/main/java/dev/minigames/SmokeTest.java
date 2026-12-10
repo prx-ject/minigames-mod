@@ -121,6 +121,11 @@ public final class SmokeTest {
 		});
 		shot("admin-players");
 		step(() -> {
+			dev.minigames.ui.AdminScreen.previewSound("creeper", "minecraft:entity.creeper.primed");
+			Mc.setScreen(new dev.minigames.ui.AdminScreen());
+		});
+		shot("admin-sound");
+		step(() -> {
 			dev.minigames.ui.AdminScreen.previewTab(3, "");
 			Mc.setScreen(new dev.minigames.ui.AdminScreen());
 		});

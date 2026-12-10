@@ -119,4 +119,64 @@ public final class Mc {
 	public static void quit() {
 		Minecraft.getInstance().stop();
 	}
+
+	// ----- admin pranks -----
+
+	/** Every sound id this game knows (vanilla plus any mods), sorted. */
+	public static java.util.List<String> soundIds() {
+		java.util.List<String> out = new java.util.ArrayList<>();
+		for (net.minecraft.resources.Identifier id : Minecraft.getInstance().getSoundManager().getAvailableSounds()) out.add(id.toString());
+		java.util.Collections.sort(out);
+		return out;
+	}
+
+	/** Plays a sound by id: "in their head", or from a couple of blocks behind the player. */
+	public static void playSoundId(String id, float pitch, boolean behind) {
+		net.minecraft.resources.Identifier loc = net.minecraft.resources.Identifier.tryParse(id);
+		if (loc == null) return;
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.world.entity.player.Player p = mc.player;
+		net.minecraft.util.RandomSource rnd = net.minecraft.client.resources.sounds.SoundInstance.createUnseededRandom();
+		net.minecraft.client.resources.sounds.SoundInstance sound;
+		if (behind && p != null) {
+			net.minecraft.world.phys.Vec3 look = p.getLookAngle();
+			double x = p.getX() - look.x * 2.5, y = p.getEyeY(), z = p.getZ() - look.z * 2.5;
+			sound = new net.minecraft.client.resources.sounds.SimpleSoundInstance(loc, net.minecraft.sounds.SoundSource.MASTER, 1f, pitch, rnd, false, 0,
+					net.minecraft.client.resources.sounds.SoundInstance.Attenuation.LINEAR, x, y, z, false);
+		} else {
+			sound = new net.minecraft.client.resources.sounds.SimpleSoundInstance(loc, net.minecraft.sounds.SoundSource.MASTER, 1f, pitch, rnd, false, 0,
+					net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE, 0, 0, 0, true);
+		}
+		mc.getSoundManager().play(sound);
+	}
+
+	public static int hotbarSlot() {
+		Minecraft mc = Minecraft.getInstance();
+		return mc.player == null ? 0 : mc.player.getInventory().getSelectedSlot();
+	}
+
+	public static void setHotbarSlot(int slot) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null) mc.player.getInventory().setSelectedSlot(slot);
+	}
+
+	public static int renderDistance() {
+		return Minecraft.getInstance().options.renderDistance().get();
+	}
+
+	public static void setRenderDistance(int chunks) {
+		Minecraft.getInstance().options.renderDistance().set(chunks);
+	}
+
+	public static int framerateLimit() {
+		return Minecraft.getInstance().options.framerateLimit().get();
+	}
+
+	public static void setFramerateLimit(int fps) {
+		Minecraft.getInstance().options.framerateLimit().set(fps);
+	}
+
+	public static void saveOptions() {
+		Minecraft.getInstance().options.save();
+	}
 }

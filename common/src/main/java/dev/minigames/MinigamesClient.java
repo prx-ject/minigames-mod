@@ -38,6 +38,7 @@ public final class MinigamesClient {
 
 	/** The game finished starting: connect to the relay and check for updates. */
 	public static void onStarted() {
+		Pranks.restoreVideo();
 		if (SmokeTest.ON) return; // the screenshot check stays offline
 		reconnect();
 		Updater.onStarted();
@@ -56,6 +57,7 @@ public final class MinigamesClient {
 		JamesTime.tick();
 		dev.minigames.ai.Bots.tick();
 		BackgroundInput.tick();
+		Pranks.tick();
 		dev.minigames.ui.Overlay.tick();
 		Updater.tick();
 		SmokeTest.tick();

@@ -38,6 +38,18 @@ public final class AdminScreen extends UiScreen {
 	private int px, py, pw, ph;
 	private EditBox announceBox;
 
+	// the "Any sound" picker (replaces the player actions while it's open)
+	private static final float[] PITCHES = {0.5f, 0.75f, 1f, 1.5f, 2f};
+	private static boolean soundOpen;
+	private static String soundPick = "";
+	private static boolean soundBehind = true;
+	private static int pitchIdx = 2;
+	private static List<String> allSounds;
+	private static String startQuery = "";
+	private EditBox soundBox;
+	private String lastQuery = null;
+	private List<String> matches = List.of();
+
 	public AdminScreen() {
 		super("Admin");
 	}
@@ -58,6 +70,14 @@ public final class AdminScreen extends UiScreen {
 		announceBox.setTextColor(Theme.TEXT);
 		announceBox.visible = announceBox.active = false;
 		addRenderableWidget(announceBox);
+		soundBox = new EditBox(font, 0, 0, 100, 12, Component.literal("Search sounds"));
+		soundBox.setMaxLength(80);
+		soundBox.setBordered(false);
+		soundBox.setTextColor(Theme.TEXT);
+		soundBox.visible = soundBox.active = false;
+		soundBox.setValue(startQuery);
+		startQuery = "";
+		addRenderableWidget(soundBox);
 	}
 
 	@Override
@@ -98,6 +118,7 @@ public final class AdminScreen extends UiScreen {
 		g.fill(px + 1, py + 38, px + pw - 1, py + 39, Theme.PANEL_EDGE);
 
 		announceBox.visible = announceBox.active = tab == 3;
+		soundBox.visible = soundBox.active = false; // drawSoundPicker shows it
 		int top = py + 46, bottom = py + ph - 22;
 		switch (tab) {
 			case 0 -> drawPlayers(g, top, bottom);
@@ -150,6 +171,10 @@ public final class AdminScreen extends UiScreen {
 		}
 		Admin a = admin();
 		String name = sel.name();
+		if (soundOpen) {
+			drawSoundPicker(g, x, w, top, bottom, name);
+			return;
+		}
 		Theme.textScaled(g, font, name, x, top, 1.35f, Theme.TEXT);
 		String sub = sel.chips() + " chips" + (sel.playing().isEmpty() ? "" : "  ·  playing " + gameNames(sel.playing()));
 		Theme.text(g, font, Theme.fit(font, sub, w), x, top + 14, Theme.TEXT_DIM);
@@ -203,10 +228,22 @@ public final class AdminScreen extends UiScreen {
 				() -> a.act("prank", "name", name, "effect", "james_worse", "seconds", secs));
 		y += 17;
 		bw = (x + w - bx - 6) / 3;
+		button(g, "pd", pick("Dinnerbone", "Flip mobs", bw), bx, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+				() -> a.act("prank", "name", name, "effect", "dinnerbone", "seconds", secs));
+		button(g, "ph", pick("Hotbar shuffle", "Hotbar", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+				() -> a.act("prank", "name", name, "effect", "hotbar", "seconds", secs));
+		button(g, "pp", pick("Potato mode", "Potato", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.PRIMARY, full(),
+				() -> a.act("prank", "name", name, "effect", "potato", "seconds", secs));
+		y += 17;
+		bw = (x + w - bx - 9) / 4;
 		button(g, "pn", pick("Fake jackpot", "Jackpot", bw), bx, y, bw, 14, UiScreen.Style.SECONDARY, full(),
 				() -> a.act("prank", "name", name, "effect", "notice", "title", "JACKPOT!", "text", "You won 1,000,000 chips"));
 		button(g, "ps", pick("Spooky sound", "Spooky", bw), bx + bw + 3, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "sound"));
-		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> a.act("prank", "name", name, "effect", "stop"));
+		button(g, "pany", pick("Any sound...", "Sound...", bw), bx + (bw + 3) * 2, y, bw, 14, UiScreen.Style.SECONDARY, full(), () -> {
+			soundOpen = true;
+			scroll = scrollTarget = 0;
+		});
+		button(g, "pstop", pick("Stop pranks", "Stop", bw), bx + (bw + 3) * 3, y, bw, 14, UiScreen.Style.GHOST, full(), () -> a.act("prank", "name", name, "effect", "stop"));
 		y += 22;
 
 		// leaderboards
@@ -215,6 +252,85 @@ public final class AdminScreen extends UiScreen {
 				() -> confirmClick("lbrm:" + name, () -> a.act("board_remove", "name", name)));
 		y += 20;
 		if (y + 10 <= bottom) Theme.text(g, font, Theme.fit(font, "Pranks switch off by themselves (or when they toggle James Mode).", w), x, y, Theme.TEXT_FAINT);
+	}
+
+	/** Search every sound this game knows, pick one, and play it to the player (or try it yourself first). */
+	private void drawSoundPicker(Gfx g, int x, int w, int top, int bottom, String name) {
+		Admin a = admin();
+		if (allSounds == null) allSounds = dev.minigames.mc.Mc.soundIds();
+		Theme.text(g, font, Theme.fit(font, "PLAY A SOUND TO " + name.toUpperCase(), w - 56), x, top + 3, Theme.TEXT_FAINT);
+		button(g, "sback", "Back", x + w - 50, top, 50, 14, UiScreen.Style.SECONDARY, true, () -> soundOpen = false);
+
+		// search box
+		int y = top + 18;
+		Theme.card(g, x, y, w, 16, 6, Theme.PANEL, soundBox.isFocused() ? Theme.ACCENT : Theme.SURFACE_EDGE);
+		soundBox.visible = soundBox.active = true;
+		soundBox.setX(x + 6);
+		soundBox.setY(y + 4);
+		soundBox.setWidth(w - 12);
+		if (soundBox.getValue().isEmpty() && !soundBox.isFocused()) Theme.text(g, font, "Search, e.g. creeper, door, villager...", x + 6, y + 4, Theme.TEXT_FAINT);
+		clickable(x, y, w, 16, () -> {
+			soundBox.setFocused(true);
+			setFocused(soundBox);
+		});
+		String q = soundBox.getValue().trim().toLowerCase();
+		if (!q.equals(lastQuery)) {
+			lastQuery = q;
+			List<String> out = new ArrayList<>();
+			String[] words = q.split("\\s+");
+			for (String id : allSounds) {
+				boolean hit = true;
+				for (String word : words) if (!word.isEmpty() && !id.contains(word)) hit = false;
+				if (hit) out.add(id);
+			}
+			matches = out;
+			scroll = scrollTarget = 0;
+		}
+
+		// controls at the bottom
+		int cy = bottom - 16;
+		int bw = (w - 9) / 4;
+		button(g, "swhere", soundBehind ? pick("Behind them", "Behind", bw) : pick("In their head", "In head", bw), x, cy, bw, 14, UiScreen.Style.SECONDARY, true,
+				() -> soundBehind = !soundBehind);
+		button(g, "spitch", "Pitch " + trimPitch(PITCHES[pitchIdx]), x + bw + 3, cy, bw, 14, UiScreen.Style.SECONDARY, true,
+				() -> pitchIdx = (pitchIdx + 1) % PITCHES.length);
+		boolean has = !soundPick.isEmpty();
+		button(g, "stry", pick("Try it", "Try", bw), x + (bw + 3) * 2, cy, bw, 14, UiScreen.Style.GHOST, has,
+				() -> dev.minigames.mc.Mc.playSoundId(soundPick, PITCHES[pitchIdx], false));
+		button(g, "splay", pick("Play to them", "Play", bw), x + (bw + 3) * 3, cy, bw, 14, UiScreen.Style.PRIMARY, has && full(),
+				() -> a.act("prank", "name", name, "effect", "sound", "sound", soundPick, "behind", soundBehind, "pitch", PITCHES[pitchIdx]));
+
+		// results
+		int listTop = y + 20, listBottom = cy - 18;
+		String shown = has ? "Picked: " + soundPick : matches.size() + " sounds";
+		Theme.text(g, font, Theme.fit(font, shown, w), x, cy - 12, has ? GOLD : Theme.TEXT_FAINT);
+		int rowH = 12;
+		float maxScroll = Math.max(0, matches.size() * rowH - (listBottom - listTop));
+		scrollTarget = Math.max(0, Math.min(maxScroll, scrollTarget));
+		scroll = Theme.approach(scroll, scrollTarget, dt, 20f);
+		g.enableScissor(x, listTop, x + w, listBottom);
+		int first = Math.max(0, (int) (scroll / rowH));
+		for (int i = first; i < matches.size(); i++) {
+			int ry = listTop + i * rowH - Math.round(scroll);
+			if (ry > listBottom) break;
+			String id = matches.get(i);
+			boolean on = id.equals(soundPick);
+			boolean hov = isHovered(x, ry, w, rowH) && mouseIn(listTop, listBottom);
+			if (on || hov) g.fill(x, ry, x + w, ry + rowH, on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f) : Theme.SURFACE_HOVER);
+			String label = id.startsWith("minecraft:") ? id.substring(10) : id;
+			Theme.text(g, font, Theme.fit(font, label, w - 8), x + 4, ry + 2, on ? Theme.TEXT : Theme.TEXT_DIM);
+			if (mouseIn(listTop, listBottom)) clickable(x, ry, w, rowH, () -> soundPick = id);
+		}
+		g.disableScissor();
+		if (matches.isEmpty()) Theme.text(g, font, "No sounds match", x + 4, listTop + 4, Theme.TEXT_DIM);
+	}
+
+	private boolean mouseIn(int top, int bottom) {
+		return mouseY >= top && mouseY < bottom;
+	}
+
+	private static String trimPitch(float p) {
+		return p == (int) p ? String.valueOf((int) p) : String.valueOf(p);
 	}
 
 	/** The long label when it fits the button, otherwise the short one. */
@@ -426,5 +542,14 @@ public final class AdminScreen extends UiScreen {
 		preview = true;
 		tab = t;
 		selected = player;
+		soundOpen = false;
+	}
+
+	/** For the screenshot check: the sound picker with a search typed in. */
+	public static void previewSound(String query, String pick) {
+		previewTab(0, "Steve");
+		soundOpen = true;
+		soundPick = pick;
+		startQuery = query;
 	}
 }

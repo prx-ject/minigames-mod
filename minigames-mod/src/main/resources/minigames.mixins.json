@@ -8,6 +8,7 @@
 		"CameraMixin",
 		"ChatScreenMixin",
 		"KeyboardInputMixin",
+		"LivingEntityRendererMixin",
 		"MinecraftAccessor",
 		"MouseHandlerMixin"
 	],

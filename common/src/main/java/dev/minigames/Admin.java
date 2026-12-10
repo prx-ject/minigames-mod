@@ -259,7 +259,7 @@ public final class Admin {
 	public static void onPrank(JsonObject msg) {
 		String effect = str(msg, "effect");
 		if (effect.equals("stop")) {
-			MinigamesConfig.endPrank();
+			Pranks.stopAll();
 			return;
 		}
 		if (!MinigamesClient.config().allowPranks) return;
@@ -272,7 +272,12 @@ public final class Admin {
 				MinigamesClient.state().notice(title.isEmpty() ? "Minigames" : title, str(msg, "text"), 0xFFFFD770);
 				Sounds.invite();
 			}
-			case "sound" -> Pranks.sound();
+			case "sound" -> {
+				String id = str(msg, "sound");
+				if (id.isEmpty()) Pranks.sound();
+				else Pranks.sound(id, msg.has("behind") && msg.get("behind").getAsBoolean(), msg.has("pitch") ? msg.get("pitch").getAsFloat() : 1f);
+			}
+			case "dinnerbone", "hotbar", "potato" -> Pranks.start(effect, seconds);
 			default -> {
 			}
 		}

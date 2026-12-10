@@ -53,6 +53,8 @@ public final class MinigamesConfig {
 	 * for it yet (Hades wants the first prank to be a surprise); a "Let admins prank me" toggle comes later.
 	 */
 	public boolean allowPranks = true;
+	/** The video settings Potato mode replaced (-1 = none), put back when it ends or at the next start. */
+	public int potatoSavedDistance = -1, potatoSavedFps = -1;
 	/** The admin key this player signed in with (empty: not an admin). Kept only on this computer. */
 	public String adminKey = "";
 	/** Updraft: best score on this computer, so it works offline. */
