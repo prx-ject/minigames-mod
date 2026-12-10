@@ -29,6 +29,9 @@ public final class ProfileScreen extends UiScreen {
 	private final String name;
 	private final Screen back;
 	private static int sendAmount = 100;
+	/** Pranks anyone can buy: relay effect id, label, price in chips (the relay has the real prices). */
+	private static final String[][] PRANK_SHOP = {{"sound", "Sound", "1000"}, {"james", "James 5s", "5000"}, {"hotbar", "Hotbar 5s", "5000"},
+			{"potato", "Potato 5s", "5000"}, {"timeout", "Time out", "25000"}};
 	private int px, py, pw, ph;
 
 	public ProfileScreen(String name, Screen back) {
@@ -153,6 +156,24 @@ public final class ProfileScreen extends UiScreen {
 					Theme.text(g, font, Theme.fit(font, err, lw), lx, y - 4, Theme.RED);
 					y += 8;
 				}
+
+				// pranks anyone can buy: the chips are spent, and they're told who did it
+				Theme.text(g, font, "PRANK " + name.toUpperCase(), lx, y, Theme.TEXT_FAINT);
+				y += 11;
+				int chipsNow = preview ? 30_000 : w.chips();
+				int pbw = (lw - 4 * 3) / PRANK_SHOP.length;
+				for (int i = 0; i < PRANK_SHOP.length; i++) {
+					String[] item = PRANK_SHOP[i];
+					int price = Integer.parseInt(item[2]), bx = lx + i * (pbw + 3);
+					boolean afford = (preview || w.known()) && chipsNow >= price;
+					String key = "prank:" + item[0];
+					button(g, key, armed(key) ? "Sure?" : Theme.fit(font, item[1], pbw - 6), bx, y, pbw, 16,
+							item[0].equals("timeout") ? UiScreen.Style.DANGER : UiScreen.Style.PRIMARY, afford,
+							() -> confirmClick(key, () -> w.prank(name, item[0])));
+					String cost = price >= 1000 ? price / 1000 + "k" : String.valueOf(price);
+					Theme.textCentered(g, font, cost, bx + pbw / 2, y + 19, afford ? GOLD : Theme.TEXT_FAINT);
+				}
+				y += 34;
 			}
 		}
 
