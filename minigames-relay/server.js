@@ -18,6 +18,10 @@
 // Roulette (roulette_join / _bet / _clear / _leave): one shared table, everyone bets on the same spin.
 // Scratch-offs (scratch_buy): the relay prints the ticket (and pays it) the moment it's bought.
 // Texas Hold'em ('holdem' matches, holdem_act): the relay deals and runs the table; stacks come from wallets.
+// Friend wagers: an invite can carry a wager (chips, or "all" = the most every player can cover). The relay
+// holds everyone's stake during each round, then pays the pot to the winner(s) only when the players' games
+// agree on who won ('outcome'); a draw or a disagreement gives the stakes back. Leaving mid-round counts as
+// a loss. A rematch is wagered again once every player asks for it ('wager_round') and can still cover it.
 //
 // Protocol: one JSON object per line over plain TCP.
 // No dependencies: needs only Node.js 18 or newer.
@@ -121,6 +125,9 @@ const ROULETTE_BET_MS = parseInt(process.env.ROULETTE_BET_MS || '15000', 10);
 const ROULETTE_SPIN_MS = parseInt(process.env.ROULETTE_SPIN_MS || '6500', 10);
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const ROULETTE_MAX_BETS = 40;        // per player per spin
+// Friend wagers: not for Blackjack or Hold'em (already played with chips).
+const NO_WAGER_GAMES = new Set(['blackjack', 'holdem']);
+const WAGER_REPORT_MS = parseInt(process.env.WAGER_REPORT_MS || '60000', 10); // wait this long for every report
 // Texas Hold'em: the relay deals (each player only ever gets their own cards), runs the betting and
 // splits the pots. Each player buys in from their wallet and gets their stack back when they leave.
 const HOLDEM_BUYIN = 1000;
@@ -156,7 +163,9 @@ function loadBoards() {
       const m = new Map();
       for (const e of entries) {
         if (e && typeof e.name === 'string' && NAME_RE.test(e.name) && Number.isInteger(e.score)) {
-          m.set(e.name.toLowerCase(), { name: e.name, score: e.score, at: Number(e.at) || 0 });
+          // chips held on a wager when the relay stopped go back to their owner
+          const held = game === CHIPS_BOARD && Number.isInteger(e.held) && e.held > 0 ? e.held : 0;
+          m.set(e.name.toLowerCase(), { name: e.name, score: e.score + held, at: Number(e.at) || 0 });
         }
       }
       boards.set(game, m);
@@ -832,6 +841,217 @@ function startChips(seated) {
   return out;
 }
 
+// ---------- friend wagers ----------
+/** A wager from an invite: a whole number of chips (at least the minimum bet), or 'all'. null: none. */
+function parseWager(v) {
+  if (v === undefined || v === null || v === 0) return null;
+  if (v === 'all') return { all: true, amount: 0 };
+  if (Number.isInteger(v) && v >= CHIPS_MIN_BET && v <= CHIPS_MAX_DELTA) return { all: false, amount: v };
+  return undefined; // bad
+}
+
+/** What the wager comes to for these players right now (all in: the most every one of them can cover). */
+function wagerAmount(w, clients) {
+  if (!w.all) return w.amount;
+  return Math.min(...clients.map(c => wallet(c.name).score));
+}
+
+/** The first of these players who can't cover the amount, or null. */
+function cantCover(amount, clients) {
+  return clients.find(c => wallet(c.name).score < amount) || null;
+}
+
+function holdStake(name, amount) {
+  const e = wallet(name);
+  e.score -= amount;
+  e.held = (e.held || 0) + amount;
+  e.at = Date.now();
+  saveBoardsSoon();
+}
+
+/** Lets go of a held stake; give: how many chips the player gets (their stake back, a share of the pot, or 0). */
+function releaseStake(name, amount, give) {
+  const e = wallet(name);
+  e.held = Math.max(0, (e.held || 0) - amount);
+  if (!e.held) delete e.held;
+  e.score = Math.min(2_000_000_000, e.score + give);
+  e.at = Date.now();
+  saveBoardsSoon();
+  return e;
+}
+
+/** Holds every player's stake for the next round of a wagered match. */
+function wagerEscrow(session) {
+  const w = session.wager;
+  w.round++;
+  w.state = 'live';
+  w.stakes = new Map();
+  w.reports = new Map();
+  w.out = new Set();
+  w.ready = new Set();
+  w.pending = null;
+  clearTimeout(w.timer);
+  w.timer = null;
+  for (const p of session.players) {
+    holdStake(p.name, w.amount);
+    w.stakes.set(p.name, w.amount);
+    send(p, chipsMsg(wallet(p.name), false));
+  }
+  wagerBroadcast(session);
+}
+
+function wagerView(session, extra) {
+  const w = session.wager;
+  let pot = 0;
+  for (const a of w.stakes.values()) pot += a;
+  return { t: 'wager', id: session.id, round: w.round, amount: w.amount, pot, state: w.state, ...(extra || {}) };
+}
+
+function wagerBroadcast(session, extra) {
+  const msg = wagerView(session, extra);
+  for (const p of session.players) send(p, msg);
+  for (const sp of session.spectators) send(sp, msg);
+}
+
+/** Names of players still in the round (not forfeited by leaving), as the session knows them. */
+function wagerInPlay(session) {
+  const w = session.wager;
+  return [...w.stakes.keys()].filter(n => !w.out.has(n));
+}
+
+/** A player's view of who won this round: their names in the match, sorted, or null if it's not valid. */
+function wagerWinners(session, list) {
+  if (!Array.isArray(list) || list.length > 4) return null;
+  const out = [];
+  for (const n of list) {
+    const name = typeof n === 'string' && session.names.find(x => x.toLowerCase() === n.toLowerCase());
+    if (!name) return null;
+    if (!out.includes(name)) out.push(name);
+  }
+  return out.sort();
+}
+
+function onOutcome(session, client, list) {
+  const w = session.wager;
+  if (!w || w.state !== 'live') return;
+  const me = session.names.find(n => n.toLowerCase() === client.name.toLowerCase());
+  if (!me || !w.stakes.has(me) || w.out.has(me) || w.reports.has(me)) return;
+  const winners = wagerWinners(session, list);
+  if (!winners) return fail(client, 'Bad result');
+  w.reports.set(me, winners);
+  const waiting = wagerInPlay(session).filter(n => !w.reports.has(n));
+  if (!waiting.length) return wagerSettle(session);
+  if (!w.timer) w.timer = setTimeout(() => wagerSettle(session), WAGER_REPORT_MS);
+}
+
+/**
+ * Pays out a live round. Every report must agree (a player who never reported can't block it); a draw or a
+ * disagreement gives each player their own stake back. Forfeited stakes stay in the pot for the winners.
+ */
+function wagerSettle(session, forcedWinner) {
+  const w = session.wager;
+  if (!w || w.state !== 'live') return;
+  clearTimeout(w.timer);
+  w.timer = null;
+  const reports = [...w.reports.values()].map(r => r.join(','));
+  let winners = null;
+  let reason = '';
+  if (forcedWinner) {
+    winners = [forcedWinner];
+    reason = 'forfeit';
+  } else if (reports.length && reports.every(r => r === reports[0])) {
+    // winners must still be in the round
+    winners = w.reports.values().next().value.filter(n => !w.out.has(n));
+    if (!winners.length) {
+      winners = null;
+      reason = 'draw';
+    }
+  } else {
+    reason = reports.length ? 'disagree' : 'no_result';
+  }
+  let pot = 0;
+  for (const a of w.stakes.values()) pot += a;
+  const payouts = {};
+  if (winners) {
+    const share = Math.floor(pot / winners.length);
+    let rest = pot - share * winners.length;
+    for (const [name, stake] of w.stakes) {
+      let give = 0;
+      if (winners.includes(name)) {
+        give = share + (rest > 0 ? rest : 0);
+        rest = 0;
+      }
+      payouts[name] = give;
+      const e = releaseStake(name, stake, give);
+      refillIfBroke(e);
+      const c = findPlayer(name);
+      if (c) send(c, chipsMsg(e, false));
+    }
+  } else {
+    // a draw: everyone still in gets their stake back, and forfeited stakes are shared among them.
+    // A disagreement (or no result at all): everyone gets their own stake back.
+    const inPlay = wagerInPlay(session);
+    let spare = 0;
+    if (reason === 'draw') for (const n of w.out) spare += w.stakes.get(n) || 0;
+    const extra = inPlay.length ? Math.floor(spare / inPlay.length) : 0;
+    for (const [name, stake] of w.stakes) {
+      const forfeited = reason === 'draw' && w.out.has(name) && inPlay.length > 0;
+      const give = forfeited ? 0 : stake + (reason === 'draw' ? extra : 0);
+      payouts[name] = give;
+      const e = releaseStake(name, stake, give);
+      refillIfBroke(e);
+      const c = findPlayer(name);
+      if (c) send(c, chipsMsg(e, false));
+    }
+  }
+  w.state = 'settled';
+  w.settledAt = Date.now();
+  w.announcedWin = false;
+  w.ready = new Set();
+  wagerBroadcast(session, { winners: winners || [], payouts, reason });
+  w.lastPot = pot;
+  log(`session ${session.id} wager round ${w.round}: pot ${pot} -> ${winners ? winners.join(', ') : reason}`);
+  // the chat line, once per round, now with the chips
+  if (winners && winners.length && reason !== 'forfeit') {
+    const pend = w.pending || {};
+    const others = session.names.filter(n => !winners.includes(n));
+    const line = others.length ? resultLine(session.game, winners, others, pend.score || null, pend.points ?? null) : null;
+    if (line) {
+      const each = winners.length > 1 ? ` and won ${Math.floor(pot / winners.length)} chips each` : ` and won ${pot} chips`;
+      postWinLine(winners[0], line + each);
+      w.announcedWin = true;
+    }
+  } else if (w.pending && w.pending.text) {
+    postWinLine(w.pending.from, w.pending.text);
+  }
+  w.pending = null;
+}
+
+function postWinLine(from, text) {
+  const out = { t: 'chat', id: newId(), from, at: Date.now(), text, kind: 'win' };
+  chatLog.push(out);
+  if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+  saveChatSoon();
+  for (const c of players.values()) send(c, out);
+}
+
+/** A player leaves a wagered match: mid-round (before saying who won) that's a loss. */
+function wagerLeave(session, client) {
+  const w = session.wager;
+  if (!w) return;
+  const me = [...w.stakes.keys()].find(n => n.toLowerCase() === client.name.toLowerCase());
+  if (w.state === 'live' && me && !w.reports.has(me) && !w.out.has(me)) {
+    w.out.add(me);
+    const left = wagerInPlay(session);
+    if (left.length === 1) return wagerSettle(session, left[0]); // last one standing takes the pot
+    if (left.length === 0) return wagerSettle(session);
+    if (left.every(n => w.reports.has(n))) return wagerSettle(session);
+    wagerBroadcast(session);
+  } else if (w.state === 'settled' && me) {
+    w.ready.delete(me);
+  }
+}
+
 // ---------- chat ----------
 let chatLog = [];
 let chatSaveTimer = null;
@@ -1024,6 +1244,11 @@ const recentSessions = new Map();
 
 function endSession(session, reason, leaver) {
   if (!sessions.delete(session.id)) return;
+  if (session.wager && session.wager.state === 'live') {
+    // reports already in can still settle it (the timer runs on); with none, everyone gets their stake back
+    if (!session.wager.reports.size) wagerSettle(session);
+    else if (!session.wager.timer) session.wager.timer = setTimeout(() => wagerSettle(session), WAGER_REPORT_MS);
+  }
   if (session.holdem) {
     // whoever is still seated takes their stack home
     clearTimeout(session.holdem.timer);
@@ -1048,6 +1273,7 @@ function endSession(session, reason, leaver) {
 /** A player leaves a session: group matches go on while 2 or more remain. */
 function leaveSession(session, client, reason) {
   holdemLeave(session, client);
+  wagerLeave(session, client);
   if (session.group && session.players.length > 2) {
     session.players = session.players.filter(p => p !== client);
     client.sessions.delete(session.id);
@@ -1107,6 +1333,7 @@ function lobbyView(lobby) {
   return {
     t: 'lobby', id: lobby.id, game: lobby.game, host: lobby.host.name,
     players: [...lobby.members].map(([c, state]) => ({ name: c.name, state })),
+    ...(lobby.wager ? { wager: wagerAmount(lobby.wager, [...lobby.members].filter(([, st]) => st !== 'declined').map(([c]) => c)), allIn: lobby.wager.all } : {}),
   };
 }
 
@@ -1267,10 +1494,20 @@ function handle(client, msg) {
       for (const inv of invites.values()) {
         if (inv.from === client && inv.to === target) return fail(client, `You already invited ${target.name}`);
       }
-      const inv = { id: newId(), from: client, to: target, game: msg.game, created: Date.now() };
+      const wager = parseWager(msg.wager);
+      if (wager === undefined) return fail(client, 'Bad wager');
+      let wagerMsg = {};
+      if (wager) {
+        if (NO_WAGER_GAMES.has(msg.game)) return fail(client, 'That game is already played with chips');
+        const amount = wagerAmount(wager, [client, target]);
+        if (amount < CHIPS_MIN_BET) return fail(client, wager.all ? `One of you has under ${CHIPS_MIN_BET} chips` : 'Bad wager');
+        if (!wager.all && wallet(client.name).score < amount) return fail(client, "You don't have that many chips");
+        wagerMsg = { wager: amount, allIn: wager.all };
+      }
+      const inv = { id: newId(), from: client, to: target, game: msg.game, created: Date.now(), wager };
       invites.set(inv.id, inv);
-      send(target, { t: 'invite', id: inv.id, from: client.name, game: inv.game });
-      send(client, { t: 'invite_sent', id: inv.id, to: target.name, game: inv.game });
+      send(target, { t: 'invite', id: inv.id, from: client.name, game: inv.game, ...wagerMsg });
+      send(client, { t: 'invite_sent', id: inv.id, to: target.name, game: inv.game, ...wagerMsg });
       log(`invite ${inv.id}: ${client.name} -> ${target.name} (${inv.game})`);
       break;
     }
@@ -1278,9 +1515,21 @@ function handle(client, msg) {
     case 'accept': {
       const inv = invites.get(msg.id);
       if (!inv || inv.to !== client) return fail(client, 'That invite has expired');
+      const pair = [inv.from, inv.to];
+      let stake = 0;
+      if (inv.wager) {
+        stake = wagerAmount(inv.wager, pair);
+        const short = stake < CHIPS_MIN_BET ? pair.find(c => wallet(c.name).score < CHIPS_MIN_BET) : cantCover(stake, pair);
+        if (short) {
+          invites.delete(inv.id);
+          const why = `${short.name} doesn't have the ${stake >= CHIPS_MIN_BET ? stake : CHIPS_MIN_BET} chips for this wager any more`;
+          fail(client, why);
+          send(inv.from, { t: 'invite_gone', id: inv.id, reason: 'chips', by: short.name });
+          return;
+        }
+      }
       invites.delete(inv.id);
       const id = newId();
-      const pair = [inv.from, inv.to];
       // Random first player, decided by the relay so both sides agree.
       const first = pair[crypto.randomInt(2)].name;
       const session = newSession(id, inv.game, pair, first, false);
@@ -1289,7 +1538,12 @@ function handle(client, msg) {
       pair.forEach(p => p.sessions.add(id));
       for (const p of pair) {
         const opp = p === pair[0] ? pair[1] : pair[0];
-        send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first, ...(session.chips ? { chips: session.chips } : {}) });
+        send(p, { t: 'start', id, game: inv.game, opponent: opp.name, first, ...(session.chips ? { chips: session.chips } : {}),
+          ...(stake ? { wager: stake } : {}) });
+      }
+      if (stake) {
+        session.wager = { amount: stake, round: 0, state: 'idle', stakes: new Map(), reports: new Map(), out: new Set(), ready: new Set() };
+        wagerEscrow(session);
       }
       if (inv.game === 'holdem') holdemNew(session);
       log(`session ${id} (${inv.game}) started: ${pair[0].name} vs ${pair[1].name}`);
@@ -1321,11 +1575,20 @@ function handle(client, msg) {
         if (targets.includes(target)) continue;
         targets.push(target);
       }
-      const lobby = { id: newId(), host: client, game: msg.game, created: Date.now(), members: new Map([[client, 'host']]) };
+      const wager = parseWager(msg.wager);
+      if (wager === undefined) return fail(client, 'Bad wager');
+      if (wager) {
+        if (NO_WAGER_GAMES.has(msg.game)) return fail(client, 'That game is already played with chips');
+        const amount = wagerAmount(wager, [client, ...targets]);
+        if (amount < CHIPS_MIN_BET) return fail(client, wager.all ? `Someone has under ${CHIPS_MIN_BET} chips` : 'Bad wager');
+        if (!wager.all && wallet(client.name).score < amount) return fail(client, "You don't have that many chips");
+      }
+      const lobby = { id: newId(), host: client, game: msg.game, created: Date.now(), members: new Map([[client, 'host']]), wager };
       targets.forEach(t => lobby.members.set(t, 'waiting'));
       lobbies.set(lobby.id, lobby);
       const names = [client.name, ...targets.map(t => t.name)];
-      for (const t of targets) send(t, { t: 'group_invite', id: lobby.id, from: client.name, game: lobby.game, players: names });
+      const wagerMsg = wager ? { wager: wagerAmount(wager, [client, ...targets]), allIn: wager.all } : {};
+      for (const t of targets) send(t, { t: 'group_invite', id: lobby.id, from: client.name, game: lobby.game, players: names, ...wagerMsg });
       sendLobby(lobby);
       log(`lobby ${lobby.id}: ${names.join(', ')} (${lobby.game})`);
       break;
@@ -1358,6 +1621,13 @@ function handle(client, msg) {
       if (!lobby || lobby.host !== client) return fail(client, 'That lobby has closed');
       const joined = [...lobby.members].filter(([, s]) => s === 'accepted').map(([c]) => c);
       if (joined.length < 1) return fail(client, 'Nobody has accepted yet');
+      let stake = 0;
+      if (lobby.wager) {
+        const table = [client, ...joined];
+        stake = wagerAmount(lobby.wager, table);
+        const short = stake < CHIPS_MIN_BET ? table.find(c => wallet(c.name).score < CHIPS_MIN_BET) : cantCover(stake, table);
+        if (short) return fail(client, `${short.name} doesn't have the chips for this wager any more`);
+      }
       lobbies.delete(lobby.id);
       for (const [c, s] of lobby.members) {
         if (s === 'waiting') send(c, { t: 'lobby_gone', id: lobby.id, reason: 'started' });
@@ -1372,7 +1642,11 @@ function handle(client, msg) {
       for (const p of seated) {
         p.sessions.add(id);
         send(p, { t: 'start', id, game: lobby.game, players: names, first: names[0], opponent: null, lobby: lobby.id,
-          ...(session.chips ? { chips: session.chips } : {}) });
+          ...(session.chips ? { chips: session.chips } : {}), ...(stake ? { wager: stake } : {}) });
+      }
+      if (stake) {
+        session.wager = { amount: stake, round: 0, state: 'idle', stakes: new Map(), reports: new Map(), out: new Set(), ready: new Set() };
+        wagerEscrow(session);
       }
       if (lobby.game === 'holdem') holdemNew(session);
       log(`session ${id} (${lobby.game}) started: ${names.join(', ')}`);
@@ -1515,6 +1789,18 @@ function handle(client, msg) {
       const points = Number.isInteger(msg.points) && msg.points >= 0 && msg.points <= 100000 ? msg.points : null;
       const text = resultLine(session.game, team, others, score, points);
       if (!text) return;
+      const w = session.wager;
+      if (w && w.state === 'live') {
+        // wagered round: the line goes out when the pot is paid, with the chips in it
+        if (!w.pending) w.pending = { from: me, text, score, points };
+        session.announced.add(round);
+        return;
+      }
+      if (w && w.state === 'settled' && w.announcedWin && Date.now() - w.settledAt < 15000) {
+        // the pot was just paid and its line already went out (the reports beat this request here)
+        session.announced.add(round);
+        return;
+      }
       session.announced.add(round);
       const out = { t: 'chat', id: newId(), from: me, at: Date.now(), text, kind: 'win' };
       chatLog.push(out);
@@ -1777,6 +2063,33 @@ function handle(client, msg) {
     case 'unspectate':
       stopSpectating(client, msg.id);
       break;
+
+    case 'outcome': {
+      // who won this round of a wagered match, as this player's game saw it
+      const session = sessions.get(msg.id) || recentSessions.get(msg.id);
+      if (!session || !session.wager) return;
+      onOutcome(session, client, msg.winners);
+      break;
+    }
+
+    case 'wager_round': {
+      // this player started a rematch: once everyone at the table has, the next round is wagered too
+      const session = sessions.get(msg.id);
+      if (!session || !session.wager || !session.players.includes(client)) return;
+      const w = session.wager;
+      if (w.state !== 'settled') return;
+      w.ready.add(client.name);
+      if (!session.players.every(p => w.ready.has(p.name))) return;
+      const short = cantCover(w.amount, session.players);
+      if (short) {
+        w.state = 'off';
+        w.stakes = new Map();
+        wagerBroadcast(session, { reason: 'chips', by: short.name });
+        return;
+      }
+      wagerEscrow(session);
+      break;
+    }
 
     case 'leave': {
       const session = sessions.get(msg.id);
