@@ -82,6 +82,20 @@ public final class CoinflipSession extends GameSession {
 		return theyWantRematch;
 	}
 
+	/** True once the coin has finished spinning on screen (the result can be shown). */
+	public boolean landed() {
+		return matchOver && (lastFlip == null || MinigamesClient.now() - lastFlip.at() >= FLIP_MS);
+	}
+
+	/** Wins to show: the flip still in the air doesn't count yet. */
+	public int shownMyWins() {
+		return !landed() && matchOver && lastFlip != null && lastFlip.iWon() ? myWins - 1 : myWins;
+	}
+
+	public int shownTheirWins() {
+		return !landed() && matchOver && lastFlip != null && !lastFlip.iWon() ? theirWins - 1 : theirWins;
+	}
+
 	public int myWins() {
 		return myWins;
 	}
@@ -98,6 +112,7 @@ public final class CoinflipSession extends GameSession {
 	@Override
 	public String statusLine() {
 		if (isEnded()) return "Ended";
+		if (matchOver && !landed()) return "Flipping...";
 		if (matchOver) return lastFlip != null && lastFlip.iWon() ? "You won the flip" : opponent() + " won the flip";
 		if (call < 0) return iCall() ? "Call heads or tails" : opponent() + " is calling";
 		return "Flipping...";

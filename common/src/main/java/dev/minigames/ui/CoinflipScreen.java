@@ -47,7 +47,7 @@ public final class CoinflipScreen extends GameScreenBase {
 		drawChip(g, leftX, y, chipW, you(), mySide, game.iCall());
 		drawChip(g, rightX, y, chipW, game.opponent(), mySide < 0 ? -1 : 1 - mySide, !game.iCall());
 		Theme.textCentered(g, font, "Wins", px + pw / 2, y + 3, Theme.TEXT_FAINT);
-		Theme.textCentered(g, font, game.myWins() + " - " + game.theirWins(), px + pw / 2, y + 13, Theme.TEXT_DIM);
+		Theme.textCentered(g, font, game.shownMyWins() + " - " + game.shownTheirWins(), px + pw / 2, y + 13, Theme.TEXT_DIM);
 
 		// the coin
 		int r = Math.max(16, Math.min(30, (ph - 150) / 3));
