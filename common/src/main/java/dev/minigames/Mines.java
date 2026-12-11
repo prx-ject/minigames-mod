@@ -104,7 +104,7 @@ public final class Mines {
 
 	/** The multiplier for the first tile with this many mines, worked out like the relay does. */
 	public static double firstMult(int mines) {
-		double m = 0.99 * TILES / (TILES - mines);
+		double m = 1.02 * TILES / (TILES - mines);
 		return Math.floor(m * 100 + 1e-9) / 100;
 	}
 

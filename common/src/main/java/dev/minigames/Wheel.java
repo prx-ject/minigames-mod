@@ -20,7 +20,7 @@ public final class Wheel {
 	}
 
 	/** The relay's wedges, until it tells us its own. */
-	private int[] wedges = {50, 100, 50, 150, 50, 200, 50, 100, 500, 50, 100, 50, 150, 50, 250, 50, 100, 1000, 50, 2500};
+	private int[] wedges = {75, 125, 75, 200, 75, 250, 75, 125, 600, 75, 125, 75, 200, 75, 300, 75, 125, 1000, 75, 2500};
 	private int cost = 300;
 	private long wait = -1, waitAt;
 	private boolean known;

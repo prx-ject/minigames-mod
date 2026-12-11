@@ -84,7 +84,7 @@ public final class RouletteScreen extends UiScreen {
 		Theme.panel(g, px, py, pw, ph, 12);
 
 		Theme.textScaled(g, font, "Roulette", px + 16, py + 14, 1.35f, Theme.TEXT);
-		Theme.text(g, font, "Casino  ·  one table for everyone", px + 16 + Math.round(font.width("Roulette") * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
+		Theme.text(g, font, "Casino  ·  wins pay 5% extra", px + 16 + Math.round(font.width("Roulette") * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
 		button(g, "back", "Back", px + pw - 16 - 50, py + 12, 50, 16, UiScreen.Style.SECONDARY, true,
 				() -> dev.minigames.mc.Mc.setScreen(new MenuScreen()));
 		g.fill(px + 1, py + 34, px + pw - 1, py + 35, Theme.PANEL_EDGE);

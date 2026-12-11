@@ -97,36 +97,36 @@ const CASINO_TOP = 5;                // the Casino leaderboard shows the top 5
 const CHIP_GAMES = new Set(['blackjack']); // relay matches that start from each player's wallet
 // Mines: run by the relay (it hides the mines), so the client only sees what it has uncovered.
 const MINES_TILES = 25;
-const MINES_HOUSE = 0.99;            // payouts are fair odds less 1%
+const MINES_HOUSE = 1.02;            // payouts are fair odds plus 2% (slightly in the player's favour)
 const MINES_STALE_MS = 60 * 60_000;  // an untouched game is forfeited after an hour
-// Plinko: 12 rows of pegs, 13 slots. Payouts in tenths, edge to edge (about 99% return each).
+// Plinko: 12 rows of pegs, 13 slots. Payouts in tenths, edge to edge (about 102% return each).
 const PLINKO_ROWS = 12;
 const PLINKO_TABLES = {
-  low: half([80, 30, 16, 14, 11, 10, 5]),
-  medium: half([220, 80, 40, 20, 11, 6, 4]),
-  high: half([1100, 210, 70, 25, 8, 2, 2]),
+  low: half([90, 35, 17, 14, 11, 10, 6]),
+  medium: half([220, 80, 40, 21, 12, 6, 4]),
+  high: half([1120, 215, 72, 25, 9, 2, 2]),
 };
 const PLINKO_MAX_BET = 100_000;
 const COINFLIP_MAX_BET = 100_000;
-const COINFLIP_PAYOUT = 198; // hundredths: a correct call pays 1.98x (99% return)
+const COINFLIP_PAYOUT = 204; // hundredths: a correct call pays 2.04x (102% return)
 function half(h) { return [...h, ...h.slice(0, h.length - 1).reverse()]; }
 // Slots: 3 reels on one strip, 3 rows showing, 5 lines (3 rows and 2 diagonals). Symbols:
 // 0 berry, 1 bell, 2 coin, 3 gem, 4 star, 5 crown. Three in a line pays SLOTS_PAY3 x the line bet
-// (bet / 5); two berries from the left pay 2x; three crowns win the jackpot. About 96% return, and 1%
-// of every bet goes to the jackpot.
+// (bet / 5); two berries from the left pay 2x; three crowns win the jackpot. About 101% return, and 1%
+// of every bet goes to the jackpot (about 102% with it).
 const SLOTS_REEL = [4, 2, 3, 0, 1, 5, 0, 1, 2, 0, 3, 4, 1, 2, 0, 0, 2, 1, 3, 4, 0, 2, 1, 0];
 const SLOTS_LINES = [[1, 1, 1], [0, 0, 0], [2, 2, 2], [0, 1, 2], [2, 1, 0]];
-const SLOTS_PAY3 = [8, 16, 25, 50, 90];
+const SLOTS_PAY3 = [10, 16, 25, 50, 90];
 const SLOTS_PAY2_BERRY = 2;
 const JACKPOT_SEED = 500;
 const JACKPOT_SHARE = 0.01;
 // Scratch-offs: 9 hidden symbols (the Slots ones); three of a kind wins that symbol's prize, as a
-// multiple of the ticket price. Chances per million tickets; about 95% return. A losing ticket never
+// multiple of the ticket price. Chances per million tickets; about 102% return. A losing ticket never
 // has three of anything, and a winning one has exactly one set of three.
 const SCRATCH_PRICES = [10, 50, 250];
 const SCRATCH_PRIZES = [
-  { symbol: 0, mult: 1, per: 190000 },   // berry: your money back
-  { symbol: 1, mult: 2, per: 120000 },   // bell
+  { symbol: 0, mult: 1, per: 220000 },   // berry: your money back
+  { symbol: 1, mult: 2, per: 140000 },   // bell
   { symbol: 2, mult: 5, per: 50000 },    // coin
   { symbol: 3, mult: 10, per: 12000 },   // gem
   { symbol: 4, mult: 50, per: 2000 },    // star
@@ -135,11 +135,13 @@ const SCRATCH_PRIZES = [
 const SCRATCH_SYMBOLS = 6;
 const SCRATCH_ANNOUNCE = 50;          // wins this many times the price or more go in chat
 // Roulette: one table shared by everyone who has it open. Single zero; bets are placed during a
-// betting window, then the relay spins once for the whole table.
+// betting window, then the relay spins once for the whole table. Every winning bet gets ROULETTE_BONUS
+// on top (about 102% return).
 const ROULETTE_BET_MS = parseInt(process.env.ROULETTE_BET_MS || '15000', 10);
 const ROULETTE_SPIN_MS = parseInt(process.env.ROULETTE_SPIN_MS || '6500', 10);
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const ROULETTE_MAX_BETS = 40;        // per player per spin
+const ROULETTE_BONUS = 1.05;         // a winning bet pays 5% more than the usual odds
 // Friend wagers: not for Blackjack or Hold'em (already played with chips).
 const NO_WAGER_GAMES = new Set(['blackjack', 'holdem']);
 const WAGER_REPORT_MS = parseInt(process.env.WAGER_REPORT_MS || '60000', 10); // wait this long for every report
@@ -151,20 +153,21 @@ const HOLDEM_TURN_MS = parseInt(process.env.HOLDEM_TURN_MS || '30000', 10);
 const HOLDEM_NEXT_MS = parseInt(process.env.HOLDEM_NEXT_MS || '5000', 10);
 const HOLDEM_HANDS = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
 // Hi-Lo: guess whether the next card (from a fresh deck each time, ace high) is higher or the same, or
-// lower or the same. A right guess multiplies the payout by 0.97 / chance; cash out any time.
-const HILO_EDGE = 0.97;
+// lower or the same. A right guess multiplies the fair odds by 1 / chance, and the payout is the fair odds
+// plus 2% (applied once, not per guess); cash out any time.
+const HILO_EDGE = 1.02;
 const HILO_MAX_MULT = 10_000;
 const HILO_MAX_BET = 100_000;
 const HILO_STALE_MS = 60 * 60_000;
-// Prize Wheel: 20 wedges of chips. One free spin a day; a paid spin costs WHEEL_COST (about 93% back).
-const WHEEL = [50, 100, 50, 150, 50, 200, 50, 100, 500, 50, 100, 50, 150, 50, 250, 50, 100, 1000, 50, 2500];
+// Prize Wheel: 20 wedges of chips. One free spin a day; a paid spin costs WHEEL_COST (about 102% back).
+const WHEEL = [75, 125, 75, 200, 75, 250, 75, 125, 600, 75, 125, 75, 200, 75, 300, 75, 125, 1000, 75, 2500];
 const WHEEL_COST = 300;
 const WHEEL_FREE_MS = parseInt(process.env.WHEEL_FREE_MS || String(24 * 60 * 60_000), 10);
 // Trio Poker (our three card poker): Ante, optional Pair Plus, then Play (another Ante) or Fold. The dealer
 // needs Queen high to qualify. Ranks: 0 high card, 1 pair, 2 flush, 3 straight, 4 three of a kind, 5 straight flush.
 const TRIO_HANDS = ['High card', 'Pair', 'Flush', 'Straight', 'Three of a kind', 'Straight flush'];
-const TRIO_ANTE_BONUS = [0, 0, 0, 1, 4, 5];
-const TRIO_PAIR_PLUS = [0, 1, 4, 6, 30, 40];
+const TRIO_ANTE_BONUS = [0, 0, 0, 2, 8, 10];
+const TRIO_PAIR_PLUS = [0, 1, 4, 7, 35, 40];
 const TRIO_MAX_BET = 100_000;
 const TRIO_STALE_MS = 60 * 60_000;
 // Lottery: 1% of every casino win and friend wager win goes into a shared pot. A ticket costs 1000 chips
@@ -178,15 +181,15 @@ const LOTTERY_KEEP = 100;
 const LOTTERY_DAILY = parseInt(process.env.LOTTERY_DAILY || '10', 10);
 const LOTTERY_SEED = 10_000;
 const LOTTERY_GRAND_ODDS = parseInt(process.env.LOTTERY_GRAND_ODDS || '10000', 10);
-// symbol: 0..5 are fixed prizes, 6 is the grand prize (the pot). Chances per 10,000 tickets (about 60% back
+// symbol: 0..5 are fixed prizes, 6 is the grand prize (the pot). Chances per 10,000 tickets (about 101% back
 // plus the pot).
 const LOTTERY_PRIZES = [
-  { symbol: 0, chips: 500, per: 3000 },
-  { symbol: 1, chips: 1000, per: 3000 },
-  { symbol: 2, chips: 2500, per: 300 },
-  { symbol: 3, chips: 5000, per: 80 },
-  { symbol: 4, chips: 10_000, per: 20 },
-  { symbol: 5, chips: 50_000, per: 2 },
+  { symbol: 0, chips: 500, per: 2500 },
+  { symbol: 1, chips: 1000, per: 4000 },
+  { symbol: 2, chips: 2500, per: 1000 },
+  { symbol: 3, chips: 5000, per: 300 },
+  { symbol: 4, chips: 10_000, per: 60 },
+  { symbol: 5, chips: 50_000, per: 5 },
 ];
 const LOTTERY_SYMBOLS = 7;
 // Chip shop: cosmetics bought with chips. Name colours show in chat, titles on profiles and beside chat
@@ -596,7 +599,7 @@ function hiloChance(card, guess) {
 
 function hiloNext(g, guess) {
   const p = hiloChance(g.cards[g.cards.length - 1], guess);
-  return p >= 1 ? null : Math.floor(g.mult * HILO_EDGE / p * 100 + 1e-9) / 100;
+  return p >= 1 ? null : Math.floor((g.fair || 1) / p * HILO_EDGE * 100 + 1e-9) / 100;
 }
 
 function hiloMsg(g) {
@@ -732,7 +735,7 @@ function rouletteSpin() {
   for (const b of roulette.bets) {
     const key = b.name.toLowerCase();
     const w = won.get(key) || { name: b.name, payout: 0, bet: 0 };
-    w.payout += b.amount * rouletteMult(b.kind, b.value, n);
+    w.payout += Math.floor(b.amount * rouletteMult(b.kind, b.value, n) * ROULETTE_BONUS);
     w.bet += b.amount;
     won.set(key, w);
   }
@@ -2894,7 +2897,8 @@ function handle(client, msg) {
         send(client, chipsMsg(e, refillIfBroke(e)));
         return;
       }
-      g.mult = g.mult * HILO_EDGE / p;
+      g.fair = (g.fair || 1) / p;
+      g.mult = g.fair * HILO_EDGE;
       g.wins++;
       if (g.mult >= HILO_MAX_MULT) {
         g.mult = HILO_MAX_MULT;

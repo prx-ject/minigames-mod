@@ -20,8 +20,8 @@ public final class Trio {
 
 	/** Ante bonus and Pair Plus pays (to 1) by hand, from high card up, as on the relay. */
 	public static final String[] HANDS = {"High card", "Pair", "Flush", "Straight", "Three of a kind", "Straight flush"};
-	public static final int[] ANTE_BONUS = {0, 0, 0, 1, 4, 5};
-	public static final int[] PAIR_PLUS = {0, 1, 4, 6, 30, 40};
+	public static final int[] ANTE_BONUS = {0, 0, 0, 2, 8, 10};
+	public static final int[] PAIR_PLUS = {0, 1, 4, 7, 35, 40};
 
 	private String id = "";
 	private State state = State.NONE;

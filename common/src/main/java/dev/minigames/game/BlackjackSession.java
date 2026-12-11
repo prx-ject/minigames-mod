@@ -24,7 +24,7 @@ import dev.minigames.Stats;
  * same way, so all clients stay in step and check every action they receive.
  *
  * <p>House rules: 6 decks (the shoe is refilled when under a quarter is left), dealer hits soft 16 or
- * less and stands on all 17s, blackjack pays 3:2, double on any first two cards, split once, no
+ * less and stands on all 17s, blackjack pays 2:1, double on any first two cards, split once, no
  * insurance or surrender. A player without the minimum bet sits out.
  *
  * <p>Chips: with the updated relay, every seat starts from that player's chip wallet (sent in the start
@@ -588,7 +588,7 @@ public final class BlackjackSession extends GameSession {
 						st.chips += h.bet;
 					} else {
 						h.result = Result.BLACKJACK;
-						st.chips += h.bet + h.bet * 3 / 2;
+						st.chips += h.bet + h.bet * 2;
 					}
 				} else if (dealerBj) {
 					h.result = Result.LOSE;

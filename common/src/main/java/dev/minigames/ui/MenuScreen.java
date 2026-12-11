@@ -824,7 +824,7 @@ public final class MenuScreen extends UiScreen {
 		}
 		if (g == Games.MINES) return "Find gems, cash out any time";
 		if (g == Games.SCRATCH) return "Match three, win up to 500x";
-		if (g == Games.COINFLIP) return "Call it right, win 1.98x";
+		if (g == Games.COINFLIP) return "Call it right, win 2.04x";
 		if (g == Games.HILO) return "Each right call multiplies";
 		if (g == Games.LOTTERY) {
 			int pot = MinigamesClient.state().scratch().lotteryPot();

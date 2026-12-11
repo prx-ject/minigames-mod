@@ -11,8 +11,8 @@ import dev.minigames.net.RelayConnection;
 
 /**
  * Hi-Lo, a casino game run by the relay: bet, see a card, and guess whether the next one is higher or the
- * same, or lower or the same (aces high). Each right guess multiplies the payout by 0.97 / the chance of
- * it; a wrong one loses the bet. Skip swaps the card without changing anything. Cards are 0..51 with rank
+ * same, or lower or the same (aces high). Each right guess multiplies the fair odds by 1 / the chance of
+ * it, and the payout is those odds plus 2%; a wrong one loses the bet. Skip swaps the card without changing anything. Cards are 0..51 with rank
  * card % 13 (0 = two .. 12 = ace), like Hold'em on the relay. Game thread only.
  */
 public final class HiLo {

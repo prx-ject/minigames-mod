@@ -19,9 +19,9 @@ public final class Plinko {
 	public static final String[] RISKS = {"low", "medium", "high"};
 	/** Multipliers in tenths, slot 0 to 12; the relay has the same tables. */
 	private static final int[][] TABLES = {
-			half(80, 30, 16, 14, 11, 10, 5),
-			half(220, 80, 40, 20, 11, 6, 4),
-			half(1100, 210, 70, 25, 8, 2, 2)};
+			half(90, 35, 17, 14, 11, 10, 6),
+			half(220, 80, 40, 21, 12, 6, 4),
+			half(1120, 215, 72, 25, 9, 2, 2)};
 	/** How long one ball takes from the top to its slot. */
 	public static final long ROW_MS = 115, DROP_MS = ROW_MS * (ROWS + 1);
 	/** The relay allows about 40 messages a second; keep well under it. */

@@ -121,7 +121,7 @@ public final class BlackjackScreen extends GameScreenBase {
 			if (v > 0) dl += "  " + v;
 		}
 		Theme.text(g, font, dl, fx + 10, fy + 9, FELT_TEXT);
-		Theme.textCentered(g, font, Theme.fit(font, "Dealer hits soft 16 or less, stands on all 17  ·  Blackjack pays 3:2", fw - 30), fx + fw / 2, fy + 74, FELT_TEXT);
+		Theme.textCentered(g, font, Theme.fit(font, "Dealer hits soft 16 or less, stands on all 17  ·  Blackjack pays 2:1", fw - 30), fx + fw / 2, fy + 74, FELT_TEXT);
 		String msg = game.message();
 		if (!msg.isEmpty()) Theme.textCentered(g, font, Theme.fit(font, msg, fw - 30), fx + fw / 2, fy + 86, Theme.AMBER);
 		if (game.dealt() && game.dealer().result() == Result.BUST && now >= game.settledAt()) {

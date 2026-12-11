@@ -10,11 +10,11 @@ import dev.minigames.net.RelayConnection;
 
 /**
  * Coinflip against the house, run by the relay: each flip costs the bet, the relay tosses the coin and
- * pays 1.98x on a correct call straight into the chip wallet. Game thread only.
+ * pays 2.04x on a correct call straight into the chip wallet. Game thread only.
  */
 public final class Coinflip {
 	/** What a correct call pays back, in hundredths (the relay has the same number). */
-	public static final int PAYOUT_HUNDREDTHS = 198;
+	public static final int PAYOUT_HUNDREDTHS = 204;
 
 	public record Toss(int seq, int bet, int side, int face, int payout, long at) {
 		public boolean won() {

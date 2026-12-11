@@ -15,7 +15,7 @@ import net.minecraft.sounds.SoundEvents;
 
 /**
  * Coinflip against the house: pick a bet, call heads or tails, and the relay tosses the coin (see
- * {@link Coinflip}). A correct call pays 1.98x. H and T call from the keyboard too.
+ * {@link Coinflip}). A correct call pays 2.04x. H and T call from the keyboard too.
  */
 public final class CoinflipHouseScreen extends UiScreen {
 	private static final int[] CHIP_VALUES = {10, 50, 100, 500};
@@ -50,7 +50,7 @@ public final class CoinflipHouseScreen extends UiScreen {
 		Theme.panel(g, px, py, pw, ph, 12);
 
 		Theme.textScaled(g, font, "Coinflip", px + 16, py + 14, 1.35f, Theme.TEXT);
-		Theme.text(g, font, "Casino  ·  pays 1.98x", px + 16 + Math.round(font.width("Coinflip") * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
+		Theme.text(g, font, "Casino  ·  pays 2.04x", px + 16 + Math.round(font.width("Coinflip") * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
 		button(g, "back", "Back", px + pw - 16 - 50, py + 12, 50, 16, UiScreen.Style.SECONDARY, true,
 				() -> dev.minigames.mc.Mc.setScreen(new MenuScreen()));
 		g.fill(px + 1, py + 34, px + pw - 1, py + 35, Theme.PANEL_EDGE);

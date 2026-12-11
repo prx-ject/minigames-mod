@@ -19,7 +19,7 @@ public final class Slots {
 	public static final int[] REEL = {4, 2, 3, 0, 1, 5, 0, 1, 2, 0, 3, 4, 1, 2, 0, 0, 2, 1, 3, 4, 0, 2, 1, 0};
 	public static final int[][] LINES = {{1, 1, 1}, {0, 0, 0}, {2, 2, 2}, {0, 1, 2}, {2, 1, 0}};
 	/** Three in a line, times the line bet (bet / 5), per symbol; crowns win the jackpot. */
-	public static final int[] PAY3 = {8, 16, 25, 50, 90};
+	public static final int[] PAY3 = {10, 16, 25, 50, 90};
 	public static final int PAY2_BERRY = 2;
 	public static final String[] NAMES = {"Berry", "Bell", "Coin", "Gem", "Star", "Crown"};
 	public static final int CROWN = 5;
