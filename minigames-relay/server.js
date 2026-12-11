@@ -172,6 +172,7 @@ const TRIO_STALE_MS = 60 * 60_000;
 // the whole pot. A ticket can only be bought with at least LOTTERY_KEEP chips left over (so the free refill
 // can't buy tickets), and each player gets LOTTERY_DAILY tickets a day.
 const TAX_RATE = 0.01;
+const TAX_OVER = 200;                // only wins with more profit than this are taxed
 const LOTTERY_PRICE = 1000;
 const LOTTERY_KEEP = 100;
 const LOTTERY_DAILY = parseInt(process.env.LOTTERY_DAILY || '10', 10);
@@ -480,7 +481,7 @@ function scratchTicket() {
 /** A win after the lottery tax: 1% of the profit (payout over stake) goes into the lottery pot. */
 function taxed(stake, payout) {
   const profit = payout - stake;
-  if (profit <= 0) return payout;
+  if (profit <= TAX_OVER) return payout;
   const tax = Math.floor(profit * TAX_RATE);
   if (tax <= 0) return payout;
   lotteryPot = Math.min(2_000_000_000, lotteryPot + tax);
@@ -1009,6 +1010,14 @@ function holdemEndHand(session, showdown) {
       }
     }
     for (const s of live) s.show = true;
+  }
+  // the lottery tax on each winner's profit (what they won over what they put in)
+  for (const [name, amount] of won) {
+    const s = holdemSeat(h, name);
+    if (!s) continue;
+    const kept = taxed(s.total, amount);
+    s.stack -= amount - kept;
+    won.set(name, kept);
   }
   h.phase = 'result';
   h.toAct = -1;
@@ -3125,6 +3134,11 @@ function handle(client, msg) {
       if (!Number.isInteger(msg.delta) || Math.abs(msg.delta) > CHIPS_MAX_DELTA) return fail(client, 'Bad chips');
       if (typeof msg.game !== 'string' || !CHIP_GAMES.has(msg.game)) return fail(client, 'Bad game');
       const e = wallet(client.name);
+      // the table already took the lottery tax off a win (the same rule as taxed()); it goes in the pot
+      if (Number.isInteger(msg.tax) && msg.tax > 0 && msg.delta > 0 && msg.tax <= Math.ceil(msg.delta * TAX_RATE) + 1) {
+        lotteryPot = Math.min(2_000_000_000, lotteryPot + msg.tax);
+        saveCasinoSoon();
+      }
       e.score = Math.max(0, Math.min(2_000_000_000, e.score + msg.delta));
       e.at = Date.now();
       saveBoardsSoon();

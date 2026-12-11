@@ -50,6 +50,18 @@ public final class ChipWallet {
 	 * corrects it.
 	 */
 	public void add(String game, int delta, boolean settled) {
+		add(game, delta, settled, 0);
+	}
+
+	/** The lottery tax on a win over {@link #TAX_OVER} chips of profit: 1%, as the relay takes it. */
+	public static final int TAX_OVER = 200;
+
+	public static int tax(int profit) {
+		return profit > TAX_OVER ? profit / 100 : 0;
+	}
+
+	/** As above; tax: chips already taken off this win for the lottery pot (the relay adds them to it). */
+	public void add(String game, int delta, boolean settled, int tax) {
 		if (!known()) return;
 		chips = Math.max(0, chips + delta);
 		JsonObject m = new JsonObject();
@@ -57,6 +69,7 @@ public final class ChipWallet {
 		m.addProperty("game", game);
 		m.addProperty("delta", delta);
 		if (settled) m.addProperty("settled", true);
+		if (tax > 0) m.addProperty("tax", tax);
 		MinigamesClient.connection().send(m);
 	}
 

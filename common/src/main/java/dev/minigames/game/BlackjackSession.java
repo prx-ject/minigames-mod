@@ -211,8 +211,12 @@ public final class BlackjackSession extends GameSession {
 
 	/** Sends a change to my seat's chips to my wallet. */
 	private void walletAdd(Seat st, int delta, boolean settled) {
+		walletAdd(st, delta, settled, 0);
+	}
+
+	private void walletAdd(Seat st, int delta, boolean settled, int tax) {
 		if (!wallet || st != mySeat() || (delta == 0 && !settled)) return;
-		MinigamesClient.state().wallet().add(game().id(), delta, settled);
+		MinigamesClient.state().wallet().add(game().id(), delta, settled, tax);
 	}
 
 	// ----- state for the screen -----
@@ -598,8 +602,11 @@ public final class BlackjackSession extends GameSession {
 					h.result = Result.LOSE;
 				}
 			}
+			// the lottery tax on a win: wallet tables only, worked out the same on every player's screen
+			int tax = wallet ? dev.minigames.ChipWallet.tax(st.chips - before) : 0;
+			st.chips -= tax;
 			st.lastDelta = st.chips - before;
-			if (!st.hands.isEmpty()) walletAdd(st, st.chips - chipsBefore, true);
+			if (!st.hands.isEmpty()) walletAdd(st, st.chips - chipsBefore, true, tax);
 		}
 		dealer.result = dealerBj ? Result.BLACKJACK : dt > 21 ? Result.BUST : Result.NONE;
 		// wins leaderboard: one per hand of mine that beat the house (a split makes at most two hands)
