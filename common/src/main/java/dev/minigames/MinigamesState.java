@@ -438,6 +438,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 		wallet.onConnected();
 		mines.onConnected();
 		hilo.onConnected();
+		scratch.requestLottery();
+		wheel.requestInfo();
 		trio.onConnected();
 		roulette.onConnected();
 		admin.onConnected();
@@ -701,6 +703,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "plinko" -> plinko.onPlinko(msg);
 			case "coinflip" -> coinflip.onCoinflip(msg);
 			case "scratch" -> scratch.onScratch(msg);
+			case "lottery" -> scratch.onLottery(msg);
 			case "hilo" -> hilo.onHilo(msg);
 			case "wheel" -> wheel.onWheel(msg);
 			case "wheel_info" -> wheel.onInfo(msg);

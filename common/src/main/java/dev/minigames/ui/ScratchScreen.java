@@ -24,7 +24,10 @@ import net.minecraft.sounds.SoundEvents;
  */
 public final class ScratchScreen extends UiScreen {
 	public static final int ACCENT = 0xFF4FD1C5;
-	private static final String[] PRICE_NAMES = {"10", "50", "250"};
+	private static final String[] PRICE_NAMES = {"10", "50", "250", "Lottery"};
+	/** The ticket tab that buys lottery tickets (after the plain prices). */
+	private static final int LOTTERY = 3;
+	private static final int LOTTO_CARD = 0xFF3B2458, LOTTO_EDGE = 0xFFB68A2E, GOLD = 0xFFFFD770;
 	private static final int CARD = 0xFF1C3B44, CARD_EDGE = 0xFF3C7F86;
 	private static final int WINDOW = 0xFFF2EEE6, WINDOW_EDGE = 0xFFB9B2A6, WIN_CELL = 0xFFFFE7A3;
 	private static final int FOIL_DARK = 0xFF8D939E, FOIL = 0xFFB9BFC9, FOIL_LIGHT = 0xFFDDE2EA;
@@ -47,8 +50,21 @@ public final class ScratchScreen extends UiScreen {
 	private final boolean[] heardCell = new boolean[9];
 	private Ticket heardTicket;
 
+	/** Opens straight on lottery tickets (the Casino tab's Lottery card). */
+	public static ScratchScreen lottery() {
+		priceIdx = LOTTERY;
+		return new ScratchScreen();
+	}
+
+	/** Opens on the plain tickets (the Scratch-offs card). */
+	public static ScratchScreen plain() {
+		if (priceIdx == LOTTERY) priceIdx = 1;
+		return new ScratchScreen();
+	}
+
 	public ScratchScreen() {
 		super("Scratch-offs");
+		scratch().requestLottery();
 		Ticket t = scratch().ticket();
 		if (t != null && scratch().done()) doneSeq = t.seq(); // already finished: no sounds on reopening
 	}
@@ -106,8 +122,10 @@ public final class ScratchScreen extends UiScreen {
 		int cx = x + (w - cw) / 2, cy = y + (h - chh) / 2;
 		gx = cx + 8;
 		gy = cy + 20;
-		Theme.bevel(g, cx, cy, cw, chh, 4, CARD, CARD_EDGE);
-		Theme.textCentered(g, font, "MATCH 3 TO WIN", cx + cw / 2, cy + 7, ACCENT);
+		boolean lotto = t != null ? t.lottery() : priceIdx == LOTTERY;
+		Theme.bevel(g, cx, cy, cw, chh, 4, lotto ? LOTTO_CARD : CARD, lotto ? LOTTO_EDGE : CARD_EDGE);
+		String head = lotto ? (sc.lotteryPot() >= 0 ? "LOTTERY  ·  POT " + sc.lotteryPot() : "LOTTERY") : "MATCH 3 TO WIN";
+		Theme.textCentered(g, font, Theme.fit(font, head, cw - 6), cx + cw / 2, cy + 7, lotto ? GOLD : ACCENT);
 
 		boolean done = sc.done();
 		int cell = gs / 3;
@@ -119,10 +137,20 @@ public final class ScratchScreen extends UiScreen {
 				if (done && t.winning(c)) Theme.roundRect(g, x0 + 2, y0 + 2, cell - 4, cell - 4, 3, WIN_CELL);
 				if (c % 3 > 0) g.fill(x0, y0 + 3, x0 + 1, y0 + cell - 3, WINDOW_EDGE);
 				if (c / 3 > 0) g.fill(x0 + 3, y0, x0 + cell - 3, y0 + 1, WINDOW_EDGE);
-				SlotsScreen.drawSymbol(g, t.grid()[c], x0 + cell / 2, y0 + cell / 2, cell * 0.72f);
+				if (t.lottery()) lottoBadge(g, t.grid()[c], x0 + cell / 2, y0 + cell / 2, cell * 0.8f);
+				else SlotsScreen.drawSymbol(g, t.grid()[c], x0 + cell / 2, y0 + cell / 2, cell * 0.72f);
 			}
 		}
 		Theme.endBatch(g);
+		if (t != null && t.lottery()) {
+			for (int c = 0; c < 9; c++) {
+				int x0 = gx + (c % 3) * cell, y0 = gy + (c / 3) * cell;
+				String label = lottoLabel(t.grid()[c]);
+				float k = Math.min(1f, (cell * 0.7f) / Math.max(1, font.width(label)));
+				Theme.textScaled(g, font, label, x0 + cell / 2f - font.width(label) * k / 2f, y0 + cell / 2f - 4 * k, k,
+						t.grid()[c] == Scratch.LOTTERY_POT_SYMBOL ? 0xFF3A2A00 : 0xFFFFFFFF);
+			}
+		}
 
 		// the foil on top, as one texture
 		g.nextStratum();
@@ -138,6 +166,9 @@ public final class ScratchScreen extends UiScreen {
 		} else if (!done) {
 			line = "Drag to scratch";
 			color = 0xFFB6CDD0;
+		} else if (t.grand()) {
+			line = "JACKPOT! You won the pot: " + t.payout() + " chips!";
+			color = GOLD;
 		} else if (t.payout() > 0) {
 			line = "You won " + t.payout() + " chips!";
 			color = 0xFFFFD770;
@@ -181,7 +212,7 @@ public final class ScratchScreen extends UiScreen {
 		}
 		if (sc.done() && doneSeq != t.seq()) {
 			doneSeq = t.seq();
-			if (t.mult() >= 10) Sounds.sting(1);
+			if (t.mult() >= 10 || t.grand() || t.lottery() && t.payout() >= 5000) Sounds.sting(1);
 			else if (t.payout() > 0) Sounds.game(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.2f, 0.5f);
 			else Sounds.game(SoundEvents.UI_BUTTON_CLICK.value(), 0.8f, 0.25f);
 		} else if (pops > 0) {
@@ -264,18 +295,34 @@ public final class ScratchScreen extends UiScreen {
 			int sx = x + 2 + i * seg;
 			Theme.textCentered(g, font, PRICE_NAMES[i], sx + seg / 2, y + (h - 8) / 2, i == priceIdx ? Theme.ON_ACCENT : Theme.TEXT_DIM);
 			final int idx = i;
-			if (!inPlay) clickable(sx, y, seg, h, () -> priceIdx = idx);
+			if (!inPlay) clickable(sx, y, seg, h, () -> {
+				priceIdx = idx;
+				if (idx == LOTTERY) scratch().requestLottery();
+			});
 		}
 		y += h + 8;
 
-		int price = Scratch.PRICES[priceIdx];
+		boolean lotto = priceIdx == LOTTERY;
+		int price = lotto ? sc.lotteryPrice() : Scratch.PRICES[priceIdx];
 		if (inPlay) {
 			button(g, "reveal", "Reveal all", x, y, w, 22, UiScreen.Style.SECONDARY, true, sc::revealAll);
 		} else {
 			boolean ok = canBuy(chips);
-			button(g, "buy", sc.waiting() ? "Printing..." : "Buy ticket  ·  " + price, x, y, w, 22, UiScreen.Style.SUCCESS, ok, this::buy);
+			String label = sc.waiting() ? "Printing..." : "Buy ticket  ·  " + price;
+			if (lotto && !sc.waiting()) {
+				if (sc.lotteryLeft() == 0) label = "No tickets left today";
+				else if (chips - price < sc.lotteryKeep()) label = "Need " + (price + sc.lotteryKeep()) + " chips";
+			}
+			button(g, "buy", label, x, y, w, 22, UiScreen.Style.SUCCESS, ok, this::buy);
 		}
 		y += 32;
+		if (lotto) {
+			drawLotteryPrizes(g, sc, x, y, w, bottom);
+			String err = MinigamesClient.state().recentError();
+			if (err.isEmpty() && sc.noAnswer()) err = "The relay needs the new server.js";
+			if (!err.isEmpty()) Theme.text(g, font, Theme.fit(font, err, w), x, bottom - 10, Theme.RED);
+			return;
+		}
 
 		// the prizes: three of a symbol pays this many times the ticket
 		Theme.text(g, font, "THREE OF A KIND PAYS", x, y, Theme.TEXT_FAINT);
@@ -304,11 +351,49 @@ public final class ScratchScreen extends UiScreen {
 	}
 
 	private boolean canBuy(int chips) {
-		return Scratch.PRICES[priceIdx] <= chips && scratch().canBuy();
+		Scratch sc = scratch();
+		if (priceIdx == LOTTERY) return sc.lotteryLeft() != 0 && chips - sc.lotteryPrice() >= sc.lotteryKeep() && sc.canBuy();
+		return Scratch.PRICES[priceIdx] <= chips && sc.canBuy();
 	}
 
 	private void buy() {
-		if (canBuy(wallet().chips())) scratch().buy(Scratch.PRICES[priceIdx]);
+		if (!canBuy(wallet().chips())) return;
+		if (priceIdx == LOTTERY) scratch().buyLottery();
+		else scratch().buy(Scratch.PRICES[priceIdx]);
+	}
+
+	/** The lottery prizes, the pot and how many tickets are left today. */
+	private void drawLotteryPrizes(Gfx g, Scratch sc, int x, int y, int w, int bottom) {
+		Theme.text(g, font, "THREE OF A KIND WINS", x, y, Theme.TEXT_FAINT);
+		y += 12;
+		int rows = 4, rowH = Math.max(10, Math.min(13, (bottom - 26 - y) / rows)), colW = w / 2;
+		for (int i = 0; i <= Scratch.LOTTERY_PRIZES.length; i++) {
+			int col = i / rows, row = i % rows;
+			int tx = x + col * colW, ty = y + row * rowH;
+			boolean pot = i == Scratch.LOTTERY_PRIZES.length;
+			String label = pot ? "POT " + Math.max(0, sc.lotteryPot()) : String.valueOf(Scratch.LOTTERY_PRIZES[i]);
+			Ticket t = sc.ticket();
+			boolean hit = t != null && t.lottery() && sc.done() && t.win() == (pot ? Scratch.LOTTERY_POT_SYMBOL : i);
+			Theme.text(g, font, Theme.fit(font, label, colW - 4), tx, ty, hit ? GOLD : pot ? GOLD : Theme.TEXT);
+		}
+		y += rows * rowH + 4;
+		String left = sc.lotteryLeft() < 0 ? "" : sc.lotteryLeft() + " of " + sc.lotteryDaily() + " tickets left today";
+		Theme.text(g, font, Theme.fit(font, left, w), x, y, Theme.TEXT_FAINT);
+		Theme.text(g, font, Theme.fit(font, "Pot: 1 in " + String.format("%,d", sc.lotteryOdds()) + "  ·  keep " + sc.lotteryKeep(), w), x, y + 10, Theme.TEXT_FAINT);
+	}
+
+	private static String lottoLabel(int symbol) {
+		if (symbol >= Scratch.LOTTERY_PRIZES.length) return "POT";
+		return WheelScreen.prizeLabel(Scratch.LOTTERY_PRIZES[symbol]);
+	}
+
+	/** A round badge behind a lottery prize: cooler for small prizes, gold for the pot. */
+	private static void lottoBadge(Gfx g, int symbol, int cx, int cy, float size) {
+		int[] cols = {0xFF4A5A7A, 0xFF3C8DDE, 0xFF2BB673, 0xFF9B5CF6, 0xFFFF8A3D, 0xFFE5484D, 0xFFFFC83D};
+		int r = Math.max(4, Math.round(size / 2));
+		int c = cols[Math.max(0, Math.min(cols.length - 1, symbol))];
+		Theme.dot(g, cx, cy, r, Theme.lerp(c, 0xFF000000, 0.35f));
+		Theme.dot(g, cx, cy, r - 2, c);
 	}
 
 	// ----- input -----
@@ -341,6 +426,18 @@ public final class ScratchScreen extends UiScreen {
 			return true;
 		}
 		return super.keyPressed(event);
+	}
+
+	/** The Lottery card's icon: a purple and gold ticket with a star. */
+	public static void drawLotteryIcon(Gfx g, int cx, int cy, int size) {
+		int w = size, h = Math.max(6, Math.round(size * 0.72f));
+		int x = cx - w / 2, y = cy - h / 2;
+		Theme.beginBatch();
+		Theme.card(g, x, y, w, h, 2, LOTTO_CARD, LOTTO_EDGE);
+		int pad = Math.max(1, size / 8);
+		Theme.roundRect(g, x + w / 2, y + pad, w / 2 - pad, h - pad * 2, 1, FOIL);
+		SlotsScreen.drawSymbol(g, 4, x + pad + (w / 2 - pad) / 2, cy, h * 0.6f);
+		Theme.endBatch(g);
 	}
 
 	/** The menu tile's icon: a ticket with half its foil scratched off. */

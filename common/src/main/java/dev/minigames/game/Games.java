@@ -159,7 +159,7 @@ public final class Games {
 			info -> {
 				throw new IllegalStateException("Scratch-offs are a solo game");
 			},
-			session -> new ScratchScreen()));
+			session -> ScratchScreen.plain()));
 
 	/** Casino, solo, like Mines; the jackpot is shared by everyone on the relay. */
 	public static final MiniGame SLOTS = register(new MiniGame(
@@ -225,13 +225,24 @@ public final class Games {
 			},
 			session -> new TrioScreen()));
 
+	/** Casino, solo: lottery tickets are scratch-offs too, so this opens the Scratch-offs screen on them. */
+	public static final MiniGame LOTTERY = register(new MiniGame(
+			"lottery",
+			"Lottery",
+			"Scratch for the shared pot",
+			0xFFFFC83D,
+			info -> {
+				throw new IllegalStateException("The lottery is solo");
+			},
+			session -> ScratchScreen.lottery()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
 		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS || game == ROULETTE || game == SCRATCH
-				|| game == HILO || game == WHEEL || game == TRIO;
+				|| game == HILO || game == WHEEL || game == TRIO || game == LOTTERY;
 	}
 
 	public static MiniGame register(MiniGame game) {

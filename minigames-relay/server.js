@@ -167,6 +167,27 @@ const TRIO_ANTE_BONUS = [0, 0, 0, 1, 4, 5];
 const TRIO_PAIR_PLUS = [0, 1, 4, 6, 30, 40];
 const TRIO_MAX_BET = 100_000;
 const TRIO_STALE_MS = 60 * 60_000;
+// Lottery: 1% of every casino win and friend wager win goes into a shared pot. A ticket costs 1000 chips
+// and is scratched like a scratch-off: 9 hidden prizes, three of a kind wins it. 1 in 10,000 tickets wins
+// the whole pot. A ticket can only be bought with at least LOTTERY_KEEP chips left over (so the free refill
+// can't buy tickets), and each player gets LOTTERY_DAILY tickets a day.
+const TAX_RATE = 0.01;
+const LOTTERY_PRICE = 1000;
+const LOTTERY_KEEP = 100;
+const LOTTERY_DAILY = parseInt(process.env.LOTTERY_DAILY || '10', 10);
+const LOTTERY_SEED = 10_000;
+const LOTTERY_GRAND_ODDS = parseInt(process.env.LOTTERY_GRAND_ODDS || '10000', 10);
+// symbol: 0..5 are fixed prizes, 6 is the grand prize (the pot). Chances per 10,000 tickets (about 60% back
+// plus the pot).
+const LOTTERY_PRIZES = [
+  { symbol: 0, chips: 500, per: 3000 },
+  { symbol: 1, chips: 1000, per: 3000 },
+  { symbol: 2, chips: 2500, per: 300 },
+  { symbol: 3, chips: 5000, per: 80 },
+  { symbol: 4, chips: 10_000, per: 20 },
+  { symbol: 5, chips: 50_000, per: 2 },
+];
+const LOTTERY_SYMBOLS = 7;
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
@@ -330,7 +351,7 @@ function minesMsg(g) {
 
 function minesCashOut(client, g) {
   g.state = 'cashed';
-  g.payout = Math.floor(g.bet * minesMult(g.count, g.picked.length));
+  g.payout = taxed(g.bet, Math.floor(g.bet * minesMult(g.count, g.picked.length)));
   const e = wallet(client.name);
   e.score = Math.min(2_000_000_000, e.score + g.payout);
   e.at = Date.now();
@@ -342,6 +363,9 @@ function minesCashOut(client, g) {
 
 // ---------- slots ----------
 let jackpot = JACKPOT_SEED;
+let lotteryPot = LOTTERY_SEED;
+/** name (lower case) -> {day, n}: tickets bought today */
+let lotteryDay = {};
 let casinoSaveTimer = null;
 
 function loadCasino() {
@@ -349,6 +373,8 @@ function loadCasino() {
     const data = JSON.parse(fs.readFileSync(CASINO_FILE, 'utf8'));
     if (Number.isFinite(data.jackpot) && data.jackpot >= JACKPOT_SEED) jackpot = data.jackpot;
     if (data.wheelFree && typeof data.wheelFree === 'object') wheelFree = data.wheelFree;
+    if (Number.isFinite(data.lotteryPot) && data.lotteryPot >= 0) lotteryPot = data.lotteryPot;
+    if (data.lotteryDay && typeof data.lotteryDay === 'object') lotteryDay = data.lotteryDay;
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CASINO_FILE}: ${e.message}`);
   }
@@ -359,7 +385,7 @@ function saveCasinoSoon() {
   casinoSaveTimer = setTimeout(() => {
     casinoSaveTimer = null;
     try {
-      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree }));
+      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree, lotteryPot, lotteryDay }));
       fs.renameSync(CASINO_FILE + '.tmp', CASINO_FILE);
     } catch (e) {
       log(`Could not save ${CASINO_FILE}: ${e.message}`);
@@ -422,6 +448,62 @@ function scratchTicket() {
   return { grid, win: prize ? prize.symbol : -1, cells, mult: prize ? prize.mult : 0 };
 }
 
+/** A win after the lottery tax: 1% of the profit (payout over stake) goes into the lottery pot. */
+function taxed(stake, payout) {
+  const profit = payout - stake;
+  if (profit <= 0) return payout;
+  const tax = Math.floor(profit * TAX_RATE);
+  if (tax <= 0) return payout;
+  lotteryPot = Math.min(2_000_000_000, lotteryPot + tax);
+  saveCasinoSoon();
+  return payout - tax;
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function lotteryLeft(name) {
+  const d = lotteryDay[name.toLowerCase()];
+  return Math.max(0, LOTTERY_DAILY - (d && d.day === today() ? d.n : 0));
+}
+
+function lotteryInfo(name) {
+  return { t: 'lottery', pot: Math.floor(lotteryPot), price: LOTTERY_PRICE, left: lotteryLeft(name), daily: LOTTERY_DAILY, keep: LOTTERY_KEEP, odds: LOTTERY_GRAND_ODDS,
+    prizes: LOTTERY_PRIZES.map(p => p.chips) };
+}
+
+/** A lottery ticket: the prize won (by symbol) and a 3x3 grid that shows it, like scratchTicket. */
+function lotteryTicket() {
+  let prize = null;
+  if (crypto.randomInt(LOTTERY_GRAND_ODDS) === 0) {
+    prize = { symbol: 6, chips: 0, grand: true };
+  } else {
+    let roll = crypto.randomInt(10_000);
+    for (const p of LOTTERY_PRIZES) {
+      if (roll < p.per) { prize = p; break; }
+      roll -= p.per;
+    }
+  }
+  const grid = new Array(9).fill(-1);
+  const counts = new Array(LOTTERY_SYMBOLS).fill(0);
+  let cells = [];
+  if (prize) {
+    cells = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, 3).sort((a, b) => a - b);
+    for (const c of cells) grid[c] = prize.symbol;
+    counts[prize.symbol] = 3;
+  }
+  for (let i = 0; i < 9; i++) {
+    if (grid[i] >= 0) continue;
+    const open = [];
+    for (let s = 0; s < LOTTERY_SYMBOLS; s++) if (counts[s] < 2) open.push(s);
+    const s = open[crypto.randomInt(open.length)];
+    grid[i] = s;
+    counts[s]++;
+  }
+  return { grid, win: prize ? prize.symbol : -1, cells, prize };
+}
+
 /** Posts a win line in everyone's chat. */
 function announceWin(client, text) {
   const out = { t: 'chat', id: newId(), from: client.name, at: Date.now(), text, kind: 'win' };
@@ -463,7 +545,7 @@ function hiloMsg(g) {
 
 function hiloCashOut(client, g) {
   g.state = 'cashed';
-  g.payout = Math.floor(g.bet * Math.floor(g.mult * 100 + 1e-9) / 100);
+  g.payout = taxed(g.bet, Math.floor(g.bet * Math.floor(g.mult * 100 + 1e-9) / 100));
   const e = wallet(client.name);
   credit(e, g.payout);
   hiloGames.delete(client.name.toLowerCase());
@@ -591,6 +673,7 @@ function rouletteSpin() {
     w.bet += b.amount;
     won.set(key, w);
   }
+  for (const w of won.values()) w.payout = taxed(w.bet, w.payout);
   roulette.payouts = [...won.values()].map(w => ({ name: w.name, payout: w.payout, bet: w.bet }));
   for (const w of won.values()) {
     const e = wallet(w.name);
@@ -1151,7 +1234,7 @@ function wagerSettle(session, forcedWinner) {
     for (const [name, stake] of w.stakes) {
       let give = 0;
       if (winners.includes(name)) {
-        give = share + (rest > 0 ? rest : 0);
+        give = taxed(stake, share + (rest > 0 ? rest : 0));
         rest = 0;
       }
       payouts[name] = give;
@@ -1793,7 +1876,7 @@ function gameOfMsg(msg) {
     case 'coinflip_flip': return 'coinflip';
     case 'slots_spin': return 'slots';
     case 'roulette_join': case 'roulette_bet': return 'roulette';
-    case 'scratch_buy': return 'scratch';
+    case 'scratch_buy': case 'lottery_buy': return 'scratch';
     case 'hilo_start': return 'hilo';
     case 'wheel_spin': return 'wheel';
     case 'trio_deal': return 'trio';
@@ -2620,7 +2703,7 @@ function handle(client, msg) {
         log(`${client.name} won the slots jackpot (${won})`);
       }
       saveCasinoSoon();
-      const payout = spin.payout + won;
+      const payout = taxed(msg.bet, spin.payout + won);
       e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
       e.at = Date.now();
       saveBoardsSoon();
@@ -2632,6 +2715,36 @@ function handle(client, msg) {
     case 'slots_info':
       send(client, { t: 'slots_info', jackpot: Math.floor(jackpot) });
       break;
+
+    case 'lottery_info':
+      send(client, lotteryInfo(client.name));
+      break;
+
+    case 'lottery_buy': {
+      const e = wallet(client.name);
+      if (lotteryLeft(client.name) <= 0) return fail(client, `That's all ${LOTTERY_DAILY} tickets for today`);
+      if (e.score - LOTTERY_PRICE < LOTTERY_KEEP) return fail(client, `You need ${LOTTERY_PRICE + LOTTERY_KEEP} chips: keep ${LOTTERY_KEEP} after the ticket`);
+      const key = client.name.toLowerCase();
+      const d = lotteryDay[key];
+      lotteryDay[key] = { day: today(), n: (d && d.day === today() ? d.n : 0) + 1 };
+      const ticket = lotteryTicket();
+      let payout = 0;
+      if (ticket.prize && ticket.prize.grand) {
+        payout = Math.floor(lotteryPot);
+        lotteryPot = LOTTERY_SEED;
+        announceWin(client, `${client.name} won the LOTTERY: ${payout} chips!`);
+      } else if (ticket.prize) {
+        payout = ticket.prize.chips;
+        if (payout >= 10_000) announceWin(client, `${client.name} won ${payout} chips on a lottery ticket!`);
+      }
+      saveCasinoSoon();
+      credit(e, payout - LOTTERY_PRICE);
+      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
+      send(client, { t: 'scratch', lottery: true, seq, price: LOTTERY_PRICE, grid: ticket.grid, win: ticket.win, cells: ticket.cells, mult: 0, payout, grand: !!(ticket.prize && ticket.prize.grand) });
+      send(client, lotteryInfo(client.name));
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      break;
+    }
 
     case 'hilo_start': {
       const key = client.name.toLowerCase();
@@ -2775,7 +2888,7 @@ function handle(client, msg) {
         }
         if (g.pair > 0 && me[0] > 0) pairWin = g.pair * (TRIO_PAIR_PLUS[me[0]] + 1);
       }
-      const payout = ante + playWin + bonus + pairWin;
+      const payout = taxed(g.ante + g.pair + (play ? g.ante : 0), ante + playWin + bonus + pairWin);
       credit(e, payout);
       g.state = 'done';
       g.result = { played: play, outcome, qualifies, payout, bonus, pairWin, staked: g.ante + g.pair + (play ? g.ante : 0) };
@@ -2797,7 +2910,7 @@ function handle(client, msg) {
       const e = wallet(client.name);
       if (msg.price > e.score) return fail(client, "You don't have that many chips");
       const ticket = scratchTicket();
-      const payout = msg.price * ticket.mult;
+      const payout = taxed(msg.price, msg.price * ticket.mult);
       e.score = Math.min(2_000_000_000, e.score - msg.price + payout);
       e.at = Date.now();
       saveBoardsSoon();
@@ -2822,7 +2935,7 @@ function handle(client, msg) {
       if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > COINFLIP_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
       if (msg.bet > e.score) return fail(client, "You don't have that many chips");
       const result = crypto.randomInt(2) ? 'heads' : 'tails';
-      const payout = result === msg.side ? Math.floor(msg.bet * COINFLIP_PAYOUT / 100) : 0;
+      const payout = taxed(msg.bet, result === msg.side ? Math.floor(msg.bet * COINFLIP_PAYOUT / 100) : 0);
       e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
       e.at = Date.now();
       saveBoardsSoon();
@@ -2842,7 +2955,7 @@ function handle(client, msg) {
       const path = [];
       for (let i = 0; i < PLINKO_ROWS; i++) path.push(crypto.randomInt(2));
       const slot = path.reduce((a, b) => a + b, 0);
-      const payout = Math.floor(msg.bet * table[slot] / 10);
+      const payout = taxed(msg.bet, Math.floor(msg.bet * table[slot] / 10));
       e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
       e.at = Date.now();
       saveBoardsSoon();

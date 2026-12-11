@@ -79,7 +79,7 @@ public final class MenuScreen extends UiScreen {
 	private static int playFilter;
 	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
 	/** The casino games, in the Casino tab's order. */
-	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH, Games.HILO, Games.TRIO, Games.WHEEL};
+	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH, Games.HILO, Games.TRIO, Games.WHEEL, Games.LOTTERY};
 	private static final int SETTINGS_TAB = 5;
 	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
 	public static boolean previewOnline;
@@ -591,7 +591,7 @@ public final class MenuScreen extends UiScreen {
 	/** Solo casino games live in the Casino tab only. */
 	private static boolean casinoOnly(MiniGame g) {
 		return g == Games.MINES || g == Games.PLINKO || g == Games.SLOTS || g == Games.ROULETTE || g == Games.SCRATCH
-				|| g == Games.HILO || g == Games.WHEEL || g == Games.TRIO;
+				|| g == Games.HILO || g == Games.WHEEL || g == Games.TRIO || g == Games.LOTTERY;
 	}
 
 	/** The Play tab: categories, recently played and the game grid on the left; invites and friends on the right. */
@@ -826,6 +826,10 @@ public final class MenuScreen extends UiScreen {
 		if (g == Games.SCRATCH) return "Match three, win up to 500x";
 		if (g == Games.COINFLIP) return "Call it right, win 1.98x";
 		if (g == Games.HILO) return "Each right call multiplies";
+		if (g == Games.LOTTERY) {
+			int pot = MinigamesClient.state().scratch().lotteryPot();
+			return pot >= 0 ? "Pot " + pot + " chips" : "Win the shared pot";
+		}
 		if (g == Games.TRIO) return "Ante, Play or Fold, Pair Plus";
 		if (g == Games.WHEEL) {
 			long in = MinigamesClient.state().wheel().freeIn();
@@ -1217,6 +1221,8 @@ public final class MenuScreen extends UiScreen {
 			PlinkoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else if (game == Games.SCRATCH) {
 			ScratchScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
+		} else if (game == Games.LOTTERY) {
+			ScratchScreen.drawLotteryIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.HILO) {
 			HiLoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.WHEEL) {
@@ -1520,6 +1526,7 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.PLINKO) return "PL";
 		if (game == Games.SCRATCH) return "SC";
 		if (game == Games.HILO) return "HL";
+		if (game == Games.LOTTERY) return "LO";
 		if (game == Games.WHEEL) return "PW";
 		if (game == Games.TRIO) return "TP";
 		if (game == Games.SLOTS) return "SL";
