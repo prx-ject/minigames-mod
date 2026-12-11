@@ -29,7 +29,8 @@ public final class MinesScreen extends UiScreen {
 
 	/** Remembered between visits. */
 	private static int pendingBet = 50;
-	private static int mineIdx = 1;
+	/** Mines in the grid, 1 to 24: a preset or a typed number. */
+	private static int mineCount = 3;
 
 	private int px, py, pw, ph;
 
@@ -217,7 +218,7 @@ public final class MinesScreen extends UiScreen {
 		amountField(g, "bet", x + w - fw, y - 2, fw, 12, pendingBet, Math.min(chips, MAX_TABLE_BET), true, v -> pendingBet = v);
 		allInPill(g, "mines", x + font.width("BET") + 6, y, chips >= 10 && !m.busy(), () -> {
 			pendingBet = chips;
-			m.start(chips, MINE_CHOICES[mineIdx]);
+			m.start(chips, mineCount);
 		});
 		y += 11;
 		int r = 9, gap = Math.max(3, (w - 44 - CHIP_VALUES.length * r * 2) / CHIP_VALUES.length);
@@ -246,24 +247,27 @@ public final class MinesScreen extends UiScreen {
 		Theme.text(g, font, "MINES", x, y, Theme.TEXT_FAINT);
 		y += 11;
 		int n = MINE_CHOICES.length, h = 16;
-		int seg = (w - 4) / n;
+		int fieldW = 34, segW = w - fieldW - 4;
+		int seg = (segW - 4) / n;
 		Theme.beginBatch();
-		Theme.card(g, x, y, w, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		Theme.card(g, x, y, segW, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
 		for (int i = 0; i < n; i++) {
 			int sx = x + 2 + i * seg;
 			float hv = hoverAnim("mines" + i, isHovered(sx, y, seg, h));
-			if (i == mineIdx) Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.lerp(ACCENT, 0xFF000000, 0.35f));
+			if (MINE_CHOICES[i] == mineCount) Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.lerp(ACCENT, 0xFF000000, 0.35f));
 			else if (hv > 0.01f) Theme.roundRect(g, sx, y + 2, seg, h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv));
 		}
 		Theme.endBatch(g);
 		for (int i = 0; i < n; i++) {
 			int sx = x + 2 + i * seg;
-			Theme.textCentered(g, font, String.valueOf(MINE_CHOICES[i]), sx + seg / 2, y + (h - 8) / 2, i == mineIdx ? Theme.ON_ACCENT : Theme.TEXT_DIM);
-			final int idx = i;
-			clickable(sx, y, seg, h, () -> mineIdx = idx);
+			Theme.textCentered(g, font, String.valueOf(MINE_CHOICES[i]), sx + seg / 2, y + (h - 8) / 2, MINE_CHOICES[i] == mineCount ? Theme.ON_ACCENT : Theme.TEXT_DIM);
+			final int pick = MINE_CHOICES[i];
+			clickable(sx, y, seg, h, () -> mineCount = pick);
 		}
+		// any number from 1 to 24: click and type
+		amountField(g, "minecount", x + w - fieldW, y, fieldW, h, mineCount, 24, !m.busy(), v -> mineCount = Math.max(1, Math.min(24, v)));
 		y += h + 6;
-		int count = MINE_CHOICES[mineIdx];
+		int count = mineCount;
 		Theme.text(g, font, Theme.fit(font, "First gem pays " + mult(Mines.firstMult(count)), w), x, y, Theme.TEXT_DIM);
 		y += 16;
 
