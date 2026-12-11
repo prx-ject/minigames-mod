@@ -217,7 +217,7 @@ public final class Admin {
 					role = str(msg, "role");
 					perms = new java.util.HashSet<>(strings(msg, "perms"));
 					if (!was) MinigamesClient.chat("Signed in as " + role + ". Open the panel with the Admin button in the menu.");
-					else if (!before.equals(role)) MinigamesClient.chat("You're now " + (role.equals("mod") ? "a mod" : "an admin") + " in Minigames.");
+					else if (!before.equals(role)) MinigamesClient.chat("You're now " + (role.equals("mod") ? "a mod" : "an admin") + " in Gamblin Time.");
 					refresh(true);
 				} else if (msg.has("removed") && msg.get("removed").getAsBoolean()) {
 					role = "";
@@ -225,7 +225,7 @@ public final class Admin {
 					MinigamesConfig cfg = MinigamesClient.config();
 					cfg.adminKey = "";
 					cfg.save();
-					MinigamesClient.chat("Your Minigames staff access was removed.");
+					MinigamesClient.chat("Your Gamblin Time staff access was removed.");
 				} else {
 					role = "";
 					MinigamesClient.chat("That admin key wasn't accepted.");
@@ -239,7 +239,7 @@ public final class Admin {
 				cfg.adminKey = key;
 				cfg.save();
 				String by = str(msg, "by");
-				MinigamesClient.chat((by.isEmpty() ? "An admin" : by) + " made you " + ("mod".equals(str(msg, "role")) ? "a mod" : "an admin") + " in Minigames.");
+				MinigamesClient.chat((by.isEmpty() ? "An admin" : by) + " made you " + ("mod".equals(str(msg, "role")) ? "a mod" : "an admin") + " in Gamblin Time.");
 				sendLogin(key);
 			}
 			case "staff_key" -> {
@@ -374,7 +374,7 @@ public final class Admin {
 			case "james_worse" -> MinigamesConfig.startPrank(true, ms);
 			case "notice" -> {
 				String title = str(msg, "title");
-				MinigamesClient.state().notice(title.isEmpty() ? "Minigames" : title, str(msg, "text"), 0xFFFFD770);
+				MinigamesClient.state().notice(title.isEmpty() ? "Gamblin Time" : title, str(msg, "text"), 0xFFFFD770);
 				Sounds.invite();
 			}
 			case "sound" -> {
@@ -399,7 +399,7 @@ public final class Admin {
 	/** The relay's word on a mute (shown as a notice). */
 	public static void onModeration(JsonObject msg) {
 		String text = str(msg, "text");
-		if (!text.isEmpty()) MinigamesClient.state().notice("Minigames", text, 0xFFFF5C5C);
+		if (!text.isEmpty()) MinigamesClient.state().notice("Gamblin Time", text, 0xFFFF5C5C);
 	}
 
 	// ----- json helpers -----

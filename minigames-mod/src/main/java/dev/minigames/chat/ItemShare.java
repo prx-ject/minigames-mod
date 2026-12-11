@@ -69,7 +69,7 @@ public final class ItemShare {
 				lastShareAt = now;
 				yield null;
 			}
-			case OFFLINE -> "Minigames chat is offline";
+			case OFFLINE -> "Gamblin Time chat is offline";
 			case TOO_LONG -> "That message is too long";
 			default -> "Couldn't share that item";
 		};
@@ -120,7 +120,7 @@ public final class ItemShare {
 		if (error != null) {
 			MinigamesClient.chat(error);
 		} else if (!MinigamesClient.config().mirrorChat) {
-			MinigamesClient.chat("Showed " + stack.getHoverName().getString() + " in Minigames chat");
+			MinigamesClient.chat("Showed " + stack.getHoverName().getString() + " in Gamblin Time chat");
 		}
 	}
 
@@ -156,7 +156,7 @@ public final class ItemShare {
 				return null;
 			}
 			default -> {
-				return "/show [message]: show your held item  ·  /mg chat: open Minigames chat  ·  /msg Name text: DM";
+				return "/show [message]: show your held item  ·  /mg chat: open Gamblin Time chat  ·  /msg Name text: DM";
 			}
 		}
 	}

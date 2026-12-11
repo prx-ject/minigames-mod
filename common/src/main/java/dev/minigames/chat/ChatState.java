@@ -320,7 +320,7 @@ public final class ChatState {
 		if (!seen) unread++;
 		if (mention) ding();
 		if (!seen && cfg.chatNotifications) {
-			String title = m.win() ? "Match result" : m.dm() ? m.from() + " messaged you" : mention ? m.from() + " mentioned you" : m.from() + " in Minigames chat";
+			String title = m.win() ? "Match result" : m.dm() ? m.from() + " messaged you" : mention ? m.from() + " mentioned you" : m.from() + " in Gamblin Time chat";
 			String body = m.item() != null ? "showed " + m.item().label() + (m.text().isEmpty() ? "" : "  " + m.text())
 					: m.gif() != null ? "sent a GIF" : m.text();
 			MinigamesClient.state().notice(title, body + "  ·  " + MinigamesClient.chatKeyHint(), nameColor(m.from()));

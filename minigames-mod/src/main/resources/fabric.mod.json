@@ -2,7 +2,7 @@
 	"schemaVersion": 1,
 	"id": "minigames",
 	"version": "${version}",
-	"name": "Minigames",
+	"name": "Gamblin Time",
 	"description": "Challenge friends who also have this mod to live mini games like Tic Tac Toe from an in-game menu. Client-side only: the Minecraft server doesn't need it.",
 	"authors": ["Hades"],
 	"license": "MIT",

@@ -23,7 +23,7 @@ public final class UpdatePromptScreen extends UiScreen {
 	private float shownH = -1, shownProgress;
 
 	public UpdatePromptScreen(Screen parent) {
-		super("Minigames update");
+		super("Gamblin Time update");
 		this.parent = parent;
 	}
 
@@ -62,7 +62,7 @@ public final class UpdatePromptScreen extends UiScreen {
 		int pw = Math.min(300, width - 24);
 		int inner = pw - 32;
 
-		String title = ready ? "Update downloaded" : "Minigames " + Updater.offeredVersion() + " is available";
+		String title = ready ? "Update downloaded" : "Gamblin Time " + Updater.offeredVersion() + " is available";
 		String sub = ready ? "Restart to finish installing." : "You have " + Updater.currentVersion();
 		List<String> notes = ready ? List.of() : noteLines(Updater.notes(), inner - 16);
 		List<String> errLines = phase == Updater.Phase.FAILED

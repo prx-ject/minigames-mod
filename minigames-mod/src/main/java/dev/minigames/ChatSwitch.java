@@ -34,7 +34,7 @@ public final class ChatSwitch {
 	/** Prefix color of mirrored lines; fixed, since Minecraft's chat is always on a dark background. */
 	private static final int MG_COLOR = 0x9178FF;
 	private static final int WIN_COLOR = 0xFFD24A;
-	private static final String SERVER = "Server", MINIGAMES = "Minigames";
+	private static final String SERVER = "Server", MINIGAMES = "Gamblin Time";
 
 	/** True while Enter sends to the Minigames chat. Starts from the setting, then sticks until switched. */
 	private static boolean minigames;
@@ -80,7 +80,7 @@ public final class ChatSwitch {
 		Font font = Minecraft.getInstance().font;
 		int segW = Math.max(font.width(SERVER), font.width(MINIGAMES)) + 10;
 		int w = segW * 2 + 4, h = 13;
-		return new int[] {screen.width - w - 2, screen.height - 14 - h - 2, w, h, segW};
+		return new int[] {2, screen.height - 14 - h - 2, w, h, segW};
 	}
 
 	private static void hook(Screen screen) {
@@ -126,8 +126,7 @@ public final class ChatSwitch {
 		Theme.textCentered(g, font, MINIGAMES, x + 2 + segW + segW / 2, y + 3, mgText);
 		if (hov) {
 			String tip = "Click or press Tab (empty box) to switch";
-			int tw = font.width(tip);
-			Theme.text(g, font, tip, x + w - tw, y - 11, Theme.TEXT_DIM);
+			Theme.text(g, font, tip, x, y - 11, Theme.TEXT_DIM);
 		}
 	}
 
@@ -162,8 +161,8 @@ public final class ChatSwitch {
 				input.setValue(""); // sent: don't leave it behind as Minecraft's saved chat draft
 				mc.gui.setScreen(null);
 			}
-			case OFFLINE -> MinigamesClient.chat("Minigames chat is offline: not sent (switch to Server to talk on the server)");
-			case TOO_LONG -> MinigamesClient.chat("Too long for Minigames chat (" + ChatState.MAX_LEN + " characters at most)");
+			case OFFLINE -> MinigamesClient.chat("Gamblin Time chat is offline: not sent (switch to Server to talk on the server)");
+			case TOO_LONG -> MinigamesClient.chat("Too long for Gamblin Time chat (" + ChatState.MAX_LEN + " characters at most)");
 			case NEEDS_NAME -> MinigamesClient.chat("Who to? Type /msg Name your message");
 			default -> {
 			}
@@ -184,8 +183,8 @@ public final class ChatSwitch {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) return;
 		MutableComponent line = Component.empty();
-		line.append(Component.literal("[MG] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(MG_COLOR))
-				.withHoverEvent(new HoverEvent.ShowText(Component.literal("Minigames chat  ·  switch with the pill in the chat box")))));
+		line.append(Component.literal("[GT] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(MG_COLOR))
+				.withHoverEvent(new HoverEvent.ShowText(Component.literal("Gamblin Time chat  ·  switch with the pill in the chat box")))));
 		if (m.win()) {
 			line.append(Component.literal("\u2605 " + m.text()).withColor(WIN_COLOR));
 			mc.gui.hud.getChat().addClientSystemMessage(line);
@@ -221,7 +220,7 @@ public final class ChatSwitch {
 			if (any) line.append(Component.literal(" "));
 			String title = m.gif().title().isEmpty() ? "GIF" : m.gif().title();
 			line.append(Component.literal("[GIF: " + title + "]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x8FA8FF))
-					.withHoverEvent(new HoverEvent.ShowText(Component.literal("Open the Minigames Chat tab to watch it")))));
+					.withHoverEvent(new HoverEvent.ShowText(Component.literal("Open the Gamblin Time Chat tab to watch it")))));
 		}
 		mc.gui.hud.getChat().addClientSystemMessage(line);
 	}

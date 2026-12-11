@@ -171,7 +171,7 @@ public final class Updater {
 			error = null;
 			String skipped = MinigamesClient.config().skippedVersion;
 			boolean skip = !manual && skipped != null && compare(skipped, r.version()) == 0;
-			status = "Minigames " + r.version() + " is available" + (skip ? " (skipped)" : "");
+			status = "Gamblin Time " + r.version() + " is available" + (skip ? " (skipped)" : "");
 			MinigamesClient.LOGGER.info("Minigames updater: {} is available", r.version());
 			if (manual || (!skip && !laterThisSession)) promptWanted = true;
 		} catch (Exception e) {
@@ -289,7 +289,7 @@ public final class Updater {
 		String inside = jarVersion(part);
 		if (inside == null || compare(inside, r.version()) != 0) {
 			Files.deleteIfExists(part);
-			throw new IOException("the file isn't Minigames " + r.version());
+			throw new IOException("the file isn't Gamblin Time " + r.version());
 		}
 		Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
 		ready(jar, target, r.version(), true);
@@ -309,7 +309,7 @@ public final class Updater {
 		if (mc.level != null) {
 			// never over gameplay: a notice now, and the Update button in Settings
 			promptWanted = false;
-			MinigamesClient.state().notice("Minigames " + r.version() + " is available", "Open the Minigames menu to update", 0xFF7C5CFF);
+			MinigamesClient.state().notice("Gamblin Time " + r.version() + " is available", "Open the Gamblin Time menu to update", 0xFF7C5CFF);
 			return;
 		}
 		Screen s = dev.minigames.mc.Mc.screen();
@@ -338,7 +338,7 @@ public final class Updater {
 		cfg.skippedVersion = r.version();
 		cfg.save();
 		laterThisSession = true;
-		status = "Minigames " + r.version() + " is available (skipped)";
+		status = "Gamblin Time " + r.version() + " is available (skipped)";
 	}
 
 	/** Closes Minecraft the normal way; the shutdown hook then installs the downloaded jar. */
@@ -424,7 +424,7 @@ public final class Updater {
 			Runtime.getRuntime().addShutdownHook(new Thread(Updater::scheduleSwap, "Minigames update install"));
 		}
 		if (announce) {
-			String text = "Minigames " + version + " downloaded. It installs when you close Minecraft.";
+			String text = "Gamblin Time " + version + " downloaded. It installs when you close Minecraft.";
 			if (isWindows() && canRelaunch()) {
 				// read it now, while nothing is waiting on it (it takes a moment)
 				Thread t = new Thread(() -> windowsCommandLine = readWindowsCommandLine(), "Minigames relaunch prep");
@@ -435,7 +435,7 @@ public final class Updater {
 			Minecraft.getInstance().execute(() -> {
 				// the prompt says it itself
 				if (dev.minigames.mc.Mc.screen() instanceof UpdatePromptScreen) return;
-				MinigamesClient.state().notice("Update downloaded", "Minigames " + version + " installs when you close Minecraft", 0xFF3DDC97);
+				MinigamesClient.state().notice("Update downloaded", "Gamblin Time " + version + " installs when you close Minecraft", 0xFF3DDC97);
 				MinigamesClient.chat(text);
 			});
 		}

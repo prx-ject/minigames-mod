@@ -1,4 +1,6 @@
-# Minigames mod (Fabric 26.3)
+# Gamblin Time (Fabric 26.3)
+
+The mod was called Gamblin Time before 1.26.0. The jar, the mod id and the config files still use `minigames`.
 
 Challenge a friend to live Tic Tac Toe from an in-game menu. The mod is **client-side only**: the
 Minecraft server you play on doesn't need it. Moves go through a tiny relay server that you host
@@ -37,7 +39,7 @@ Both you and your friend:
 
 1. Install Fabric Loader for Minecraft 26.3 and put **Fabric API** in your `mods` folder.
 2. Put `minigames-1.0.0.jar` in your `mods` folder.
-3. Start Minecraft and press **G** (you can change it in Options > Controls > Key Binds > Minigames).
+3. Start Minecraft and press **G** (you can change it in Options > Controls > Key Binds > Gamblin Time).
 4. The first time, the menu opens on **Settings**. Type the relay address (and key if you set one),
    then click **Save and connect**. The dot at the top turns green when you're connected.
 
@@ -82,7 +84,7 @@ Some servers' anti-cheat may flag moving with a menu open.
 - **Pin the game over the world** (Settings, off by default): pressing Esc in a running match leaves it
   as a small live panel in a corner of the screen (choose the corner and size under the switch). No menu
   is open, so you can look around, fight and mine normally, and Tweakeroo's periodic attack/use and
-  hold attack/use keep working. Press **Left Alt** (Options > Controls > Key Binds > Minigames) to open
+  hold attack/use keep working. Press **Left Alt** (Options > Controls > Key Binds > Gamblin Time) to open
   the match full size; after your move it goes back to the corner by itself, or press Left Alt or Esc.
   Turn off **Minimize after my move** (under the pin switch) to keep the board open until you press
   Left Alt or Esc yourself. When it's your turn, a "Your turn" badge pulses under the panel. A finished match stays pinned for
@@ -324,7 +326,7 @@ score**). A new top-10 personal best pops up for everyone else, like Updraft's.
 
 Everyone online on your relay shares one chat room, whatever Minecraft server (or single player world)
 each of you is on. Open it from the **Chat** tab in the menu (Play | Watch | Scoreboard | Chat |
-Settings), or bind **Open Minigames chat** in Options > Controls > Key Binds > Minigames (unbound by
+Settings), or bind **Open Gamblin Time chat** in Options > Controls > Key Binds > Gamblin Time (unbound by
 default).
 
 **Relay update needed:** re-upload `server.js` and `config.json` from `minigames-relay` to the panel
@@ -372,34 +374,34 @@ Chat history lives in `chat.json` next to `server.js` on the relay (delete it to
 
 **Settings** (Settings tab, under **CHAT**; the right column scrolls):
 
-- **Mirror Minigames chat into Minecraft chat** (on by default since 1.18.0, replacing 1.17's "Show
+- **Mirror Gamblin Time chat into Minecraft chat** (on by default since 1.18.0, replacing 1.17's "Show
   chat messages in Minecraft chat"): see the chat switch below.
-- **Minecraft chat starts in Minigames** (off by default): see the chat switch below.
+- **Minecraft chat starts in Gamblin Time** (off by default): see the chat switch below.
 - **Chat notifications** (on by default): a pop-up and a sound when a message arrives while the Chat
   tab isn't open.
 - **Play GIFs** (on by default): off shows each GIF's first frame only.
 
-## Server | Minigames switch in Minecraft's chat (1.18.0)
+## Server | Gamblin Time switch in Minecraft's chat (1.18.0)
 
-Open Minecraft's own chat (**T**) and a small **Server | Minigames** pill sits just above the right
+Open Minecraft's own chat (**T**) and a small **Server | Gamblin Time** pill sits just above the left
 end of the input box. Click it, or press **Tab** while the box is empty, to switch where Enter sends.
 
 - **Server** (the default): everything works exactly as in vanilla.
-- **Minigames**: the box gets a coloured edge, and Enter sends what you typed to the Minigames chat
+- **Gamblin Time**: the box gets a coloured edge, and Enter sends what you typed to the Gamblin Time chat
   instead of the server. Text starting with `/` still goes to the server as a command, except
-  `/msg Name text` and `/w Name text` (Minigames DMs, as in the Chat tab) and the `/mg` commands.
+  `/msg Name text` and `/w Name text` (Gamblin Time DMs, as in the Chat tab) and the `/mg` commands.
 - The mode is remembered until you switch back. **Settings > CHAT > Minecraft chat starts in
-  Minigames** picks the mode it starts in when the game launches.
-- **Both chats show together:** with **Mirror Minigames chat into Minecraft chat** on (the default),
-  every Minigames message also appears in Minecraft's chat as `[MG] Name: text`, in the sender's
+  Gamblin Time** picks the mode it starts in when the game launches.
+- **Both chats show together:** with **Mirror Gamblin Time chat into Minecraft chat** on (the default),
+  every Gamblin Time message also appears in Minecraft's chat as `[GT] Name: text`, in the sender's
   colour; nothing is filtered out. Emoji show as their `:shortcode:`, GIFs as `[GIF: title]` and
   items as `[Item Name]` (hover it for the tooltip). Your own messages come back from the relay and
   show once. Turn mirroring off and only the lines you send from Minecraft's chat are shown there.
 - Only you see mirrored lines; nothing is sent to the Minecraft server.
 
-`/mg` commands (in Minecraft's chat in Minigames mode, or in the Chat tab):
+`/mg` commands (in Minecraft's chat in Gamblin Time mode, or in the Chat tab):
 
-- `/mg item [message]`: shows your held item in the Minigames chat, with an optional message.
+- `/mg item [message]`: shows your held item in the Gamblin Time chat, with an optional message.
 - `/mg chat`: opens the Chat tab.
 - `/mg help`: lists these.
 
@@ -408,9 +410,9 @@ ClickThrough and others) keep working.
 
 ## Item showcase (1.18.0)
 
-Show off an item in the Minigames chat:
+Show off an item in the Gamblin Time chat:
 
-- Bind **Show item in Minigames chat** in Options > Controls > Key Binds > Minigames (unbound by
+- Bind **Show item in Gamblin Time chat** in Options > Controls > Key Binds > Gamblin Time (unbound by
   default). Hover an item in any inventory or container (chest, creative tab, furnace...) and press
   it; with nothing hovered, or outside any screen, it shows your main hand item. It does nothing while
   you're typing in a search box.
@@ -433,7 +435,7 @@ relay drops item messages without a word.
 
 **Settings > SOUNDS** controls every sound the mod plays:
 
-- **Volume**: a master slider for all Minigames sounds, 0-100% (0 mutes them all).
+- **Volume**: a master slider for all Gamblin Time sounds, 0-100% (0 mutes them all).
 - Switches for **UI clicks**, **Your-turn alert** (the other player moved, draw offers), **Chat
   message ping**, **@mention ding**, **Game sounds** (cards, pieces, Snake and Updraft effects),
   **Win / lose stings** (new: a short jingle when a match ends, also against the computer) and
@@ -442,7 +444,7 @@ relay drops item messages without a word.
 
 ## Themes (1.18.0)
 
-**Settings > THEMES** changes the look of every Minigames screen at once: the menu, all games, the
+**Settings > THEMES** changes the look of every Gamblin Time screen at once: the menu, all games, the
 chat, the leaderboards, the pinned view and the pop-up notices.
 
 - Presets, each shown as a small swatch with a mini preview: **Midnight** (the original look),
@@ -455,7 +457,7 @@ chat, the leaderboards, the pinned view and the pop-up notices.
   sliders below) back. Text that would be unreadable on your background is swapped for a readable one.
 - **Panel opacity** (40-100%): see the world through the panels.
 - **Corner roundness** (0-12): square to fully rounded corners.
-- **Menu size** (90-125%): the size of the Minigames menu only (games keep their size). Applies when
+- **Menu size** (90-125%): the size of the Gamblin Time menu only (games keep their size). Applies when
   you let go of the slider.
 
 Everything is saved in `config/minigames.json` (`theme`, `customAccent`, `customBackground`,
@@ -479,10 +481,10 @@ ENABLE dates from around 2000, so it misses words added to the official Scrabble
 When Minecraft starts, the mod asks GitHub in the background for the latest release of
 `prx-ject/minigames-mod` (Settings > "Check for updates at launch", on by default). Nothing is
 downloaded until you say so. If there's a newer version, a prompt opens over the title screen:
-"Minigames x.y.z is available", your installed version and the start of the release notes.
+"Gamblin Time x.y.z is available", your installed version and the start of the release notes.
 
 - **Update now** downloads it with a progress bar, checks it (checksum, and that the jar really is
-  Minigames x.y.z) and keeps it in your mods folder as `minigames-x.y.z.jar.pending`. The prompt
+  Gamblin Time x.y.z) and keeps it in your mods folder as `minigames-x.y.z.jar.pending`. The prompt
   then says "Update downloaded" and offers **Restart now**, which closes Minecraft normally; the
   new jar is swapped in as it closes. Open Minecraft again from your launcher to finish (the mod
   can't reopen the launcher for you). If you pick **Later**, it installs the next time you close
@@ -492,7 +494,7 @@ downloaded until you say so. If there's a newer version, a prompt opens over the
   `config/minigames.json` as `skippedVersion`); a newer version still asks.
 
 If you're already in a world when the check finishes, the prompt doesn't cover your game: a
-notice says "Minigames x.y.z is available, open the Minigames menu to update", and Settings shows an
+notice says "Gamblin Time x.y.z is available, open the Gamblin Time menu to update", and Settings shows an
 **Update** button that opens the prompt. "Check now" in Settings checks right away and opens the
 prompt when it finds something. If a download fails, the prompt shows why, with Try again / Close.
 

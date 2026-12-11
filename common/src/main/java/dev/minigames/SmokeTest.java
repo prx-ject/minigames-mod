@@ -356,7 +356,7 @@ public final class SmokeTest {
 		shot("item-popup-world");
 		step(() -> Mc.setScreen(null));
 		step(() -> MinigamesClient.chat("a line from the mod in Minecraft's chat"));
-		step(() -> Mc.runCommand("show smoke test")); // offline, so it answers "Minigames chat is offline"
+		step(() -> Mc.runCommand("show smoke test")); // offline, so it answers "Gamblin Time chat is offline"
 		shot("chat-line");
 		step(Mc::fakeTimeout);
 		step(() -> MinigamesClient.LOGGER.info("Minigames smoke test: after time out, in world: {}", Mc.inWorld()));

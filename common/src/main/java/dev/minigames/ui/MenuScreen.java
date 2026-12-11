@@ -26,6 +26,7 @@ import net.minecraft.network.chat.Component;
 
 /** The main menu: who's online, invites, running matches, and settings. */
 public final class MenuScreen extends UiScreen {
+	public static final String TITLE = "Gamblin Time";
 	private static final int[] AVATAR_COLORS = {0xFF7C5CFF, 0xFF4FC3F7, 0xFFFF6B9A, 0xFF3DDC97, 0xFFFFB547, 0xFFB388FF, 0xFF64FFDA};
 
 	private boolean settings;
@@ -84,7 +85,7 @@ public final class MenuScreen extends UiScreen {
 	public static boolean previewOnline;
 
 	public MenuScreen() {
-		super("Minigames");
+		super(TITLE);
 		settings = !MinigamesClient.config().isConfigured();
 		tabAnim = settings ? SETTINGS_TAB : 0;
 	}
@@ -169,7 +170,7 @@ public final class MenuScreen extends UiScreen {
 		Theme.panel(g, px, py, pw, ph, 12);
 
 		// header
-		Theme.textScaled(g, font, "Minigames", px + 18, py + 14, 1.5f, Theme.TEXT);
+		Theme.textScaled(g, font, TITLE, px + 18, py + 14, 1.5f, Theme.TEXT);
 		drawStatus(g);
 		g.fill(px + 1, py + 40, px + pw - 1, py + 41, Theme.PANEL_EDGE);
 
@@ -244,7 +245,7 @@ public final class MenuScreen extends UiScreen {
 		int gx = px + pw - 12 + 6;
 
 		// Play / Scoreboard / Settings tabs sit between the title and the status pill
-		int tabsX = px + 104;
+		int tabsX = px + 18 + Math.round(font.width(TITLE) * 1.5f) + 8;
 		int tabsRight = tabsX + drawTabs(g, tabsX, py + 12);
 		if (gx - font.width(label) - 24 - 6 < tabsRight + 6) {
 			// not enough room: drop the friend count from the status pill
@@ -1608,17 +1609,17 @@ public final class MenuScreen extends UiScreen {
 		y += 6;
 		Theme.text(g, font, "CHAT", rx, y, Theme.TEXT_FAINT);
 		y += 14;
-		y += drawToggle(g, "chatmc", "Mirror Minigames chat into Minecraft chat",
-				"Minigames messages also show in Minecraft's chat as [MG] Name: text, so both chats show together.",
+		y += drawToggle(g, "chatmc", "Mirror Gamblin Time chat into Minecraft chat",
+				"Gamblin Time messages also show in Minecraft's chat as [GT] Name: text, so both chats show together.",
 				cfg.mirrorChat, rx, y, rw, 1, true, () -> cfg.mirrorChat = !cfg.mirrorChat);
-		y += drawToggle(g, "chatstart", "Minecraft chat starts in Minigames",
-				"The Server | Minigames switch in Minecraft's chat (T) starts on Minigames. Click it or press Tab to switch.",
+		y += drawToggle(g, "chatstart", "Minecraft chat starts in Gamblin Time",
+				"The Server | Gamblin Time switch in Minecraft's chat (T) starts on Gamblin Time. Click it or press Tab to switch.",
 				cfg.chatStartMinigames, rx, y, rw, 1, true, () -> cfg.chatStartMinigames = !cfg.chatStartMinigames);
 		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
 				cfg.chatNotifications, rx, y, rw, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
 		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
 				cfg.playGifs, rx, y, rw, 1, true, () -> cfg.playGifs = !cfg.playGifs);
-		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Minigames chat play for a few seconds in the top left, so you don't need the menu open.",
+		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Gamblin Time chat play for a few seconds in the top left, so you don't need the menu open.",
 				cfg.gifsOnScreen, rx, y, rw, 1, true, () -> cfg.gifsOnScreen = !cfg.gifsOnScreen);
 		y += drawSounds(g, cfg, rx, y, rw);
 		y += drawThemes(g, cfg, rx, y, rw);
@@ -1711,7 +1712,7 @@ public final class MenuScreen extends UiScreen {
 					Sounds.click();
 				});
 		boolean any = cfg.soundVolume > 0;
-		y += compactToggle(g, "snd:click", "UI clicks", "The click when you press a button in Minigames screens.", cfg.soundClicks, x, y, w, any,
+		y += compactToggle(g, "snd:click", "UI clicks", "The click when you press a button in Gamblin Time screens.", cfg.soundClicks, x, y, w, any,
 				() -> cfg.soundClicks = !cfg.soundClicks);
 		y += compactToggle(g, "snd:turn", "Your-turn alert", "A tick when the other player moves, and for draw offers.", cfg.soundTurn, x, y, w, any,
 				() -> cfg.soundTurn = !cfg.soundTurn);

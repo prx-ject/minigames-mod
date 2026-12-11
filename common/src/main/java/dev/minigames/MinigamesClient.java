@@ -180,7 +180,7 @@ public final class MinigamesClient {
 
 	public static void chat(String text) {
 		if (!Mc.inWorld()) return;
-		Component prefix = Component.literal("[Minigames] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
+		Component prefix = Component.literal("[Gamblin Time] ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x9178FF)));
 		Mc.addChat(Component.empty().append(prefix).append(Component.literal(text)));
 	}
 

@@ -80,6 +80,6 @@ jobs:
           gh release create "v${{ steps.ver.outputs.version }}" "$JAR" "$@" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Minigames ${{ steps.ver.outputs.version }}" \
+            --title "Gamblin Time ${{ steps.ver.outputs.version }}" \
             --notes "$NOTES" \
             --latest

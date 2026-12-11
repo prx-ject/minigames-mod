@@ -106,7 +106,6 @@ public final class ChipWallet {
 		}
 		if (refilled) {
 			state.notice("Out of chips", "Here are " + c + " chips to build back up", Games.BLACKJACK.accent());
-			MinigamesClient.chat("You were out of chips, so you got " + c + " to build back up");
 		}
 	}
 
