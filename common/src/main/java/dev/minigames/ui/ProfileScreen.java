@@ -73,11 +73,15 @@ public final class ProfileScreen extends UiScreen {
 		boolean me = name.equalsIgnoreCase(MinigamesState.myName());
 
 		// header: avatar, name, where they are
-		int color = ChatState.nameColor(name);
+		int color = p != null ? ChatState.shopColor(p.color(), name) : ChatState.nameColor(name);
 		Theme.bevel(g, px + 14, py + 10, 24, 24, 4, color, Theme.lerp(color, 0xFF000000, 0.5f));
 		Theme.textScaled(g, font, name.substring(0, 1).toUpperCase(), px + 14 + 12 - font.width(name.substring(0, 1).toUpperCase()) * 0.75f, py + 16, 1.5f, 0xFFFFFFFF);
 		String shownName = p != null ? p.name() : name;
-		Theme.textScaled(g, font, Theme.fit(font, shownName, pw / 2), px + 46, py + 10, 1.35f, Theme.TEXT);
+		String fitName = Theme.fit(font, shownName, pw / 2);
+		Theme.textScaled(g, font, fitName, px + 46, py + 10, 1.35f, p != null && p.color() != -2 ? color : Theme.TEXT);
+		if (p != null && !p.title().isEmpty()) {
+			Theme.text(g, font, Theme.fit(font, p.title(), pw / 4), px + 46 + Math.round(font.width(fitName) * 1.35f) + 6, py + 13, 0xFFE9C46A);
+		}
 		String where;
 		int whereColor;
 		if (p == null) {

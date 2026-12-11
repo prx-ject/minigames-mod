@@ -84,6 +84,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final HiLo hilo = new HiLo();
 	private final Wheel wheel = new Wheel();
 	private final Trio trio = new Trio();
+	private final Shop shop = new Shop();
 	private final Profiles profiles = new Profiles();
 	private final Admin admin = new Admin();
 	private final Slots slots = new Slots();
@@ -195,6 +196,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public Trio trio() {
 		return trio;
+	}
+
+	public Shop shop() {
+		return shop;
 	}
 
 	/** My Mines game (run by the relay). */
@@ -440,6 +445,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		hilo.onConnected();
 		scratch.requestLottery();
 		wheel.requestInfo();
+		shop.onConnected();
 		trio.onConnected();
 		roulette.onConnected();
 		admin.onConnected();
@@ -680,6 +686,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				hilo.onError();
 				wheel.onError();
 				trio.onError();
+				shop.onError();
 				slots.onError();
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
@@ -708,6 +715,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "wheel" -> wheel.onWheel(msg);
 			case "wheel_info" -> wheel.onInfo(msg);
 			case "trio" -> trio.onTrio(msg);
+			case "shop" -> shop.onShop(msg);
 			case "profile" -> profiles.onProfile(msg);
 			case "admin", "admin_key", "staff_key", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
 			case "announce" -> Admin.onAnnounce(msg);

@@ -15,10 +15,42 @@ import dev.minigames.mc.Gfx;
  * drawn on top when the batch is flushed. Cards fan out to the right, so a later card never covers
  * an earlier card's corner.
  */
-final class Cards {
+public final class Cards {
 	static final int RED = 0xFFD63B45, BLACK = 0xFF1E2128;
 	private static final int FACE = 0xFFF7F6F1, FACE_EDGE = 0xFFB9BEC8;
-	private static final int BACK = 0xFF8E2B36, BACK_DARK = 0xFF6E1F29, BACK_EDGE = 0xFFE8E2D6;
+	private static final int BACK_EDGE = 0xFFE8E2D6;
+	private static int BACK = 0xFF8E2B36, BACK_DARK = 0xFF6E1F29, BACK_SUIT = 0xFFB23A47;
+
+	/** The card back from the chip shop: red (the default), blue, green, purple, black or gold. */
+	public static void setBack(String id) {
+		int[] c = switch (id == null ? "" : id) {
+			case "blue" -> new int[] {0xFF2B4E8E, 0xFF1F3A6E, 0xFF3A63B2};
+			case "green" -> new int[] {0xFF2B7A4B, 0xFF1F5C38, 0xFF3A9A60};
+			case "purple" -> new int[] {0xFF5B2B8E, 0xFF431F6E, 0xFF7A3AB2};
+			case "black" -> new int[] {0xFF2A2D35, 0xFF15171C, 0xFF4A4F5C};
+			case "gold" -> new int[] {0xFFB8862B, 0xFF8C641C, 0xFFE8C058};
+			default -> new int[] {0xFF8E2B36, 0xFF6E1F29, 0xFFB23A47};
+		};
+		BACK = c[0];
+		BACK_DARK = c[1];
+		BACK_SUIT = c[2];
+	}
+
+	/** A card back's main colour (for the shop's swatches). */
+	public static int backColor(String id) {
+		String was = currentBack;
+		setBack(id);
+		int c = BACK;
+		setBack(was);
+		return c;
+	}
+
+	private static String currentBack = "";
+
+	public static void useBack(String id) {
+		currentBack = id == null ? "" : id;
+		setBack(currentBack);
+	}
 
 	private record Label(String text, int x, int y, int color) {
 	}
@@ -55,7 +87,7 @@ final class Cards {
 			round(X + b, Y + b, W - 2 * b, H - 2 * b, Math.max(0, r - b), BACK);
 			int b2 = b + Math.max(1, Math.round(1.5f * s));
 			round(X + b2, Y + b2, W - 2 * b2, H - 2 * b2, Math.max(0, r - b2), BACK_DARK);
-			suit(2, X + W / 2f, Y + H / 2f, W * 0.42f, Math.min(W, H) * 0.5f, 0xFFB23A47);
+			suit(2, X + W / 2f, Y + H / 2f, W * 0.42f, Math.min(W, H) * 0.5f, BACK_SUIT);
 			return;
 		}
 		int color = color(card);

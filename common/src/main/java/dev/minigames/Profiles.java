@@ -20,7 +20,7 @@ public final class Profiles {
 
 	public record Profile(String name, boolean known, boolean online, String playing, int chips, int chipsRank,
 			Map<String, Integer> wins, int totalWins, Map<String, Integer> bests, Map<String, Integer> plays,
-			String favourite, int jamesTime, long receivedAt) {
+			String favourite, int jamesTime, long receivedAt, int color, String title) {
 	}
 
 	private final Map<String, Profile> byName = new HashMap<>();
@@ -58,7 +58,8 @@ public final class Profiles {
 			String name = msg.get("name").getAsString();
 			Profile p = new Profile(name, bool(msg, "known"), bool(msg, "online"), str(msg, "playing"), num(msg, "chips", -1),
 					num(msg, "chipsRank", 0), counts(msg, "wins"), num(msg, "totalWins", 0), counts(msg, "bests"), counts(msg, "plays"),
-					str(msg, "favourite"), num(msg, "jamesTime", 0), MinigamesClient.now());
+					str(msg, "favourite"), num(msg, "jamesTime", 0), MinigamesClient.now(),
+					msg.has("color") ? Math.max(-1, num(msg, "color", -2)) : -2, str(msg, "title"));
 			byName.put(name.toLowerCase(), p);
 		} catch (RuntimeException ignored) {
 		}

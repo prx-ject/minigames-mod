@@ -525,7 +525,7 @@ final class ChatPanel {
 			boolean hov = mouseInList && my >= by - 1 && my < by + b.h;
 			if (b.header) {
 				String name = b.m.from();
-				int nc = ChatState.nameColor(name);
+				int nc = b.m.fromColor();
 				int nw = font.width(name);
 				boolean nameHov = mouseInList && !b.mine && inside(mx, my, left - 1, by + 1, nw + 2, 10);
 				Theme.text(g, font, name, left, by + 2, nameHov ? Theme.lerp(nc, 0xFFFFFFFF, 0.4f) : nc);
@@ -535,6 +535,11 @@ final class ChatPanel {
 				}
 				if (!b.mine && mouseInList) clickRect(left - 1, by + 1, nw + 2, 10, () -> ProfileScreen.open(name));
 				int lx = left + nw + 4;
+				if (!b.m.title().isEmpty()) {
+					String tl = b.m.title();
+					Theme.text(g, font, tl, lx, by + 2, 0xFFE9C46A);
+					lx += font.width(tl) + 4;
+				}
 				if (b.m.dm()) {
 					String label = b.mine ? "→ " + b.m.to() : "→ you";
 					Theme.text(g, font, label, lx, by + 2, dmColor());

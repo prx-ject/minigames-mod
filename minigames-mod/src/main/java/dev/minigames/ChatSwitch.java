@@ -191,7 +191,8 @@ public final class ChatSwitch {
 			return;
 		}
 		String who = m.dm() ? (mine ? "you → " + m.to() : m.from() + " → you") : m.from();
-		int nameColor = ChatState.nameColor(m.dm() && mine ? m.to() : m.from()) & 0xFFFFFF;
+		int nameColor = (m.dm() && mine ? ChatState.nameColor(m.to()) : m.fromColor()) & 0xFFFFFF;
+		if (!m.title().isEmpty() && !(m.dm() && mine)) line.append(Component.literal("[" + m.title() + "] ").withColor(0xE9C46A));
 		line.append(Component.literal(who).withColor(nameColor));
 		line.append(Component.literal(": "));
 		boolean any = false;

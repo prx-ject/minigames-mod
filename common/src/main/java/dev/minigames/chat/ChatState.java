@@ -34,10 +34,34 @@ public final class ChatState {
 	 * One chat line. to is empty for the shared room; system lines are local notes such as errors;
 	 * win lines are the relay's "Name has beaten Name in Game" announcements.
 	 */
-	public record Msg(String id, String from, long at, String text, Gif gif, ItemCard item, String to, boolean system, boolean win) {
+	public record Msg(String id, String from, long at, String text, Gif gif, ItemCard item, String to, boolean system, boolean win,
+			int color, String title) {
 		public boolean dm() {
 			return !to.isEmpty();
 		}
+
+		/** The sender's name colour: a colour from the chip shop if they have one on, else their usual one. */
+		public int fromColor() {
+			return ChatState.shopColor(color, from);
+		}
+	}
+
+	/** No shop colour; RAINBOW: the rainbow name. */
+	public static final int NO_COLOR = -2, RAINBOW = -1;
+
+	/** A name's colour given its chip-shop colour (an RGB, RAINBOW or NO_COLOR). */
+	public static int shopColor(int color, String name) {
+		if (color == RAINBOW) {
+			float h = (System.currentTimeMillis() % 3000) / 3000f;
+			// hue to RGB at 55% saturation, full brightness
+			float r = Math.abs(h * 6 - 3) - 1, gg = 2 - Math.abs(h * 6 - 2), bb = 2 - Math.abs(h * 6 - 4);
+			r = 0.45f + 0.55f * Math.max(0, Math.min(1, r));
+			gg = 0.45f + 0.55f * Math.max(0, Math.min(1, gg));
+			bb = 0.45f + 0.55f * Math.max(0, Math.min(1, bb));
+			return 0xFF000000 | Math.round(r * 255) << 16 | Math.round(gg * 255) << 8 | Math.round(bb * 255);
+		}
+		if (color >= 0) return 0xFF000000 | (color & 0xFFFFFF);
+		return nameColor(name);
 	}
 
 	/** What happened to a message typed into the box. */
@@ -360,7 +384,7 @@ public final class ChatState {
 
 	/** A local note in the message list, such as an error. */
 	public void system(String text) {
-		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, null, "", true, false);
+		Msg m = new Msg("local-" + (++localIds), "", System.currentTimeMillis(), text, null, null, "", true, false, NO_COLOR, "");
 		ids.add(m.id());
 		messages.add(m);
 		trim();
@@ -397,7 +421,14 @@ public final class ChatState {
 		}
 		if (text.isEmpty() && gif == null && item == null) return null;
 		boolean win = "win".equals(str(o, "kind")) && !text.isEmpty() && gif == null && item == null;
-		return new Msg(id, from, at, text, gif, item, win ? "" : str(o, "to"), false, win);
+		int color = NO_COLOR;
+		try {
+			if (o.has("color") && o.get("color").isJsonPrimitive()) color = Math.max(RAINBOW, o.get("color").getAsInt());
+		} catch (RuntimeException ignored) {
+		}
+		String title = str(o, "title");
+		if (title.length() > 24) title = title.substring(0, 24);
+		return new Msg(id, from, at, text, gif, item, win ? "" : str(o, "to"), false, win, color, title);
 	}
 
 	/** The first direct picture link (Imgur, Discord, Tenor, Giphy, Klipy) in a line, or null. */

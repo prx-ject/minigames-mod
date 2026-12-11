@@ -188,6 +188,32 @@ const LOTTERY_PRIZES = [
   { symbol: 5, chips: 50_000, per: 2 },
 ];
 const LOTTERY_SYMBOLS = 7;
+// Chip shop: cosmetics bought with chips. Name colours show in chat, titles on profiles and beside chat
+// names, card backs on every card game. value: the colour (RGB), the title text or the card back id.
+const SHOP = [
+  { id: 'color_red', kind: 'color', name: 'Red name', price: 2500, value: 0xFF5C5C },
+  { id: 'color_orange', kind: 'color', name: 'Orange name', price: 2500, value: 0xFF9F43 },
+  { id: 'color_green', kind: 'color', name: 'Green name', price: 2500, value: 0x3DDC97 },
+  { id: 'color_aqua', kind: 'color', name: 'Aqua name', price: 2500, value: 0x4FD1C5 },
+  { id: 'color_blue', kind: 'color', name: 'Blue name', price: 2500, value: 0x5CA8FF },
+  { id: 'color_purple', kind: 'color', name: 'Purple name', price: 2500, value: 0xB388FF },
+  { id: 'color_pink', kind: 'color', name: 'Pink name', price: 2500, value: 0xFF6FB5 },
+  { id: 'color_gold', kind: 'color', name: 'Gold name', price: 15000, value: 0xFFD770 },
+  { id: 'color_rainbow', kind: 'color', name: 'Rainbow name', price: 75000, value: -1 },
+  { id: 'title_lucky', kind: 'title', name: 'Lucky', price: 2500, value: 'Lucky' },
+  { id: 'title_degen', kind: 'title', name: 'Degenerate', price: 5000, value: 'Degenerate' },
+  { id: 'title_shark', kind: 'title', name: 'Card Shark', price: 10000, value: 'Card Shark' },
+  { id: 'title_roller', kind: 'title', name: 'High Roller', price: 25000, value: 'High Roller' },
+  { id: 'title_whale', kind: 'title', name: 'Whale', price: 100000, value: 'Whale' },
+  { id: 'title_legend', kind: 'title', name: 'Gamblin Legend', price: 500000, value: 'Gamblin Legend' },
+  { id: 'back_blue', kind: 'cardback', name: 'Blue card backs', price: 2500, value: 'blue' },
+  { id: 'back_green', kind: 'cardback', name: 'Green card backs', price: 2500, value: 'green' },
+  { id: 'back_purple', kind: 'cardback', name: 'Purple card backs', price: 5000, value: 'purple' },
+  { id: 'back_black', kind: 'cardback', name: 'Black card backs', price: 10000, value: 'black' },
+  { id: 'back_gold', kind: 'cardback', name: 'Gold card backs', price: 50000, value: 'gold' },
+];
+const SHOP_BY_ID = new Map(SHOP.map(i => [i.id, i]));
+const SHOP_KINDS = new Set(['color', 'title', 'cardback']);
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
@@ -366,6 +392,8 @@ let jackpot = JACKPOT_SEED;
 let lotteryPot = LOTTERY_SEED;
 /** name (lower case) -> {day, n}: tickets bought today */
 let lotteryDay = {};
+/** name (lower case) -> {owned: [item ids], color, title, cardback (equipped item ids)} */
+let shopData = {};
 let casinoSaveTimer = null;
 
 function loadCasino() {
@@ -375,6 +403,7 @@ function loadCasino() {
     if (data.wheelFree && typeof data.wheelFree === 'object') wheelFree = data.wheelFree;
     if (Number.isFinite(data.lotteryPot) && data.lotteryPot >= 0) lotteryPot = data.lotteryPot;
     if (data.lotteryDay && typeof data.lotteryDay === 'object') lotteryDay = data.lotteryDay;
+    if (data.shop && typeof data.shop === 'object') shopData = data.shop;
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CASINO_FILE}: ${e.message}`);
   }
@@ -385,7 +414,7 @@ function saveCasinoSoon() {
   casinoSaveTimer = setTimeout(() => {
     casinoSaveTimer = null;
     try {
-      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree, lotteryPot, lotteryDay }));
+      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree, lotteryPot, lotteryDay, shop: shopData }));
       fs.renameSync(CASINO_FILE + '.tmp', CASINO_FILE);
     } catch (e) {
       log(`Could not save ${CASINO_FILE}: ${e.message}`);
@@ -502,6 +531,39 @@ function lotteryTicket() {
     counts[s]++;
   }
   return { grid, win: prize ? prize.symbol : -1, cells, prize };
+}
+
+function shopOf(name) {
+  const key = name.toLowerCase();
+  let d = shopData[key];
+  if (!d) d = shopData[key] = { owned: [] };
+  if (!Array.isArray(d.owned)) d.owned = [];
+  return d;
+}
+
+/** What a player shows off: {color, title, cardback} values of what they have on (missing when nothing). */
+function looksOf(name) {
+  const d = shopData[name.toLowerCase()];
+  const out = {};
+  if (!d) return out;
+  for (const kind of SHOP_KINDS) {
+    const item = d[kind] && SHOP_BY_ID.get(d[kind]);
+    if (item && d.owned.includes(item.id)) out[kind] = item.value;
+  }
+  return out;
+}
+
+function shopMsg(name) {
+  const d = shopOf(name);
+  return { t: 'shop', items: SHOP, owned: d.owned, equipped: { color: d.color || null, title: d.title || null, cardback: d.cardback || null } };
+}
+
+/** Adds a player's name colour and title to a chat line. */
+function withLooks(out, name) {
+  const l = looksOf(name);
+  if (l.color !== undefined) out.color = l.color;
+  if (l.title !== undefined) out.title = l.title;
+  return out;
 }
 
 /** Posts a win line in everyone's chat. */
@@ -1089,6 +1151,7 @@ function profileOf(name) {
   return {
     t: 'profile', name: online ? online.name : display, known: known || !!online, online: !!online, playing,
     chips, chipsRank, wins, totalWins, bests, plays, favourite: fav ? fav[0].replace(/_team$/, '') : null, jamesTime,
+    ...looksOf(online ? online.name : display),
   };
 }
 
@@ -2203,7 +2266,7 @@ function handle(client, msg) {
       const mute = activeMark('mutes', client.name);
       if (mute) return fail(client, `You're muted in Minigames chat ${untilText(mute.until)}`);
       if (!chatAllowed(client)) return fail(client, "You're sending messages too fast");
-      const out = { t: 'chat', id: newId(), from: client.name, at: Date.now() };
+      const out = withLooks({ t: 'chat', id: newId(), from: client.name, at: Date.now() }, client.name);
       if (text) out.text = text;
       else if (image && [...image].length <= CHAT_MAX_LEN) out.text = image; // older mods show the link
       if (gif) out.gif = gif;
@@ -2715,6 +2778,42 @@ function handle(client, msg) {
     case 'slots_info':
       send(client, { t: 'slots_info', jackpot: Math.floor(jackpot) });
       break;
+
+    case 'shop_info':
+      send(client, shopMsg(client.name));
+      break;
+
+    case 'shop_buy': {
+      const item = typeof msg.id === 'string' && SHOP_BY_ID.get(msg.id);
+      if (!item) return fail(client, 'That item is not in the shop');
+      const d = shopOf(client.name);
+      if (d.owned.includes(item.id)) return fail(client, 'You already have that');
+      const e = wallet(client.name);
+      if (e.score < item.price) return fail(client, "You don't have that many chips");
+      credit(e, -item.price);
+      d.owned.push(item.id);
+      d[item.kind] = item.id; // put it on straight away
+      saveCasinoSoon();
+      send(client, shopMsg(client.name));
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      log(`${client.name} bought ${item.id} for ${item.price}`);
+      break;
+    }
+
+    case 'shop_equip': {
+      if (!SHOP_KINDS.has(msg.kind)) return fail(client, 'Bad item');
+      const d = shopOf(client.name);
+      if (msg.id === null || msg.id === undefined || msg.id === '') {
+        delete d[msg.kind];
+      } else {
+        const item = typeof msg.id === 'string' && SHOP_BY_ID.get(msg.id);
+        if (!item || item.kind !== msg.kind || !d.owned.includes(item.id)) return fail(client, "You don't own that");
+        d[msg.kind] = item.id;
+      }
+      saveCasinoSoon();
+      send(client, shopMsg(client.name));
+      break;
+    }
 
     case 'lottery_info':
       send(client, lotteryInfo(client.name));

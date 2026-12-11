@@ -281,7 +281,22 @@ public final class SmokeTest {
 		int[] wheelWait = {0};
 		STEPS.add(() -> ++wheelWait[0] > 120); // let it land
 		shot("wheel-landed");
-		step(() -> dev.minigames.ui.WheelScreen.preview = false);
+		step(() -> {
+			dev.minigames.ui.WheelScreen.preview = false;
+			dev.minigames.ui.ShopScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.ShopScreen());
+			MinigamesClient.state().shop().onShop(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"shop\",\"items\":[{\"id\":\"color_red\",\"kind\":\"color\",\"name\":\"Red name\",\"price\":2500,\"value\":16735324},"
+							+ "{\"id\":\"color_rainbow\",\"kind\":\"color\",\"name\":\"Rainbow name\",\"price\":75000,\"value\":-1},"
+							+ "{\"id\":\"title_lucky\",\"kind\":\"title\",\"name\":\"Lucky\",\"price\":2500,\"value\":\"Lucky\"},"
+							+ "{\"id\":\"back_blue\",\"kind\":\"cardback\",\"name\":\"Blue card backs\",\"price\":2500,\"value\":\"blue\"}],"
+							+ "\"owned\":[\"color_red\",\"back_blue\"],\"equipped\":{\"color\":\"color_red\",\"title\":null,\"cardback\":\"back_blue\"}}").getAsJsonObject());
+		});
+		shot("shop");
+		step(() -> {
+			dev.minigames.ui.ShopScreen.preview = false;
+			dev.minigames.ui.Cards.useBack("");
+		});
 		step(() -> {
 			MinigamesClient.state().scratch().clear();
 			dev.minigames.ui.ScratchScreen.preview = false;
