@@ -39,6 +39,8 @@ public final class Plinko {
 	private final List<Ball> recent = new ArrayList<>();
 	private int seq, waiting;
 	private long lastDropAt, waitingSince;
+	/** Balls still to send from a multi-ball drop, sent one by one as canDrop allows. */
+	private int queued, queuedBet, queuedRisk;
 
 	private static int[] half(int... h) {
 		int[] out = new int[h.length * 2 - 1];
@@ -60,6 +62,7 @@ public final class Plinko {
 
 	/** Balls still falling or just landed (the screen drops them once their slot flash is over). */
 	public List<Ball> balls() {
+		pump();
 		prune();
 		return Collections.unmodifiableList(balls);
 	}
@@ -99,6 +102,37 @@ public final class Plinko {
 		return online() && now - lastDropAt >= MIN_GAP_MS && inAir + waiting < MAX_IN_AIR;
 	}
 
+	/** A multi-ball drop is still sending its balls. */
+	public boolean busy() {
+		return queued > 0;
+	}
+
+	public int queued() {
+		return queued;
+	}
+
+	/** Drops n balls of bet each, a short gap apart (the screen calls {@link #balls()} every frame, which sends them). */
+	public void dropMany(int bet, int risk, int n) {
+		if (busy() || !canDrop()) return;
+		drop(bet, risk);
+		queued = Math.max(0, Math.min(MAX_IN_AIR, n) - 1);
+		queuedBet = bet;
+		queuedRisk = risk;
+	}
+
+	/** Sends the next queued ball when the gap allows; stops if the wallet can't pay for it. */
+	private void pump() {
+		if (queued <= 0) return;
+		if (!online() || MinigamesClient.state().wallet().chips() < queuedBet) {
+			queued = 0;
+			return;
+		}
+		if (canDrop()) {
+			queued--;
+			drop(queuedBet, queuedRisk);
+		}
+	}
+
 	public void drop(int bet, int risk) {
 		if (!canDrop()) return;
 		JsonObject m = new JsonObject();
@@ -113,10 +147,12 @@ public final class Plinko {
 
 	void onDisconnected() {
 		waiting = 0;
+		queued = 0;
 	}
 
 	void onError() {
 		waiting = 0;
+		queued = 0;
 	}
 
 	/** A ball from the relay (also used by the CI screenshot check). */

@@ -18,7 +18,7 @@ import net.minecraft.sounds.SoundEvents;
 /**
  * Plinko: drop balls through 12 rows of pegs into payout slots. The relay picks every bounce and pays out
  * at once (see {@link Plinko}); this screen animates the path it sent, and the shown balance waits for each
- * ball to land. Space drops a ball too.
+ * ball to land. Space drops a ball too; the BALLS slider drops up to 12 at once.
  */
 public final class PlinkoScreen extends UiScreen {
 	public static final int ACCENT = 0xFFFF9F43;
@@ -33,6 +33,9 @@ public final class PlinkoScreen extends UiScreen {
 
 	private static int pendingBet = 10;
 	private static int risk = 1;
+	/** Balls per drop, 1 to 12. */
+	private static int balls = 1;
+	public static final int MAX_BALLS = 12;
 
 	private int px, py, pw, ph;
 	private final Set<Integer> heardLanding = new HashSet<>();
@@ -190,10 +193,10 @@ public final class PlinkoScreen extends UiScreen {
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);
 		// the bet: click it to type any amount
 		int fw = Math.max(44, font.width(String.valueOf(pendingBet)) + 12);
-		amountField(g, "bet", x + w - fw, y - 2, fw, 12, pendingBet, Math.min(shown, MAX_TABLE_BET), true, v -> pendingBet = v);
-		// all in: everything not already riding on a ball in the air
-		int all = Math.min(shown, MAX_TABLE_BET);
-		allInPill(g, "plinko", x + font.width("BET") + 6, y, all >= 10 && p.canDrop(), () -> {
+		amountField(g, "bet", x + w - fw, y - 2, fw, 12, pendingBet, Math.min(shown / balls, MAX_TABLE_BET), true, v -> pendingBet = v);
+		// all in: everything not already riding on a ball in the air, split across the balls
+		int all = Math.min(shown / balls, MAX_TABLE_BET);
+		allInPill(g, "plinko", x + font.width("BET") + 6, y, all >= 10 && p.canDrop() && !p.busy(), () -> {
 			pendingBet = all;
 			drop();
 		});
@@ -202,7 +205,7 @@ public final class PlinkoScreen extends UiScreen {
 		Theme.beginBatch();
 		for (int i = 0; i < CHIP_VALUES.length; i++) {
 			int ccx = x + r + i * (r * 2 + gap), ccy = y + r;
-			boolean can = pendingBet + CHIP_VALUES[i] <= chips;
+			boolean can = (pendingBet + CHIP_VALUES[i]) * balls <= chips;
 			float hv = hoverAnim("chip" + i, can && isHovered(ccx - r, ccy - r, r * 2, r * 2));
 			int col = can ? CHIP_COLORS[i] : Theme.lerp(CHIP_COLORS[i], Theme.PANEL, 0.7f);
 			int lift = Math.round(hv * 2);
@@ -212,7 +215,7 @@ public final class PlinkoScreen extends UiScreen {
 		Theme.endBatch(g);
 		for (int i = 0; i < CHIP_VALUES.length; i++) {
 			int ccx = x + r + i * (r * 2 + gap), ccy = y + r;
-			boolean can = pendingBet + CHIP_VALUES[i] <= chips;
+			boolean can = (pendingBet + CHIP_VALUES[i]) * balls <= chips;
 			Theme.textCentered(g, font, String.valueOf(CHIP_VALUES[i]), ccx + 1, ccy - 4, can ? 0xFFFFFFFF : Theme.TEXT_FAINT);
 			final int add = CHIP_VALUES[i];
 			if (can) clickable(ccx - r, ccy - r, r * 2, r * 2, () -> pendingBet += add);
@@ -243,8 +246,21 @@ public final class PlinkoScreen extends UiScreen {
 		}
 		y += h + 10;
 
+		// balls per drop: label, slider, count on one row
+		Theme.text(g, font, "BALLS", x, y, Theme.TEXT_FAINT);
+		String count = String.valueOf(balls);
+		Theme.text(g, font, count, x + w - font.width("12") / 2 - font.width(count) / 2, y, Theme.TEXT);
+		int slX = x + font.width("BALLS") + 10, slW = w - font.width("BALLS") - 10 - font.width("12") - 10;
+		slider(g, "balls", slX, y + 1, slW, (balls - 1) / (float) (MAX_BALLS - 1), null, !p.busy(),
+				v -> balls = 1 + (int) Math.round(v * (MAX_BALLS - 1)), null);
+		y += 16;
+
 		boolean ok = canDrop(chips);
-		String label = pendingBet < 10 ? "Min bet 10" : "Drop  ·  " + pendingBet;
+		String label;
+		if (p.busy()) label = "Dropping  ·  " + p.queued() + " left";
+		else if (pendingBet < 10) label = "Min bet 10";
+		else if (pendingBet * balls > chips) label = "Need " + pendingBet * balls + " chips";
+		else label = balls == 1 ? "Drop  ·  " + pendingBet : "Drop " + balls + "  ·  " + pendingBet * balls;
 		button(g, "drop", label, x, y, w, 22, UiScreen.Style.SUCCESS, ok, this::drop);
 		y += 30;
 
@@ -275,12 +291,14 @@ public final class PlinkoScreen extends UiScreen {
 	}
 
 	private boolean canDrop(int chips) {
-		return pendingBet >= 10 && pendingBet <= chips && plinko().canDrop();
+		return pendingBet >= 10 && (long) pendingBet * balls <= chips && !plinko().busy() && plinko().canDrop();
 	}
 
 	private void drop() {
-		int chips = wallet().chips();
-		if (canDrop(chips)) plinko().drop(pendingBet, risk);
+		int chips = preview ? 1000 : wallet().chips();
+		if (!canDrop(chips)) return;
+		if (balls == 1) plinko().drop(pendingBet, risk);
+		else plinko().dropMany(pendingBet, risk, balls);
 	}
 
 	@Override
