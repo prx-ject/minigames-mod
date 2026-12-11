@@ -238,6 +238,39 @@ public final class SmokeTest {
 		step(() -> MinigamesClient.state().scratch().revealAll());
 		shot("scratch-won");
 		step(() -> {
+			dev.minigames.ui.HiLoScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.HiLoScreen());
+			MinigamesClient.state().hilo().onHilo(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"hilo\",\"id\":\"x\",\"bet\":50,\"cards\":[5,20,33,8],\"mult\":2.37,\"wins\":3,\"state\":\"playing\","
+							+ "\"hi\":3.2,\"lo\":4.1,\"payout\":0}").getAsJsonObject());
+		});
+		shot("hilo");
+		step(() -> {
+			dev.minigames.ui.HiLoScreen.preview = false;
+			dev.minigames.ui.TrioScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.TrioScreen());
+			MinigamesClient.state().trio().onTrio(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"trio\",\"id\":\"y\",\"ante\":50,\"pair\":10,\"cards\":[12,25,3],\"hand\":\"Pair\",\"state\":\"deciding\"}").getAsJsonObject());
+		});
+		shot("trio");
+		step(() -> MinigamesClient.state().trio().onTrio(com.google.gson.JsonParser.parseString(
+				"{\"t\":\"trio\",\"id\":\"y\",\"ante\":50,\"pair\":10,\"cards\":[12,25,3],\"hand\":\"Pair\",\"state\":\"done\","
+						+ "\"dealer\":[10,22,40],\"dealerHand\":\"High card\",\"played\":true,\"qualifies\":true,\"outcome\":\"win\","
+						+ "\"payout\":220,\"bonus\":0,\"pairWin\":20,\"staked\":110}").getAsJsonObject()));
+		shot("trio-done");
+		step(() -> {
+			dev.minigames.ui.TrioScreen.preview = false;
+			dev.minigames.ui.WheelScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.WheelScreen());
+			MinigamesClient.state().wheel().onWheel(com.google.gson.JsonParser.parseString(
+					"{\"t\":\"wheel\",\"seq\":1,\"wedge\":8,\"prize\":500,\"free\":true,\"cost\":300,\"wait\":86000000}").getAsJsonObject());
+		});
+		shot("wheel");
+		int[] wheelWait = {0};
+		STEPS.add(() -> ++wheelWait[0] > 120); // let it land
+		shot("wheel-landed");
+		step(() -> dev.minigames.ui.WheelScreen.preview = false);
+		step(() -> {
 			MinigamesClient.state().scratch().clear();
 			dev.minigames.ui.ScratchScreen.preview = false;
 			dev.minigames.ui.SlotsScreen.preview = true;

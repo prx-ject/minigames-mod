@@ -108,5 +108,10 @@ public final class Gfx {
 		public void scale(float x, float y) {
 			m.scale(x, y);
 		}
+
+		/** Turns everything drawn after it clockwise by this many radians around the current origin. */
+		public void rotate(float radians) {
+			m.rotate(radians);
+		}
 	}
 }

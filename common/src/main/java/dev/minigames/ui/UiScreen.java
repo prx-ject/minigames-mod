@@ -423,6 +423,75 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 
 	/** The chip tables cap a single bet here (the relay's limit). */
 	public static final int MAX_TABLE_BET = 100_000;
+	private static final int[] BET_CHIPS = {10, 50, 100, 500};
+	private static final int[] BET_CHIP_COLORS = {0xFFE0525C, 0xFF3C8DDE, 0xFF2B2F38, 0xFF8E5CE0};
+
+	/**
+	 * The usual bet picker: "BET" with a typed-amount box and an All in pill, then 10/50/100/500 chips and
+	 * Clear. max is the most the bet may be (what the player can cover). Returns the height it took.
+	 */
+	protected int betRow(Gfx g, String key, String label, int x, int y, int w, int bet, int max, boolean enabled, java.util.function.IntConsumer set) {
+		max = Math.max(0, Math.min(max, MAX_TABLE_BET));
+		Theme.text(g, font, label, x, y, Theme.TEXT_FAINT);
+		int fw = Math.max(44, font.width(String.valueOf(bet)) + 12);
+		amountField(g, key + ":bet", x + w - fw, y - 2, fw, 12, bet, max, enabled, set);
+		final int all = max;
+		allInPill(g, key, x + font.width(label) + 6, y, enabled && all >= 10, () -> set.accept(all));
+		y += 11;
+		int r = 9, gap = Math.max(3, (w - 44 - BET_CHIPS.length * r * 2) / BET_CHIPS.length);
+		Theme.beginBatch();
+		for (int i = 0; i < BET_CHIPS.length; i++) {
+			int ccx = x + r + i * (r * 2 + gap), ccy = y + r;
+			boolean can = enabled && bet + BET_CHIPS[i] <= max;
+			float hv = hoverAnim(key + ":chip" + i, can && isHovered(ccx - r, ccy - r, r * 2, r * 2));
+			int col = can ? BET_CHIP_COLORS[i] : Theme.lerp(BET_CHIP_COLORS[i], Theme.PANEL, 0.7f);
+			int lift = Math.round(hv * 2);
+			Theme.dot(g, ccx, ccy - lift, r, Theme.lerp(col, 0xFFFFFFFF, 0.6f));
+			Theme.dot(g, ccx, ccy - lift, r - 2, col);
+		}
+		Theme.endBatch(g);
+		for (int i = 0; i < BET_CHIPS.length; i++) {
+			int ccx = x + r + i * (r * 2 + gap), ccy = y + r;
+			boolean can = enabled && bet + BET_CHIPS[i] <= max;
+			Theme.textCentered(g, font, String.valueOf(BET_CHIPS[i]), ccx + 1, ccy - 4, can ? 0xFFFFFFFF : Theme.TEXT_FAINT);
+			final int add = BET_CHIPS[i];
+			if (can) clickable(ccx - r, ccy - r, r * 2, r * 2, () -> set.accept(bet + add));
+		}
+		button(g, key + ":clear", "Clear", x + w - 40, y + 1, 40, 16, Style.GHOST, enabled && bet > 0, () -> set.accept(0));
+		return 11 + r * 2 + 10;
+	}
+
+	/** "YOUR CHIPS" and the amount, big. Returns the height it took. */
+	protected int chipsHeader(Gfx g, int x, int y, int shown) {
+		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
+		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
+		return 32;
+	}
+
+	/** The standard casino screen frame: panel, title, subtitle and Back. Returns {px, py, pw, ph}. */
+	protected int[] casinoFrame(Gfx g, String title, String subtitle, int maxW, int maxH) {
+		int pw = Math.min(maxW, width - 20), ph = Math.min(maxH, height - 20);
+		int px = (width - pw) / 2, py = (height - ph) / 2;
+		panel(px, py, pw, ph);
+		Theme.panel(g, px, py, pw, ph, 12);
+		Theme.textScaled(g, font, title, px + 16, py + 14, 1.35f, Theme.TEXT);
+		Theme.text(g, font, subtitle, px + 16 + Math.round(font.width(title) * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
+		button(g, "back", "Back", px + pw - 16 - 50, py + 12, 50, 16, Style.SECONDARY, true,
+				() -> dev.minigames.mc.Mc.setScreen(new MenuScreen()));
+		g.fill(px + 1, py + 34, px + pw - 1, py + 35, Theme.PANEL_EDGE);
+		return new int[] {px, py, pw, ph};
+	}
+
+	/** Draws the "offline / needs the new relay" note when the wallet isn't known yet. Returns true if it did. */
+	protected boolean casinoOffline(Gfx g, String game, int px, int py, int pw, int ph) {
+		if (dev.minigames.MinigamesClient.state().wallet().known()) return false;
+		boolean offline = dev.minigames.MinigamesClient.connection().status() != dev.minigames.net.RelayConnection.Status.ONLINE;
+		int cy = py + ph / 2;
+		Theme.textCentered(g, font, offline ? "Offline" : game + " needs the updated relay", px + pw / 2, cy - 8, Theme.TEXT);
+		Theme.textCentered(g, font, offline ? "Connect to the relay to play with your chips" : "Ask whoever runs the relay to update server.js",
+				px + pw / 2, cy + 6, Theme.TEXT_DIM);
+		return true;
+	}
 	private static final long ALL_IN_ARM_MS = 2500;
 	private String armedKey;
 	private long armedAt;

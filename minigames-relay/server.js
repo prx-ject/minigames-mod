@@ -150,6 +150,23 @@ const HOLDEM_SB = 5, HOLDEM_BB = 10;
 const HOLDEM_TURN_MS = parseInt(process.env.HOLDEM_TURN_MS || '30000', 10);
 const HOLDEM_NEXT_MS = parseInt(process.env.HOLDEM_NEXT_MS || '5000', 10);
 const HOLDEM_HANDS = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
+// Hi-Lo: guess whether the next card (from a fresh deck each time, ace high) is higher or the same, or
+// lower or the same. A right guess multiplies the payout by 0.97 / chance; cash out any time.
+const HILO_EDGE = 0.97;
+const HILO_MAX_MULT = 10_000;
+const HILO_MAX_BET = 100_000;
+const HILO_STALE_MS = 60 * 60_000;
+// Prize Wheel: 20 wedges of chips. One free spin a day; a paid spin costs WHEEL_COST (about 93% back).
+const WHEEL = [50, 100, 50, 150, 50, 200, 50, 100, 500, 50, 100, 50, 150, 50, 250, 50, 100, 1000, 50, 2500];
+const WHEEL_COST = 300;
+const WHEEL_FREE_MS = parseInt(process.env.WHEEL_FREE_MS || String(24 * 60 * 60_000), 10);
+// Trio Poker (our three card poker): Ante, optional Pair Plus, then Play (another Ante) or Fold. The dealer
+// needs Queen high to qualify. Ranks: 0 high card, 1 pair, 2 flush, 3 straight, 4 three of a kind, 5 straight flush.
+const TRIO_HANDS = ['High card', 'Pair', 'Flush', 'Straight', 'Three of a kind', 'Straight flush'];
+const TRIO_ANTE_BONUS = [0, 0, 0, 1, 4, 5];
+const TRIO_PAIR_PLUS = [0, 1, 4, 6, 30, 40];
+const TRIO_MAX_BET = 100_000;
+const TRIO_STALE_MS = 60 * 60_000;
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
@@ -331,6 +348,7 @@ function loadCasino() {
   try {
     const data = JSON.parse(fs.readFileSync(CASINO_FILE, 'utf8'));
     if (Number.isFinite(data.jackpot) && data.jackpot >= JACKPOT_SEED) jackpot = data.jackpot;
+    if (data.wheelFree && typeof data.wheelFree === 'object') wheelFree = data.wheelFree;
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CASINO_FILE}: ${e.message}`);
   }
@@ -341,7 +359,7 @@ function saveCasinoSoon() {
   casinoSaveTimer = setTimeout(() => {
     casinoSaveTimer = null;
     try {
-      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot }));
+      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree }));
       fs.renameSync(CASINO_FILE + '.tmp', CASINO_FILE);
     } catch (e) {
       log(`Could not save ${CASINO_FILE}: ${e.message}`);
@@ -402,6 +420,98 @@ function scratchTicket() {
     counts[s]++;
   }
   return { grid, win: prize ? prize.symbol : -1, cells, mult: prize ? prize.mult : 0 };
+}
+
+/** Posts a win line in everyone's chat. */
+function announceWin(client, text) {
+  const out = { t: 'chat', id: newId(), from: client.name, at: Date.now(), text, kind: 'win' };
+  chatLog.push(out);
+  if (chatLog.length > CHAT_HISTORY) chatLog = chatLog.slice(-CHAT_HISTORY);
+  saveChatSoon();
+  for (const c of players.values()) send(c, out);
+  log(text);
+}
+
+/** Adds chips to a wallet (never above the cap) and saves soon. */
+function credit(e, n) {
+  e.score = Math.max(0, Math.min(2_000_000_000, e.score + n));
+  e.at = Date.now();
+  saveBoardsSoon();
+}
+
+// ---------- hi-lo ----------
+/** name (lower case) -> {id, bet, cards, mult, state, payout, at} */
+const hiloGames = new Map();
+
+/** Card ranks 0..12 are 2..ace. Chance that the next card is higher or the same / lower or the same. */
+function hiloChance(card, guess) {
+  const r = card % 13;
+  return guess === 'hi' ? (13 - r) / 13 : (r + 1) / 13;
+}
+
+function hiloNext(g, guess) {
+  const p = hiloChance(g.cards[g.cards.length - 1], guess);
+  return p >= 1 ? null : Math.floor(g.mult * HILO_EDGE / p * 100 + 1e-9) / 100;
+}
+
+function hiloMsg(g) {
+  return {
+    t: 'hilo', id: g.id, bet: g.bet, cards: g.cards, mult: Math.floor(g.mult * 100 + 1e-9) / 100, wins: g.wins, state: g.state,
+    hi: g.state === 'playing' ? hiloNext(g, 'hi') : null, lo: g.state === 'playing' ? hiloNext(g, 'lo') : null, payout: g.payout || 0,
+  };
+}
+
+function hiloCashOut(client, g) {
+  g.state = 'cashed';
+  g.payout = Math.floor(g.bet * Math.floor(g.mult * 100 + 1e-9) / 100);
+  const e = wallet(client.name);
+  credit(e, g.payout);
+  hiloGames.delete(client.name.toLowerCase());
+  send(client, hiloMsg(g));
+  send(client, chipsMsg(e, refillIfBroke(e)));
+  if (g.payout >= g.bet * 50 && g.payout >= 5000) announceWin(client, `${client.name} won ${g.payout} chips on Hi-Lo!`);
+}
+
+// ---------- prize wheel ----------
+/** name (lower case) -> when the last free spin was */
+let wheelFree = {};
+
+function wheelWait(name) {
+  const last = wheelFree[name.toLowerCase()] || 0;
+  return Math.max(0, last + WHEEL_FREE_MS - Date.now());
+}
+
+// ---------- trio poker ----------
+/** name (lower case) -> {id, ante, pair, deck, player, dealer, state, at} */
+const trioGames = new Map();
+
+/** [rank class, tiebreak values high to low]; card ranks 0..12 are 2..ace, and A-2-3 is the lowest straight. */
+function trioRank(cards) {
+  const r = cards.map(c => c % 13).sort((a, b) => b - a);
+  const flush = cards.every(c => Math.floor(c / 13) === Math.floor(cards[0] / 13));
+  const wheel = r[0] === 12 && r[1] === 1 && r[2] === 0;
+  const straight = (r[0] - r[1] === 1 && r[1] - r[2] === 1) || wheel;
+  const high = wheel ? [1, 0, -1] : r;
+  if (straight && flush) return [5, high];
+  if (r[0] === r[1] && r[1] === r[2]) return [4, r];
+  if (straight) return [3, high];
+  if (flush) return [2, r];
+  if (r[0] === r[1]) return [1, [r[0], r[2]]];
+  if (r[1] === r[2]) return [1, [r[1], r[0]]];
+  return [0, r];
+}
+
+function trioCompare(a, b) {
+  if (a[0] !== b[0]) return a[0] - b[0];
+  for (let i = 0; i < a[1].length; i++) if (a[1][i] !== b[1][i]) return a[1][i] - b[1][i];
+  return 0;
+}
+
+function trioMsg(g) {
+  const done = g.state !== 'deciding';
+  const out = { t: 'trio', id: g.id, ante: g.ante, pair: g.pair, cards: g.player, hand: TRIO_HANDS[trioRank(g.player)[0]], state: g.state };
+  if (done) Object.assign(out, g.result, { dealer: g.dealer, dealerHand: TRIO_HANDS[trioRank(g.dealer)[0]] });
+  return out;
 }
 
 // ---------- roulette ----------
@@ -1684,6 +1794,9 @@ function gameOfMsg(msg) {
     case 'slots_spin': return 'slots';
     case 'roulette_join': case 'roulette_bet': return 'roulette';
     case 'scratch_buy': return 'scratch';
+    case 'hilo_start': return 'hilo';
+    case 'wheel_spin': return 'wheel';
+    case 'trio_deal': return 'trio';
     default: return null;
   }
 }
@@ -2519,6 +2632,164 @@ function handle(client, msg) {
     case 'slots_info':
       send(client, { t: 'slots_info', jackpot: Math.floor(jackpot) });
       break;
+
+    case 'hilo_start': {
+      const key = client.name.toLowerCase();
+      const old = hiloGames.get(key);
+      if (old && Date.now() - old.at < HILO_STALE_MS) return send(client, hiloMsg(old)); // finish that one first
+      hiloGames.delete(key);
+      const e = wallet(client.name);
+      if (!Number.isInteger(msg.bet) || msg.bet < CHIPS_MIN_BET || msg.bet > HILO_MAX_BET) return fail(client, `The minimum bet is ${CHIPS_MIN_BET}`);
+      if (msg.bet > e.score) return fail(client, "You don't have that many chips");
+      credit(e, -msg.bet);
+      const g = { id: newId(), bet: msg.bet, cards: [crypto.randomInt(52)], mult: 1, wins: 0, state: 'playing', at: Date.now() };
+      hiloGames.set(key, g);
+      send(client, hiloMsg(g));
+      send(client, chipsMsg(e, false));
+      break;
+    }
+
+    case 'hilo_guess': {
+      const g = hiloGames.get(client.name.toLowerCase());
+      if (!g || g.id !== msg.id) return fail(client, 'That Hi-Lo game is over');
+      if (msg.guess !== 'hi' && msg.guess !== 'lo' && msg.guess !== 'skip') return;
+      g.at = Date.now();
+      const cur = g.cards[g.cards.length - 1];
+      const next = crypto.randomInt(52);
+      g.cards.push(next);
+      if (g.cards.length > 60) g.cards = g.cards.slice(-60);
+      if (msg.guess === 'skip') return send(client, hiloMsg(g));
+      const p = hiloChance(cur, msg.guess);
+      if (p >= 1) {
+        g.cards.pop();
+        return fail(client, 'That guess always wins: pick the other one or skip');
+      }
+      const right = msg.guess === 'hi' ? next % 13 >= cur % 13 : next % 13 <= cur % 13;
+      if (!right) {
+        g.state = 'lost';
+        hiloGames.delete(client.name.toLowerCase());
+        const e = wallet(client.name);
+        send(client, hiloMsg(g));
+        send(client, chipsMsg(e, refillIfBroke(e)));
+        return;
+      }
+      g.mult = g.mult * HILO_EDGE / p;
+      g.wins++;
+      if (g.mult >= HILO_MAX_MULT) {
+        g.mult = HILO_MAX_MULT;
+        return hiloCashOut(client, g);
+      }
+      send(client, hiloMsg(g));
+      break;
+    }
+
+    case 'hilo_cash': {
+      const g = hiloGames.get(client.name.toLowerCase());
+      if (!g || g.id !== msg.id) return fail(client, 'That Hi-Lo game is over');
+      if (!g.wins) return fail(client, 'Make a guess first');
+      hiloCashOut(client, g);
+      break;
+    }
+
+    case 'hilo_resume': {
+      const g = hiloGames.get(client.name.toLowerCase());
+      if (g && Date.now() - g.at < HILO_STALE_MS) send(client, hiloMsg(g));
+      break;
+    }
+
+    case 'wheel_info':
+      send(client, { t: 'wheel_info', wedges: WHEEL, cost: WHEEL_COST, wait: wheelWait(client.name) });
+      break;
+
+    case 'wheel_spin': {
+      const free = msg.free === true;
+      const e = wallet(client.name);
+      if (free) {
+        const wait = wheelWait(client.name);
+        if (wait > 0) return send(client, { t: 'wheel_info', wedges: WHEEL, cost: WHEEL_COST, wait });
+        wheelFree[client.name.toLowerCase()] = Date.now();
+        saveCasinoSoon();
+      } else if (e.score < WHEEL_COST) {
+        return fail(client, "You don't have that many chips");
+      }
+      const wedge = crypto.randomInt(WHEEL.length);
+      const prize = WHEEL[wedge];
+      credit(e, prize - (free ? 0 : WHEEL_COST));
+      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
+      send(client, { t: 'wheel', seq, wedge, prize, free, cost: WHEEL_COST, wait: wheelWait(client.name) });
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      if (prize === Math.max(...WHEEL)) announceWin(client, `${client.name} hit ${prize} chips on the Prize Wheel!`);
+      break;
+    }
+
+    case 'trio_deal': {
+      const key = client.name.toLowerCase();
+      const old = trioGames.get(key);
+      if (old && Date.now() - old.at < TRIO_STALE_MS) return send(client, trioMsg(old));
+      trioGames.delete(key);
+      const e = wallet(client.name);
+      const pair = msg.pair === undefined ? 0 : msg.pair;
+      if (!Number.isInteger(msg.ante) || msg.ante < CHIPS_MIN_BET || msg.ante > TRIO_MAX_BET) return fail(client, `The minimum ante is ${CHIPS_MIN_BET}`);
+      if (!Number.isInteger(pair) || (pair !== 0 && pair < CHIPS_MIN_BET) || pair > TRIO_MAX_BET) return fail(client, `The minimum Pair Plus bet is ${CHIPS_MIN_BET}`);
+      if (msg.ante * 2 + pair > e.score) return fail(client, 'You need chips for the Ante twice (to Play) plus Pair Plus');
+      credit(e, -(msg.ante + pair));
+      const deck = shuffle([...Array(52).keys()]);
+      const g = { id: newId(), ante: msg.ante, pair, player: deck.slice(0, 3), dealer: deck.slice(3, 6), state: 'deciding', at: Date.now() };
+      trioGames.set(key, g);
+      send(client, trioMsg(g));
+      send(client, chipsMsg(e, false));
+      break;
+    }
+
+    case 'trio_act': {
+      const key = client.name.toLowerCase();
+      const g = trioGames.get(key);
+      if (!g || g.id !== msg.id || g.state !== 'deciding') return fail(client, 'That hand is over');
+      const e = wallet(client.name);
+      const play = msg.play === true;
+      if (play && e.score < g.ante) return fail(client, "You don't have the chips to Play");
+      trioGames.delete(key);
+      const me = trioRank(g.player), dealer = trioRank(g.dealer);
+      const qualifies = dealer[0] > 0 || dealer[1][0] >= 10; // Queen high or better
+      let ante = 0, playWin = 0, bonus = 0, pairWin = 0, outcome;
+      if (!play) {
+        outcome = 'fold';
+      } else {
+        credit(e, -g.ante);
+        bonus = g.ante * TRIO_ANTE_BONUS[me[0]];
+        const cmp = trioCompare(me, dealer);
+        if (!qualifies) {
+          outcome = 'noqualify';
+          ante = g.ante * 2; // ante wins 1:1, play comes back
+          playWin = g.ante;
+        } else if (cmp > 0) {
+          outcome = 'win';
+          ante = g.ante * 2;
+          playWin = g.ante * 2;
+        } else if (cmp === 0) {
+          outcome = 'push';
+          ante = g.ante;
+          playWin = g.ante;
+        } else {
+          outcome = 'lose';
+        }
+        if (g.pair > 0 && me[0] > 0) pairWin = g.pair * (TRIO_PAIR_PLUS[me[0]] + 1);
+      }
+      const payout = ante + playWin + bonus + pairWin;
+      credit(e, payout);
+      g.state = 'done';
+      g.result = { played: play, outcome, qualifies, payout, bonus, pairWin, staked: g.ante + g.pair + (play ? g.ante : 0) };
+      send(client, trioMsg(g));
+      send(client, chipsMsg(e, refillIfBroke(e)));
+      if (play && me[0] >= 5 && payout >= 1000) announceWin(client, `${client.name} won ${payout} chips with a straight flush in Trio Poker!`);
+      break;
+    }
+
+    case 'trio_resume': {
+      const g = trioGames.get(client.name.toLowerCase());
+      if (g && Date.now() - g.at < TRIO_STALE_MS) send(client, trioMsg(g));
+      break;
+    }
 
     case 'scratch_buy': {
       // one ticket: paid for, printed and paid out at once; the client reveals it as it's scratched

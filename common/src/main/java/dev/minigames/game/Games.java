@@ -14,6 +14,9 @@ import dev.minigames.ui.SnakeScreen;
 import dev.minigames.ui.MinesScreen;
 import dev.minigames.ui.PlinkoScreen;
 import dev.minigames.ui.ScratchScreen;
+import dev.minigames.ui.HiLoScreen;
+import dev.minigames.ui.TrioScreen;
+import dev.minigames.ui.WheelScreen;
 import dev.minigames.ui.SlotsScreen;
 import dev.minigames.ui.RouletteScreen;
 import dev.minigames.ui.HoldemScreen;
@@ -189,12 +192,46 @@ public final class Games {
 			HoldemSession::new,
 			session -> new HoldemScreen((HoldemSession) session)));
 
+	/** Casino, solo, like Mines: the relay deals and judges each guess. */
+	public static final MiniGame HILO = register(new MiniGame(
+			"hilo",
+			"Hi-Lo",
+			"Higher or lower, cash out any time",
+			HiLoScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Hi-Lo is a solo game");
+			},
+			session -> new HiLoScreen()));
+
+	/** Casino, solo: a free spin a day, or pay to spin. */
+	public static final MiniGame WHEEL = register(new MiniGame(
+			"wheel",
+			"Prize Wheel",
+			"A free spin every day",
+			WheelScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("The Prize Wheel is a solo game");
+			},
+			session -> new WheelScreen()));
+
+	/** Casino, solo: our own three card poker against the dealer. */
+	public static final MiniGame TRIO = register(new MiniGame(
+			"trio",
+			"Trio Poker",
+			"Three cards against the dealer",
+			TrioScreen.ACCENT,
+			info -> {
+				throw new IllegalStateException("Trio Poker is a solo game");
+			},
+			session -> new TrioScreen()));
+
 	private Games() {
 	}
 
 	/** Games played alone, with no invites, matches or W/L record. */
 	public static boolean isSolo(MiniGame game) {
-		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS || game == ROULETTE || game == SCRATCH;
+		return game == UPDRAFT || game == SNAKE || game == MINES || game == PLINKO || game == SLOTS || game == ROULETTE || game == SCRATCH
+				|| game == HILO || game == WHEEL || game == TRIO;
 	}
 
 	public static MiniGame register(MiniGame game) {

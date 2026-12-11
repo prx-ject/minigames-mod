@@ -81,6 +81,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Plinko plinko = new Plinko();
 	private final Coinflip coinflip = new Coinflip();
 	private final Scratch scratch = new Scratch();
+	private final HiLo hilo = new HiLo();
+	private final Wheel wheel = new Wheel();
+	private final Trio trio = new Trio();
 	private final Profiles profiles = new Profiles();
 	private final Admin admin = new Admin();
 	private final Slots slots = new Slots();
@@ -180,6 +183,18 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public Coinflip coinflip() {
 		return coinflip;
+	}
+
+	public HiLo hilo() {
+		return hilo;
+	}
+
+	public Wheel wheel() {
+		return wheel;
+	}
+
+	public Trio trio() {
+		return trio;
 	}
 
 	/** My Mines game (run by the relay). */
@@ -422,6 +437,8 @@ public final class MinigamesState implements RelayConnection.Handler {
 		leaderboards.onConnected();
 		wallet.onConnected();
 		mines.onConnected();
+		hilo.onConnected();
+		trio.onConnected();
 		roulette.onConnected();
 		admin.onConnected();
 	}
@@ -440,6 +457,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 		plinko.onDisconnected();
 		coinflip.onDisconnected();
 		scratch.onDisconnected();
+		hilo.onDisconnected();
+		wheel.onDisconnected();
+		trio.onDisconnected();
 		slots.onDisconnected();
 		roulette.onDisconnected();
 		chat.onDisconnected();
@@ -655,6 +675,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 				plinko.onError();
 				coinflip.onError();
 				scratch.onError();
+				hilo.onError();
+				wheel.onError();
+				trio.onError();
 				slots.onError();
 			}
 			case "leaderboard" -> leaderboards.onLeaderboard(msg);
@@ -678,6 +701,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "plinko" -> plinko.onPlinko(msg);
 			case "coinflip" -> coinflip.onCoinflip(msg);
 			case "scratch" -> scratch.onScratch(msg);
+			case "hilo" -> hilo.onHilo(msg);
+			case "wheel" -> wheel.onWheel(msg);
+			case "wheel_info" -> wheel.onInfo(msg);
+			case "trio" -> trio.onTrio(msg);
 			case "profile" -> profiles.onProfile(msg);
 			case "admin", "admin_key", "staff_key", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
 			case "announce" -> Admin.onAnnounce(msg);
