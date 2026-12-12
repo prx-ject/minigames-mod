@@ -238,18 +238,6 @@ public final class SmokeTest {
 		step(() -> MinigamesClient.state().scratch().revealAll());
 		shot("scratch-won");
 		step(() -> {
-			Mc.setScreen(dev.minigames.ui.ScratchScreen.lottery());
-			MinigamesClient.state().scratch().onLottery(com.google.gson.JsonParser.parseString(
-					"{\"t\":\"lottery\",\"pot\":48210,\"price\":1000,\"left\":7,\"daily\":10,\"keep\":100,\"odds\":10000}").getAsJsonObject());
-			MinigamesClient.state().scratch().onScratch(com.google.gson.JsonParser.parseString(
-					"{\"t\":\"scratch\",\"lottery\":true,\"seq\":2,\"price\":1000,\"grid\":[1,0,6,1,3,0,2,1,4],\"win\":1,\"cells\":[0,3,7],"
-							+ "\"mult\":0,\"payout\":1000}").getAsJsonObject());
-			MinigamesClient.state().scratch().scratch(4, 4, 50, 30, 3f);
-		});
-		shot("lottery");
-		step(() -> MinigamesClient.state().scratch().revealAll());
-		shot("lottery-won");
-		step(() -> {
 			dev.minigames.ui.HiLoScreen.preview = true;
 			Mc.setScreen(new dev.minigames.ui.HiLoScreen());
 			MinigamesClient.state().hilo().onHilo(com.google.gson.JsonParser.parseString(
@@ -275,7 +263,7 @@ public final class SmokeTest {
 			dev.minigames.ui.WheelScreen.preview = true;
 			Mc.setScreen(new dev.minigames.ui.WheelScreen());
 			MinigamesClient.state().wheel().onWheel(com.google.gson.JsonParser.parseString(
-					"{\"t\":\"wheel\",\"seq\":1,\"wedge\":8,\"prize\":500,\"free\":true,\"cost\":300,\"wait\":86000000}").getAsJsonObject());
+					"{\"t\":\"wheel\",\"seq\":1,\"wedge\":8,\"prize\":500,\"free\":true,\"cost\":300,\"wait\":86000000,\"pot\":48210,\"odds\":10000}").getAsJsonObject());
 		});
 		shot("wheel");
 		int[] wheelWait = {0};

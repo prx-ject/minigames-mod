@@ -19,11 +19,7 @@ public final class Scratch {
 	/** A symbol pops out once this much of its foil is gone. */
 	private static final float REVEAL_AT = 0.55f;
 
-	/** Lottery tickets: the prize for three of each symbol (the last symbol is the whole pot). */
-	public static final int[] LOTTERY_PRIZES = {500, 1000, 2500, 5000, 10_000, 50_000};
-	public static final int LOTTERY_POT_SYMBOL = 6;
-
-	public record Ticket(int seq, int price, int[] grid, int win, int[] cells, int mult, int payout, boolean lottery, boolean grand) {
+	public record Ticket(int seq, int price, int[] grid, int win, int[] cells, int mult, int payout) {
 		public boolean winning(int cell) {
 			for (int c : cells) if (c == cell) return true;
 			return false;
@@ -40,64 +36,6 @@ public final class Scratch {
 	private long waitingSince;
 	/** The last buy got no answer: the relay is too old to know scratch-offs. */
 	private boolean noAnswer;
-	/** The lottery as the relay last told it (pot -1: not known yet). */
-	private int lotteryPot = -1, lotteryPrice = 1000, lotteryLeft = -1, lotteryDaily = 10, lotteryKeep = 100, lotteryOdds = 10_000;
-
-	public int lotteryPot() {
-		return lotteryPot;
-	}
-
-	public int lotteryPrice() {
-		return lotteryPrice;
-	}
-
-	/** Tickets I can still buy today (-1: not known yet). */
-	public int lotteryLeft() {
-		return lotteryLeft;
-	}
-
-	public int lotteryDaily() {
-		return lotteryDaily;
-	}
-
-	/** Chips that must be left over after buying a ticket. */
-	public int lotteryKeep() {
-		return lotteryKeep;
-	}
-
-	public int lotteryOdds() {
-		return lotteryOdds;
-	}
-
-	public void requestLottery() {
-		if (!online()) return;
-		JsonObject m = new JsonObject();
-		m.addProperty("t", "lottery_info");
-		MinigamesClient.connection().send(m);
-	}
-
-	public void buyLottery() {
-		if (!canBuy()) return;
-		JsonObject m = new JsonObject();
-		m.addProperty("t", "lottery_buy");
-		m.addProperty("seq", ++seq);
-		MinigamesClient.connection().send(m);
-		waiting = true;
-		waitingSince = MinigamesClient.now();
-	}
-
-	public void onLottery(JsonObject msg) {
-		try {
-			if (msg.has("pot")) lotteryPot = msg.get("pot").getAsInt();
-			if (msg.has("price")) lotteryPrice = msg.get("price").getAsInt();
-			if (msg.has("left")) lotteryLeft = msg.get("left").getAsInt();
-			if (msg.has("daily")) lotteryDaily = msg.get("daily").getAsInt();
-			if (msg.has("keep")) lotteryKeep = msg.get("keep").getAsInt();
-			if (msg.has("odds")) lotteryOdds = msg.get("odds").getAsInt();
-		} catch (RuntimeException ignored) {
-		}
-	}
-
 	private static boolean online() {
 		return MinigamesClient.connection().status() == RelayConnection.Status.ONLINE;
 	}
@@ -249,11 +187,11 @@ public final class Scratch {
 		noAnswer = false;
 		int[] grid = new int[9];
 		int[] cells;
-		boolean lottery = msg.has("lottery") && msg.get("lottery").getAsBoolean();
+		if (msg.has("lottery") && msg.get("lottery").getAsBoolean()) return; // lottery tickets are gone (the pot is on the Prize Wheel)
 		try {
 			JsonArray g = msg.getAsJsonArray("grid");
 			if (g.size() != 9) return;
-			int top = lottery ? LOTTERY_POT_SYMBOL : MULTS.length - 1;
+			int top = MULTS.length - 1;
 			for (int i = 0; i < 9; i++) grid[i] = Math.max(0, Math.min(top, g.get(i).getAsInt()));
 			JsonArray c = msg.has("cells") ? msg.getAsJsonArray("cells") : new JsonArray();
 			cells = new int[c.size()];
@@ -263,8 +201,7 @@ public final class Scratch {
 		}
 		int win = msg.has("win") ? msg.get("win").getAsInt() : -1;
 		ticket = new Ticket(msg.has("seq") ? msg.get("seq").getAsInt() : 0, msg.has("price") ? msg.get("price").getAsInt() : 0,
-				grid, win, cells, msg.has("mult") ? msg.get("mult").getAsInt() : 0, msg.has("payout") ? msg.get("payout").getAsInt() : 0,
-				lottery, msg.has("grand") && msg.get("grand").getAsBoolean());
+				grid, win, cells, msg.has("mult") ? msg.get("mult").getAsInt() : 0, msg.has("payout") ? msg.get("payout").getAsInt() : 0);
 		java.util.Arrays.fill(scratched, false);
 		java.util.Arrays.fill(revealed, false);
 		foilVersion++;

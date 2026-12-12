@@ -7,21 +7,27 @@ import dev.minigames.net.RelayConnection;
 
 /**
  * The Prize Wheel, run by the relay: one free spin a day, and paid spins for a fixed price. The relay picks
- * the wedge and pays straight away; the screen spins the wheel onto it. Game thread only.
+ * the wedge and pays straight away; the screen spins the wheel onto it. One wedge ({@link #POT}) is the
+ * lottery pot: it comes up 1 spin in {@link #odds()} and wins the whole pot. Game thread only.
  */
 public final class Wheel {
 	/** How long the wheel spins. */
 	public static final long SPIN_MS = 4800;
 
-	public record Spin(int seq, int wedge, int prize, boolean free, long at) {
+	/** The pot wedge's value in {@link #wedges()}. */
+	public static final int POT = -1;
+
+	public record Spin(int seq, int wedge, int prize, boolean free, boolean grand, long at) {
 		public boolean landed(long now) {
 			return now - at >= SPIN_MS;
 		}
 	}
 
 	/** The relay's wedges, until it tells us its own. */
-	private int[] wedges = {75, 125, 75, 200, 75, 250, 75, 125, 600, 75, 125, 75, 200, 75, 300, 75, 125, 1000, 75, 2500};
+	private int[] wedges = {75, 100, 75, 200, 75, 250, 75, 100, 500, POT, 100, 75, 200, 75, 250, 75, 100, 1000, 75, 2500};
 	private int cost = 300;
+	/** The lottery pot (-1: not known yet) and the chance of the pot wedge: 1 spin in odds. */
+	private int pot = -1, odds = 10_000;
 	private long wait = -1, waitAt;
 	private boolean known;
 	private Spin current;
@@ -41,6 +47,14 @@ public final class Wheel {
 
 	public int cost() {
 		return cost;
+	}
+
+	public int pot() {
+		return pot;
+	}
+
+	public int odds() {
+		return odds;
 	}
 
 	/** The relay has answered at least once (so it knows the wheel). */
@@ -122,11 +136,13 @@ public final class Wheel {
 				JsonArray a = msg.getAsJsonArray("wedges");
 				if (a.size() >= 2 && a.size() <= 60) {
 					int[] w = new int[a.size()];
-					for (int i = 0; i < w.length; i++) w[i] = Math.max(0, a.get(i).getAsInt());
+					for (int i = 0; i < w.length; i++) w[i] = Math.max(POT, a.get(i).getAsInt());
 					wedges = w;
 				}
 			}
 			if (msg.has("cost")) cost = msg.get("cost").getAsInt();
+			if (msg.has("pot")) pot = msg.get("pot").getAsInt();
+			if (msg.has("odds")) odds = Math.max(1, msg.get("odds").getAsInt());
 			if (msg.has("wait")) {
 				wait = Math.max(0, msg.get("wait").getAsLong());
 				waitAt = MinigamesClient.now();
@@ -159,6 +175,6 @@ public final class Wheel {
 		to = start + 5 + delta;
 		rest = to - Math.floor(to);
 		current = new Spin(msg.has("seq") ? msg.get("seq").getAsInt() : 0, wedge, msg.has("prize") ? msg.get("prize").getAsInt() : 0,
-				msg.has("free") && msg.get("free").getAsBoolean(), now);
+				msg.has("free") && msg.get("free").getAsBoolean(), msg.has("grand") && msg.get("grand").getAsBoolean(), now);
 	}
 }

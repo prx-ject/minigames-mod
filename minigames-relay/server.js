@@ -159,8 +159,13 @@ const HILO_EDGE = 1.02;
 const HILO_MAX_MULT = 10_000;
 const HILO_MAX_BET = 100_000;
 const HILO_STALE_MS = 60 * 60_000;
-// Prize Wheel: 20 wedges of chips. One free spin a day; a paid spin costs WHEEL_COST (about 102% back).
-const WHEEL = [75, 125, 75, 200, 75, 250, 75, 125, 600, 75, 125, 75, 200, 75, 300, 75, 125, 1000, 75, 2500];
+// Prize Wheel: 20 wedges. One free spin a day; a paid spin costs WHEEL_COST. WHEEL_POT (-1) is the lottery
+// wedge: it wins the whole lottery pot, and only 1 spin in LOTTERY_GRAND_ODDS lands on it. Every other spin
+// lands on one of the other 19 at random (about 102% back, not counting the pot).
+const WHEEL_POT = -1;
+const WHEEL = [75, 100, 75, 200, 75, 250, 75, 100, 500, WHEEL_POT, 100, 75, 200, 75, 250, 75, 100, 1000, 75, 2500];
+const WHEEL_POT_INDEX = WHEEL.indexOf(WHEEL_POT);
+const WHEEL_PLAIN = WHEEL.map((p, i) => i).filter(i => i !== WHEEL_POT_INDEX);
 const WHEEL_COST = 300;
 const WHEEL_FREE_MS = parseInt(process.env.WHEEL_FREE_MS || String(24 * 60 * 60_000), 10);
 // Trio Poker (our three card poker): Ante, optional Pair Plus, then Play (another Ante) or Fold. The dealer
@@ -170,28 +175,12 @@ const TRIO_ANTE_BONUS = [0, 0, 0, 2, 8, 10];
 const TRIO_PAIR_PLUS = [0, 1, 4, 7, 35, 40];
 const TRIO_MAX_BET = 100_000;
 const TRIO_STALE_MS = 60 * 60_000;
-// Lottery: 1% of every casino win and friend wager win goes into a shared pot. A ticket costs 1000 chips
-// and is scratched like a scratch-off: 9 hidden prizes, three of a kind wins it. 1 in 10,000 tickets wins
-// the whole pot. A ticket can only be bought with at least LOTTERY_KEEP chips left over (so the free refill
-// can't buy tickets), and each player gets LOTTERY_DAILY tickets a day.
+// Lottery pot: 1% of the profit on casino and friend wager wins over TAX_OVER goes into a shared pot, and the
+// Prize Wheel's pot wedge wins all of it (1 spin in LOTTERY_GRAND_ODDS). It starts again from LOTTERY_SEED.
 const TAX_RATE = 0.01;
 const TAX_OVER = 200;                // only wins with more profit than this are taxed
-const LOTTERY_PRICE = 1000;
-const LOTTERY_KEEP = 100;
-const LOTTERY_DAILY = parseInt(process.env.LOTTERY_DAILY || '10', 10);
 const LOTTERY_SEED = 10_000;
 const LOTTERY_GRAND_ODDS = parseInt(process.env.LOTTERY_GRAND_ODDS || '10000', 10);
-// symbol: 0..5 are fixed prizes, 6 is the grand prize (the pot). Chances per 10,000 tickets (about 101% back
-// plus the pot).
-const LOTTERY_PRIZES = [
-  { symbol: 0, chips: 500, per: 2500 },
-  { symbol: 1, chips: 1000, per: 4000 },
-  { symbol: 2, chips: 2500, per: 1000 },
-  { symbol: 3, chips: 5000, per: 300 },
-  { symbol: 4, chips: 10_000, per: 60 },
-  { symbol: 5, chips: 50_000, per: 5 },
-];
-const LOTTERY_SYMBOLS = 7;
 // Chip shop: cosmetics bought with chips. Name colours show in chat, titles on profiles and beside chat
 // names, card backs on every card game. value: the colour (RGB), the title text or the card back id.
 const SHOP = [
@@ -394,8 +383,6 @@ function minesCashOut(client, g) {
 // ---------- slots ----------
 let jackpot = JACKPOT_SEED;
 let lotteryPot = LOTTERY_SEED;
-/** name (lower case) -> {day, n}: tickets bought today */
-let lotteryDay = {};
 /** name (lower case) -> {owned: [item ids], color, title, cardback (equipped item ids)} */
 let shopData = {};
 let casinoSaveTimer = null;
@@ -406,7 +393,6 @@ function loadCasino() {
     if (Number.isFinite(data.jackpot) && data.jackpot >= JACKPOT_SEED) jackpot = data.jackpot;
     if (data.wheelFree && typeof data.wheelFree === 'object') wheelFree = data.wheelFree;
     if (Number.isFinite(data.lotteryPot) && data.lotteryPot >= 0) lotteryPot = data.lotteryPot;
-    if (data.lotteryDay && typeof data.lotteryDay === 'object') lotteryDay = data.lotteryDay;
     if (data.shop && typeof data.shop === 'object') shopData = data.shop;
   } catch (e) {
     if (e.code !== 'ENOENT') log(`Could not read ${CASINO_FILE}: ${e.message}`);
@@ -418,7 +404,7 @@ function saveCasinoSoon() {
   casinoSaveTimer = setTimeout(() => {
     casinoSaveTimer = null;
     try {
-      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree, lotteryPot, lotteryDay, shop: shopData }));
+      fs.writeFileSync(CASINO_FILE + '.tmp', JSON.stringify({ jackpot, wheelFree, lotteryPot, shop: shopData }));
       fs.renameSync(CASINO_FILE + '.tmp', CASINO_FILE);
     } catch (e) {
       log(`Could not save ${CASINO_FILE}: ${e.message}`);
@@ -492,49 +478,9 @@ function taxed(stake, payout) {
   return payout - tax;
 }
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function lotteryLeft(name) {
-  const d = lotteryDay[name.toLowerCase()];
-  return Math.max(0, LOTTERY_DAILY - (d && d.day === today() ? d.n : 0));
-}
-
-function lotteryInfo(name) {
-  return { t: 'lottery', pot: Math.floor(lotteryPot), price: LOTTERY_PRICE, left: lotteryLeft(name), daily: LOTTERY_DAILY, keep: LOTTERY_KEEP, odds: LOTTERY_GRAND_ODDS,
-    prizes: LOTTERY_PRIZES.map(p => p.chips) };
-}
-
-/** A lottery ticket: the prize won (by symbol) and a 3x3 grid that shows it, like scratchTicket. */
-function lotteryTicket() {
-  let prize = null;
-  if (crypto.randomInt(LOTTERY_GRAND_ODDS) === 0) {
-    prize = { symbol: 6, chips: 0, grand: true };
-  } else {
-    let roll = crypto.randomInt(10_000);
-    for (const p of LOTTERY_PRIZES) {
-      if (roll < p.per) { prize = p; break; }
-      roll -= p.per;
-    }
-  }
-  const grid = new Array(9).fill(-1);
-  const counts = new Array(LOTTERY_SYMBOLS).fill(0);
-  let cells = [];
-  if (prize) {
-    cells = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, 3).sort((a, b) => a - b);
-    for (const c of cells) grid[c] = prize.symbol;
-    counts[prize.symbol] = 3;
-  }
-  for (let i = 0; i < 9; i++) {
-    if (grid[i] >= 0) continue;
-    const open = [];
-    for (let s = 0; s < LOTTERY_SYMBOLS; s++) if (counts[s] < 2) open.push(s);
-    const s = open[crypto.randomInt(open.length)];
-    grid[i] = s;
-    counts[s]++;
-  }
-  return { grid, win: prize ? prize.symbol : -1, cells, prize };
+/** The lottery pot, for the Prize Wheel (and older mods' Lottery card). */
+function lotteryInfo() {
+  return { t: 'lottery', pot: Math.floor(lotteryPot), odds: LOTTERY_GRAND_ODDS, onWheel: true };
 }
 
 function shopOf(name) {
@@ -623,6 +569,10 @@ function hiloCashOut(client, g) {
 // ---------- prize wheel ----------
 /** name (lower case) -> when the last free spin was */
 let wheelFree = {};
+
+function wheelInfo(name) {
+  return { t: 'wheel_info', wedges: WHEEL, cost: WHEEL_COST, wait: wheelWait(name), pot: Math.floor(lotteryPot), odds: LOTTERY_GRAND_ODDS };
+}
 
 function wheelWait(name) {
   const last = wheelFree[name.toLowerCase()] || 0;
@@ -1951,7 +1901,7 @@ function gameOfMsg(msg) {
     case 'coinflip_flip': return 'coinflip';
     case 'slots_spin': return 'slots';
     case 'roulette_join': case 'roulette_bet': return 'roulette';
-    case 'scratch_buy': case 'lottery_buy': return 'scratch';
+    case 'scratch_buy': return 'scratch';
     case 'hilo_start': return 'hilo';
     case 'wheel_spin': return 'wheel';
     case 'trio_deal': return 'trio';
@@ -2828,34 +2778,12 @@ function handle(client, msg) {
     }
 
     case 'lottery_info':
-      send(client, lotteryInfo(client.name));
+      send(client, lotteryInfo());
       break;
 
-    case 'lottery_buy': {
-      const e = wallet(client.name);
-      if (lotteryLeft(client.name) <= 0) return fail(client, `That's all ${LOTTERY_DAILY} tickets for today`);
-      if (e.score - LOTTERY_PRICE < LOTTERY_KEEP) return fail(client, `You need ${LOTTERY_PRICE + LOTTERY_KEEP} chips: keep ${LOTTERY_KEEP} after the ticket`);
-      const key = client.name.toLowerCase();
-      const d = lotteryDay[key];
-      lotteryDay[key] = { day: today(), n: (d && d.day === today() ? d.n : 0) + 1 };
-      const ticket = lotteryTicket();
-      let payout = 0;
-      if (ticket.prize && ticket.prize.grand) {
-        payout = Math.floor(lotteryPot);
-        lotteryPot = LOTTERY_SEED;
-        announceWin(client, `${client.name} won the LOTTERY: ${payout} chips!`);
-      } else if (ticket.prize) {
-        payout = ticket.prize.chips;
-        if (payout >= 10_000) announceWin(client, `${client.name} won ${payout} chips on a lottery ticket!`);
-      }
-      saveCasinoSoon();
-      credit(e, payout - LOTTERY_PRICE);
-      const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
-      send(client, { t: 'scratch', lottery: true, seq, price: LOTTERY_PRICE, grid: ticket.grid, win: ticket.win, cells: ticket.cells, mult: 0, payout, grand: !!(ticket.prize && ticket.prize.grand) });
-      send(client, lotteryInfo(client.name));
-      send(client, chipsMsg(e, refillIfBroke(e)));
-      break;
-    }
+    case 'lottery_buy':
+      // tickets are gone: the pot is won on the Prize Wheel now
+      return fail(client, 'The lottery pot is on the Prize Wheel now: update the mod');
 
     case 'hilo_start': {
       const key = client.name.toLowerCase();
@@ -2923,7 +2851,7 @@ function handle(client, msg) {
     }
 
     case 'wheel_info':
-      send(client, { t: 'wheel_info', wedges: WHEEL, cost: WHEEL_COST, wait: wheelWait(client.name) });
+      send(client, wheelInfo(client.name));
       break;
 
     case 'wheel_spin': {
@@ -2931,19 +2859,27 @@ function handle(client, msg) {
       const e = wallet(client.name);
       if (free) {
         const wait = wheelWait(client.name);
-        if (wait > 0) return send(client, { t: 'wheel_info', wedges: WHEEL, cost: WHEEL_COST, wait });
+        if (wait > 0) return send(client, wheelInfo(client.name));
         wheelFree[client.name.toLowerCase()] = Date.now();
         saveCasinoSoon();
       } else if (e.score < WHEEL_COST) {
         return fail(client, "You don't have that many chips");
       }
-      const wedge = crypto.randomInt(WHEEL.length);
-      const prize = WHEEL[wedge];
+      // the pot wedge only comes up 1 spin in LOTTERY_GRAND_ODDS; otherwise one of the other wedges
+      const grand = WHEEL_POT_INDEX >= 0 && crypto.randomInt(LOTTERY_GRAND_ODDS) === 0;
+      const wedge = grand ? WHEEL_POT_INDEX : WHEEL_PLAIN[crypto.randomInt(WHEEL_PLAIN.length)];
+      let prize = WHEEL[wedge];
+      if (grand) {
+        prize = Math.floor(lotteryPot);
+        lotteryPot = LOTTERY_SEED;
+        saveCasinoSoon();
+      }
       credit(e, prize - (free ? 0 : WHEEL_COST));
       const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
-      send(client, { t: 'wheel', seq, wedge, prize, free, cost: WHEEL_COST, wait: wheelWait(client.name) });
+      send(client, { ...wheelInfo(client.name), t: 'wheel', seq, wedge, prize, free, grand });
       send(client, chipsMsg(e, refillIfBroke(e)));
-      if (prize === Math.max(...WHEEL)) announceWin(client, `${client.name} hit ${prize} chips on the Prize Wheel!`);
+      if (grand) announceWin(client, `${client.name} won the LOTTERY on the Prize Wheel: ${prize} chips!`);
+      else if (prize === Math.max(...WHEEL)) announceWin(client, `${client.name} hit ${prize} chips on the Prize Wheel!`);
       break;
     }
 

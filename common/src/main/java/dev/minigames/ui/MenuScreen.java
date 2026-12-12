@@ -79,7 +79,7 @@ public final class MenuScreen extends UiScreen {
 	private static int playFilter;
 	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
 	/** The casino games, in the Casino tab's order. */
-	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH, Games.HILO, Games.TRIO, Games.WHEEL, Games.LOTTERY};
+	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH, Games.HILO, Games.TRIO, Games.WHEEL};
 	private static final int SETTINGS_TAB = 5;
 	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
 	public static boolean previewOnline;
@@ -591,7 +591,7 @@ public final class MenuScreen extends UiScreen {
 	/** Solo casino games live in the Casino tab only. */
 	private static boolean casinoOnly(MiniGame g) {
 		return g == Games.MINES || g == Games.PLINKO || g == Games.SLOTS || g == Games.ROULETTE || g == Games.SCRATCH
-				|| g == Games.HILO || g == Games.WHEEL || g == Games.TRIO || g == Games.LOTTERY;
+				|| g == Games.HILO || g == Games.WHEEL || g == Games.TRIO;
 	}
 
 	/** The Play tab: categories, recently played and the game grid on the left; invites and friends on the right. */
@@ -826,16 +826,19 @@ public final class MenuScreen extends UiScreen {
 		if (g == Games.SCRATCH) return "Match three, win up to 500x";
 		if (g == Games.COINFLIP) return "Call it right, win 2.04x";
 		if (g == Games.HILO) return "Each right call multiplies";
-		if (g == Games.LOTTERY) {
-			int pot = MinigamesClient.state().scratch().lotteryPot();
-			return pot >= 0 ? "Pot " + pot + " chips" : "Win the shared pot";
-		}
 		if (g == Games.TRIO) return "Ante, Play or Fold, Pair Plus";
 		if (g == Games.WHEEL) {
 			long in = MinigamesClient.state().wheel().freeIn();
-			return in == 0 ? "Your free spin is ready!" : "Free spin daily, up to 2500";
+			int pot = MinigamesClient.state().wheel().pot();
+			return in == 0 ? "Your free spin is ready!" : pot > 0 ? "Lottery pot " + pot : "Free spin daily, win the pot";
 		}
 		return "Drop balls through the pegs";
+	}
+
+	/** How tall each casino card comes out with this many columns, under a wallet bar ending at cardsTop. */
+	private static int casinoCardH(int cardsTop, int bottom, int cols, int gap) {
+		int rows = (CASINO.length + cols - 1) / cols;
+		return (bottom - cardsTop - gap * (rows - 1)) / rows;
 	}
 
 	/** The Casino lobby: the chip wallet, every casino game, and the Casino top 5. */
@@ -854,15 +857,13 @@ public final class MenuScreen extends UiScreen {
 		int rx = divX + 10, rw = px + pw - 14 - rx;
 		final int gold = 0xFFFFD770, goldDim = 0xFFC9A85A, goldEdge = 0xFFC9971F;
 
-		// the games: 2 columns of tall cards, or 3 columns of compact ones when the window is short
+		// the games: as many columns as fit cards 84 wide (2 to 4), and one more if the cards come out too short
 		int gap = 6;
-		int cols = lw >= 380 ? 4 : lw >= 280 ? 3 : 2;
+		int cols = Math.max(2, Math.min(4, (lw + gap) / (84 + gap)));
+		if (cols < 4 && casinoCardH(top + 38, bottom, cols, gap) < 37 && (lw - gap * cols) / (cols + 1) >= 76) cols++;
 		int rowsN = (CASINO.length + cols - 1) / cols;
-		boolean compact = cols == 2 && lw >= 210 && (bottom - top - 38 - gap * (rowsN - 1)) / rowsN < 46;
-		if (compact) {
-			cols = 3;
-			rowsN = (CASINO.length + cols - 1) / cols;
-		}
+		// a slimmer wallet bar when the cards are short
+		boolean compact = casinoCardH(top + 38, bottom, cols, gap) < 46;
 
 		// the wallet
 		int bh = compact ? 22 : 30;
@@ -896,57 +897,57 @@ public final class MenuScreen extends UiScreen {
 
 		int y = top + bh + 8;
 		int cw = (lw - gap * (cols - 1)) / cols;
-		int chh = Math.min(62, (bottom - y - gap * (rowsN - 1)) / rowsN);
-		boolean roomy = chh >= 46;
+		int chh = Math.max(26, Math.min(62, (bottom - y - gap * (rowsN - 1)) / rowsN));
+		// card layouts, tallest first; each one keeps its lines from touching:
+		// full: icon, name, who plays, a blurb, then the buttons across the bottom
+		// mid: icon, name and blurb beside it, then the buttons across the bottom
+		// small: a little icon and the name on top, the buttons across the bottom
+		// tight: just the name on top and short buttons under it
+		boolean full = chh >= 56, mid = !full && chh >= 44, small = !full && !mid && chh >= 37, tight = chh < 37;
 		for (int i = 0; i < CASINO.length; i++) {
 			MiniGame game = CASINO[i];
 			int x = lx + (i % cols) * (cw + gap), cy = y + (i / cols) * (chh + gap);
 			float hv = hoverAnim("casino:" + game.id(), isHovered(x, cy, cw, chh));
 			Theme.card(g, x, cy, cw, chh, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.5f * hv));
-			boolean small = compact && !roomy;
-			int icon = roomy ? 22 : small ? 14 : 18, ip = small ? 4 : 5;
-			Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
-			drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, roomy ? 9 : small ? 6 : 7, false);
-			int tx = x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
-			String name = small && font.width(game.name()) > tw ? casinoShortName(game) : game.name();
-			Theme.text(g, font, Theme.fit(font, name, tw), tx, cy + (small ? ip + icon / 2 - 4 : 6), Theme.TEXT);
-			int by, bx, bw;
-			if (small) {
-				// compact cards: the buttons go across the bottom, under the icon and name
-				by = cy + chh - 17;
-				bx = x + 4;
-				bw = cw - 8;
-			} else if (roomy) {
+			int ip = full || mid ? 5 : 4;
+			int icon = tight ? 0 : full ? 22 : mid ? 18 : 14;
+			if (!tight) {
+				Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
+				drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, full ? 9 : mid ? 7 : 6, false);
+			}
+			int tx = tight ? x + 5 : x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
+			String name = font.width(game.name()) > tw ? casinoShortName(game) : game.name();
+			int nameY = full || mid ? cy + 6 : small ? cy + ip + icon / 2 - 4 : cy + 4;
+			Theme.text(g, font, Theme.fit(font, name, tw), tx, nameY, Theme.TEXT);
+			int bh2 = tight ? 12 : 14;
+			int by = cy + chh - bh2 - (tight ? 2 : 4), bx = x + 4, bw = cw - 8;
+			if (full) {
 				Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
-				by = cy + chh - 18;
 				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
-				bx = x + 5;
-				bw = cw - 10;
-			} else {
-				// short cards: the buttons sit beside the icon, under the name
-				by = cy + chh - 18;
-				bx = tx;
-				bw = tw;
+			} else if (mid) {
+				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), tw), tx, cy + 17, game == Games.SLOTS ? gold : Theme.TEXT_FAINT);
 			}
 			if (game == Games.BLACKJACK || game == Games.HOLDEM || game == Games.COINFLIP) {
 				// played with friends: pick them in the Play tab
 				boolean solo = game != Games.HOLDEM;
-				int fw = !solo ? bw : small ? bw - 28 - 3 : (bw - 4) / 2;
-				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, 14, UiScreen.Style.PRIMARY, true, () -> {
+				int soloW = font.width("Solo") + 10;
+				int fw = !solo ? bw : (bw - 4) / 2 >= font.width("Friends") + 10 ? (bw - 4) / 2 : bw - soloW - 3;
+				int sw = !solo ? 0 : bw - fw - 3;
+				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, bh2, UiScreen.Style.PRIMARY, true, () -> {
 					selectedGame = game;
 					playFilter = 0;
 					openTab(0);
 				});
 				if (game == Games.BLACKJACK) {
-					button(g, "casinosolo", "Solo", bx, by, small ? 28 : fw, 14, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+					button(g, "casinosolo", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
 				} else if (game == Games.COINFLIP) {
-					button(g, "casinosolo:coinflip", "Solo", bx, by, small ? 28 : fw, 14, UiScreen.Style.SECONDARY, true, () -> {
+					button(g, "casinosolo:coinflip", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> {
 						MinigamesClient.config().notePlayed(game.id());
 						dev.minigames.mc.Mc.setScreen(new CoinflipHouseScreen());
 					});
 				}
 			} else {
-				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, 14, UiScreen.Style.PRIMARY, true, () -> {
+				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, bh2, UiScreen.Style.PRIMARY, true, () -> {
 					MinigamesClient.config().notePlayed(game.id());
 					dev.minigames.mc.Mc.setScreen(game.screens().apply(null));
 				});
@@ -1225,8 +1226,6 @@ public final class MenuScreen extends UiScreen {
 			PlinkoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(14 * k)));
 		} else if (game == Games.SCRATCH) {
 			ScratchScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
-		} else if (game == Games.LOTTERY) {
-			ScratchScreen.drawLotteryIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.HILO) {
 			HiLoScreen.drawIcon(g, cx, cy, Math.max(8, Math.round(15 * k)));
 		} else if (game == Games.WHEEL) {
@@ -1530,7 +1529,6 @@ public final class MenuScreen extends UiScreen {
 		if (game == Games.PLINKO) return "PL";
 		if (game == Games.SCRATCH) return "SC";
 		if (game == Games.HILO) return "HL";
-		if (game == Games.LOTTERY) return "LO";
 		if (game == Games.WHEEL) return "PW";
 		if (game == Games.TRIO) return "TP";
 		if (game == Games.SLOTS) return "SL";

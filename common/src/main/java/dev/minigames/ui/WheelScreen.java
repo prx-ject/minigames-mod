@@ -58,6 +58,7 @@ public final class WheelScreen extends UiScreen {
 
 	/** A wedge's colour: brighter and warmer for bigger prizes. */
 	static int wedgeColor(int prize, int i) {
+		if (prize == Wheel.POT) return 0xFF8E3BD9;
 		if (prize >= 2500) return 0xFFFFC83D;
 		if (prize >= 1000) return 0xFFE5484D;
 		if (prize >= 500) return 0xFFFF8A3D;
@@ -84,7 +85,7 @@ public final class WheelScreen extends UiScreen {
 		Wheel.Spin s = wh.current();
 		if (s != null && s.landed(now) && heardSeq != s.seq()) {
 			heardSeq = s.seq();
-			if (s.prize() >= 1000) Sounds.sting(1);
+			if (s.prize() >= 1000 || s.grand()) Sounds.sting(1);
 			else Sounds.game(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.1f, 0.5f);
 		}
 
@@ -103,7 +104,7 @@ public final class WheelScreen extends UiScreen {
 			g.pose().translate(0, -r * 0.62f);
 			g.pose().rotate((float) (-Math.PI / 2));
 			g.pose().scale(labelScale, labelScale);
-			int col = wedges[i] >= 2500 ? 0xFF3A2A00 : 0xFFFFFFFF;
+			int col = wedges[i] >= 2500 ? 0xFF3A2A00 : wedges[i] == Wheel.POT ? 0xFFFFD770 : 0xFFFFFFFF;
 			g.text(font, label, -font.width(label) / 2, -4, col, wedges[i] < 2500);
 			g.pose().popMatrix();
 		}
@@ -121,6 +122,9 @@ public final class WheelScreen extends UiScreen {
 			line = wh.waiting() ? "Spinning..." : "Spin the wheel!";
 		} else if (!s.landed(now)) {
 			line = "Spinning...";
+		} else if (s.grand()) {
+			line = "JACKPOT! You won the lottery pot: " + s.prize() + " chips!";
+			color = 0xFFFFD770;
 		} else {
 			line = "You won " + s.prize() + " chips!" + (s.free() ? "" : "  (" + (s.prize() - wh.cost() >= 0 ? "+" : "") + (s.prize() - wh.cost()) + ")");
 			color = s.prize() >= 500 ? 0xFFFFD770 : Theme.TEXT;
@@ -129,6 +133,7 @@ public final class WheelScreen extends UiScreen {
 	}
 
 	static String prizeLabel(int prize) {
+		if (prize == Wheel.POT) return "POT";
 		return prize >= 1000 && prize % 1000 == 0 ? prize / 1000 + "K" : prize >= 1000 ? String.format("%.1fK", prize / 1000f) : String.valueOf(prize);
 	}
 
@@ -197,12 +202,22 @@ public final class WheelScreen extends UiScreen {
 		button(g, "paid", "Spin  ·  " + wh.cost() + " chips", x, y, w, 20, UiScreen.Style.PRIMARY, can && chips >= wh.cost(), () -> wh.spin(false));
 		y += 28;
 
+		// the lottery pot: the purple wedge wins all of it
+		Theme.text(g, font, "LOTTERY POT", x, y, Theme.TEXT_FAINT);
+		y += 11;
+		g.fill(x, y + 1, x + 6, y + 7, wedgeColor(Wheel.POT, 0));
+		String pot = wh.pot() >= 0 ? String.format("%,d", wh.pot()) : "...";
+		Theme.text(g, font, pot, x + 9, y, 0xFFFFD770);
+		String odds = "1 in " + String.format("%,d", wh.odds());
+		if (x + 9 + font.width(pot) + 8 + font.width(odds) <= x + w) Theme.text(g, font, odds, x + w - font.width(odds), y, Theme.TEXT_FAINT);
+		y += 16;
+
 		// what's on the wheel, biggest first
 		Theme.text(g, font, "PRIZES", x, y, Theme.TEXT_FAINT);
 		y += 11;
 		int[] wedges = wh.wedges();
 		java.util.TreeMap<Integer, Integer> counts = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
-		for (int p : wedges) counts.merge(p, 1, Integer::sum);
+		for (int p : wedges) if (p != Wheel.POT) counts.merge(p, 1, Integer::sum);
 		int colW = w / 2, i = 0, rows = (counts.size() + 1) / 2;
 		for (var e : counts.entrySet()) {
 			int cx = x + (i / rows) * colW, cy = y + (i % rows) * 10;
