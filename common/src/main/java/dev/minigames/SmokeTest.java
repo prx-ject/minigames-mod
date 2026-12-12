@@ -156,7 +156,14 @@ public final class SmokeTest {
 		step(() -> Mc.setScreen(new ItemPopupScreen(menu, sword(), "Steve")));
 		shot("item-popup");
 		step(() -> Mc.setScreen(menu));
-		step(() -> menu.showTab(5));
+		step(() -> {
+			MinigamesClient.state().onMessage(json("{\"t\":\"music\",\"ok\":true,\"status\":\"ready\",\"votes\":1,\"need\":2,\"limit\":3,\"listeners\":3,"
+					+ "\"now\":{\"id\":\"x\",\"title\":\"Midnight Drive\",\"artist\":\"Neon Coast\",\"dur\":214,\"by\":\"Steve\",\"state\":\"ready\",\"pos\":83000},"
+					+ "\"queue\":[{\"id\":\"a\",\"title\":\"Paper Planes\",\"artist\":\"Skyline\",\"dur\":187,\"by\":\"Alex\",\"state\":\"ready\"}]}"));
+			menu.showTab(5);
+		});
+		shot("menu-music");
+		step(() -> menu.showTab(6));
 		shot("menu-settings");
 		game(Games.TIC_TAC_TOE, "tictactoe");
 		step(() -> {

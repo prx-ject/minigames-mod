@@ -76,6 +76,12 @@ public final class MinigamesConfig {
 	 * show together. Replaces 1.17's chatInMinecraft (which was off by default); on by default.
 	 */
 	public boolean mirrorChat = true;
+	/** The shared music player: songs other players request play for everyone with this on. */
+	public boolean musicOn = true;
+	/** Music volume, 0-100 (on top of Minecraft's master volume). */
+	public int musicVolume = 50;
+	/** A "Now playing" pop-up when a new song starts. */
+	public boolean musicPopups = true;
 	/** Minecraft's chat screen starts in Minigames mode (Enter sends to the relay) instead of Server mode. */
 	public boolean chatStartMinigames = false;
 
@@ -207,6 +213,7 @@ public final class MinigamesConfig {
 	/** Puts missing or out-of-range sound and look values back to something valid. */
 	void sanitizeLook() {
 		soundVolume = Math.max(0, Math.min(100, soundVolume));
+		musicVolume = Math.max(0, Math.min(100, musicVolume));
 		if (theme == null || theme.isBlank()) theme = "midnight";
 		if (customBase == null || customBase.isBlank()) customBase = "midnight";
 		ThemePreset base = ThemePreset.byId(customBase);

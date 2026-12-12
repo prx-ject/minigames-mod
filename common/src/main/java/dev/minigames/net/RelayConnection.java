@@ -70,6 +70,15 @@ public final class RelayConnection {
 		return status;
 	}
 
+	/** The relay's address, also used for the music player's audio downloads. */
+	public synchronized String host() {
+		return host;
+	}
+
+	public synchronized int port() {
+		return port;
+	}
+
 	public String lastError() {
 		return lastError;
 	}
