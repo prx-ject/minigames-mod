@@ -408,6 +408,31 @@ end of the input box. Click it, or press **Tab** while the box is empty, to swit
 Built on Fabric's screen events, without a mixin into the chat screen, so chat mods (ChatHeads,
 ClickThrough and others) keep working.
 
+## Shared music (Music tab)
+
+One radio station for everyone with the mod. In the **Music** tab, paste a link (YouTube,
+SoundCloud and most sites yt-dlp supports) or just type a song name, and press **Request**. Songs
+play in order for everyone online, all at the same point in the song.
+
+- **Spotify links** work too: Spotify's own audio is locked, so the relay reads the song's title and
+  artist from the link and plays the same song from YouTube (or SoundCloud). Now and then that can
+  pick a different version, like a live recording.
+- **Limits:** 3 songs waiting per player, 10 minutes per song, one request every few seconds.
+- **Skipping:** the person who requested the song (and admins) skip it at once. Anyone else votes;
+  half the listeners voting skips it. Players with music off don't count.
+- **Settings > MUSIC:** turn shared music off, set its volume (on top of Minecraft's master volume),
+  and switch off the "Now playing" pop-up.
+
+**Relay side:** the relay downloads each song once with **yt-dlp**, turns it into Ogg Vorbis with
+**ffmpeg** in `music-cache/`, and serves it to the mods over plain HTTP on the relay's own port
+(`GET /music/<id>.ogg`), so no extra port is needed. On first start it downloads both tools into
+`bin/` next to `server.js` if they aren't installed (about 70 MB), and keeps yt-dlp up to date once
+a day. yt-dlp uses the relay's own Node.js for YouTube's JavaScript checks. Config (all optional):
+`"music": false` turns it off, `"musicMaxSeconds"`, `"musicPerPlayer"`, `"ytdlpPath"`, `"ffmpegPath"`
+(or the env vars `MUSIC=off`, `MUSIC_MAX_SECONDS`, `MUSIC_PER_PLAYER`, `YTDLP_PATH`, `FFMPEG_PATH`).
+YouTube sometimes asks servers in data centres to "confirm you're not a bot"; when that happens,
+YouTube requests fail and SoundCloud is still tried for song names.
+
 ## Item showcase (1.18.0)
 
 Show off an item in the Gamblin Time chat:
