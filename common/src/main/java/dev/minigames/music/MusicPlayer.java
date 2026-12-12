@@ -259,7 +259,7 @@ public final class MusicPlayer {
 			}
 			Output l = line;
 			if (l == null || cancelled) return false;
-			l.write(out, 0, o);
+			l.write(out, o);
 			return !cancelled;
 		}
 
