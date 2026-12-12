@@ -3349,9 +3349,14 @@ function musicUpdateTool() {
   runTool(music.ytdlp, ['-U'], 120_000).then(out => log(`music: ${lastLine(out)}`)).catch(e => log(`music: yt-dlp update failed: ${e.message}`));
 }
 
+const YTDLP_COOKIES = process.env.YTDLP_COOKIES || fileConfig.ytdlpCookies || path.join(__dirname, 'cookies.txt');
+
 function ytdlpBase() {
   // YouTube needs a JavaScript runtime now; this relay's own Node.js does the job
-  return ['--no-warnings', '--no-playlist', '--js-runtimes', `node:${process.execPath}`];
+  const args = ['--no-warnings', '--no-playlist', '--js-runtimes', `node:${process.execPath}`];
+  // a cookies.txt (Netscape format) next to server.js helps when YouTube asks the server to sign in
+  if (fs.existsSync(YTDLP_COOKIES)) args.push('--cookies', YTDLP_COOKIES);
+  return args;
 }
 
 // ----- finding a song -----

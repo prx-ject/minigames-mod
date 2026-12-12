@@ -431,7 +431,8 @@ a day. yt-dlp uses the relay's own Node.js for YouTube's JavaScript checks. Conf
 `"music": false` turns it off, `"musicMaxSeconds"`, `"musicPerPlayer"`, `"ytdlpPath"`, `"ffmpegPath"`
 (or the env vars `MUSIC=off`, `MUSIC_MAX_SECONDS`, `MUSIC_PER_PLAYER`, `YTDLP_PATH`, `FFMPEG_PATH`).
 YouTube sometimes asks servers in data centres to "confirm you're not a bot"; when that happens,
-YouTube requests fail and SoundCloud is still tried for song names.
+YouTube requests fail and SoundCloud is still tried for song names. A `cookies.txt` (exported from a
+browser signed in to a spare YouTube account) next to `server.js` usually fixes that.
 
 ## Item showcase (1.18.0)
 
