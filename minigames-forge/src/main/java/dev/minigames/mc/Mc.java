@@ -194,6 +194,15 @@ public final class Mc {
 		if (mc.player != null) mc.player.getInventory().selected = slot;
 	}
 
+	/** Minecraft's Master Volume slider, 0..1 (the shared music follows it). */
+	public static float masterVolume() {
+		try {
+			return Minecraft.getInstance().options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER);
+		} catch (RuntimeException e) {
+			return 1f;
+		}
+	}
+
 	public static int renderDistance() {
 		return Minecraft.getInstance().options.renderDistance().get();
 	}

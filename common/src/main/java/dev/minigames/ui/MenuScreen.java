@@ -80,7 +80,13 @@ public final class MenuScreen extends UiScreen {
 	private static final String[] FILTERS = {"All", "Board", "Cards", "Party", "Solo"};
 	/** The casino games, in the Casino tab's order. */
 	private static final MiniGame[] CASINO = {Games.BLACKJACK, Games.HOLDEM, Games.COINFLIP, Games.ROULETTE, Games.SLOTS, Games.MINES, Games.PLINKO, Games.SCRATCH, Games.HILO, Games.TRIO, Games.WHEEL};
-	private static final int SETTINGS_TAB = 5;
+	private static final int SETTINGS_TAB = 6;
+	private static final int MUSIC_TAB = 5;
+	/** The Music tab: the shared song, the request box and the queue. */
+	private boolean musicTab;
+	private EditBox musicBox;
+	private String musicDraft = "";
+	private float musicScroll, musicScrollTarget;
 	/** Screenshot check only: draw the Play and Casino tabs as if the relay were online. */
 	public static boolean previewOnline;
 
@@ -122,6 +128,15 @@ public final class MenuScreen extends UiScreen {
 		hsbLoadedFor = -1;
 		addRenderableWidget(hexBox);
 		for (EditBox box : chatPanel.init(px + 16, py + 48, pw - 32, ph - 48 - 12)) addRenderableWidget(box);
+		musicBox = new EditBox(font, 0, 0, 100, 12, Component.literal("Song request"));
+		musicBox.setMaxLength(300);
+		musicBox.setBordered(false);
+		musicBox.setTextColor(Theme.TEXT);
+		musicBox.setValue(musicDraft);
+		musicBox.setResponder(v -> musicDraft = v);
+		dev.minigames.mc.Mc.setHint(musicBox, "Paste a link or type a song name");
+		musicBox.visible = musicBox.active = false;
+		addRenderableWidget(musicBox);
 		updateWidgets();
 		if (chatTab && !settings) chatPanel.focusInput();
 		if (pendingDm != null && chatTab) {
@@ -141,6 +156,10 @@ public final class MenuScreen extends UiScreen {
 		if (hexBox == null) return;
 		if (!settings) setFocused(null);
 		chatPanel.setVisible(chatTab && !settings);
+		if (musicBox != null && !(musicTab && !settings)) {
+			musicBox.visible = musicBox.active = false;
+			musicBox.setFocused(false);
+		}
 		if (hexBox != null && !settings) {
 			hexBox.visible = hexBox.active = false;
 			hexBox.setFocused(false);
@@ -179,8 +198,12 @@ public final class MenuScreen extends UiScreen {
 			return;
 		}
 		RelayConnection.Status status = previewOnline ? RelayConnection.Status.ONLINE : MinigamesClient.connection().status();
+		if (musicBox != null) musicBox.visible = musicBox.active = false; // drawMusic shows it
 		if (chatTab) {
 			chatPanel.draw(g);
+		} else if (musicTab) {
+			if (status == RelayConnection.Status.ONLINE) drawMusic(g);
+			else drawOfflineBody(g, status, px + pw / 2);
 		} else if (scoreboard) {
 			drawScoreboard(g);
 		} else if (watch) {
@@ -195,7 +218,7 @@ public final class MenuScreen extends UiScreen {
 		String err = MinigamesClient.state().recentError();
 		if (!err.isEmpty()) {
 			int w = font.width(err) + 20;
-			int ey = chatTab ? py + 54 : py + ph - 26; // in Chat, clear of the input box
+			int ey = chatTab || musicTab ? py + 54 : py + ph - 26; // in Chat and Music, clear of the input box
 			Theme.card(g, px + (pw - w) / 2, ey, w, 18, 9, Theme.errorFill(), Theme.errorEdge());
 			Theme.textCentered(g, font, err, px + pw / 2, ey + 5, Theme.errorText());
 		}
@@ -1271,11 +1294,11 @@ public final class MenuScreen extends UiScreen {
 	// ----- header tabs -----
 
 	/** Draws the Play / Scoreboard / Settings segmented control and returns its width. */
-	private static final String[] TABS = {"Play", "Casino", "Watch", "Scores", "Chat", "Settings"};
+	private static final String[] TABS = {"Play", "Casino", "Watch", "Scores", "Chat", "Music", "Settings"};
 	private static final int CHAT_TAB = 4;
 
 	private int currentTab() {
-		return settings ? SETTINGS_TAB : chatTab ? CHAT_TAB : scoreboard ? 3 : watch ? 2 : casinoTab ? 1 : 0;
+		return settings ? SETTINGS_TAB : chatTab ? CHAT_TAB : musicTab ? MUSIC_TAB : scoreboard ? 3 : watch ? 2 : casinoTab ? 1 : 0;
 	}
 
 	private int drawTabs(Gfx g, int x, int y) {
@@ -1335,13 +1358,13 @@ public final class MenuScreen extends UiScreen {
 
 	/** Opens on the Chat tab with "/msg name " typed (from a profile card). Call before the screen is shown. */
 	public void openDm(String name) {
-		casinoTab = watch = scoreboard = false;
+		casinoTab = watch = scoreboard = musicTab = false;
 		chatTab = true;
 		tabAnim = CHAT_TAB;
 		pendingDm = name;
 	}
 
-	/** Opens a tab right away (0 Play, 1 Casino, 2 Watch, 3 Scores, 4 Chat, 5 Settings). Used by the screenshot check. */
+	/** Opens a tab right away (0 Play, 1 Casino, 2 Watch, 3 Scores, 4 Chat, 5 Music, 6 Settings). Used by the screenshot check. */
 	public void showTab(int tab) {
 		openTab(tab);
 		tabAnim = tab;
@@ -1352,7 +1375,9 @@ public final class MenuScreen extends UiScreen {
 		watch = tab == 2;
 		scoreboard = tab == 3;
 		chatTab = tab == CHAT_TAB;
+		musicTab = tab == MUSIC_TAB;
 		setSettings(tab == SETTINGS_TAB);
+		if (musicTab && MinigamesClient.connection().status() == RelayConnection.Status.ONLINE) focusMusicBox();
 		if (casinoTab) MinigamesClient.state().wallet().request();
 		if (chatTab) chatPanel.focusInput();
 		if (watch && MinigamesClient.connection().status() == RelayConnection.Status.ONLINE) MinigamesClient.state().requestGames();
@@ -1649,6 +1674,7 @@ public final class MenuScreen extends UiScreen {
 		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Gamblin Time chat play for a few seconds in the top left, so you don't need the menu open.",
 				cfg.gifsOnScreen, rx, y, rw, 1, true, () -> cfg.gifsOnScreen = !cfg.gifsOnScreen);
 		y += drawSounds(g, cfg, rx, y, rw);
+		y += drawMusicSettings(g, cfg, rx, y, rw);
 		y += drawThemes(g, cfg, rx, y, rw);
 		g.disableScissor();
 		clipSliders(settingsClipTop, settingsClipBottom);
@@ -2013,6 +2039,11 @@ public final class MenuScreen extends UiScreen {
 	public boolean keyPressed(KeyEvent event) {
 		if (editingAmount()) return super.keyPressed(event);
 		if (event.key() == InputConstants.KEY_ESCAPE && leaderboardView.close()) return true;
+		if (musicTab && !settings && musicBox != null && musicBox.isFocused()
+				&& (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
+			submitMusic();
+			return true;
+		}
 		if (chatTab && !settings) {
 			if (event.key() == InputConstants.KEY_ESCAPE && chatPanel.closePopup()) return true;
 			boolean enter = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
@@ -2032,9 +2063,244 @@ public final class MenuScreen extends UiScreen {
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (settings) settingsScrollTarget -= (float) scrollY * 20;
 		else if (chatTab) chatPanel.scrolled(toUiX(mouseX), toUiY(mouseY), scrollY);
+		else if (musicTab) musicScrollTarget -= (float) scrollY * 20;
 		else if (scoreboard) boardScrollTarget -= (float) scrollY * 20;
 		else if (watch) watchScrollTarget -= (float) scrollY * 20;
 		else playerScrollTarget -= (float) scrollY * 20;
 		return true;
+	}
+
+	// ----- MUSIC -----
+
+	private void focusMusicBox() {
+		if (musicBox == null) return;
+		musicBox.setFocused(true);
+		setFocused(musicBox);
+	}
+
+	private void submitMusic() {
+		dev.minigames.music.MusicState m = MinigamesClient.state().music();
+		String q = musicDraft.trim();
+		if (q.isEmpty() || m.requesting() || !m.ok()) return;
+		m.request(q);
+		musicDraft = "";
+		musicBox.setValue("");
+		Sounds.click();
+	}
+
+	/** The Music tab: what's playing (with skip and volume) and the request box on the left, the queue on the right. */
+	private void drawMusic(Gfx g) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		dev.minigames.music.MusicState m = MinigamesClient.state().music();
+		int top = py + 50, bottom = py + ph - 10;
+		if (!m.known() || !m.ok()) {
+			musicBox.visible = musicBox.active = false;
+			int cx = px + pw / 2, cy = py + ph / 2 - 20;
+			drawMusicArt(g, cx - 18, cy - 30, 36, false);
+			String head = !m.known() ? "The relay doesn't have the music player yet" : "The music player is starting up";
+			Theme.textCentered(g, font, head, cx, cy + 14, Theme.TEXT);
+			String sub = !m.known() ? "It arrives with the next relay update." : m.status();
+			int ly = cy + 28;
+			for (String line : Theme.wrap(font, sub, pw - 80, 3)) {
+				Theme.textCentered(g, font, line, cx, ly, Theme.TEXT_FAINT);
+				ly += 11;
+			}
+			return;
+		}
+		int leftW = Math.round(pw * 0.58f);
+		int lx = px + 16, lw = leftW - 16 - 10;
+		int divX = px + leftW;
+		g.fill(divX, py + 41, divX + 1, py + ph - 1, Theme.PANEL_EDGE);
+		int rx = divX + 10, rw = px + pw - 14 - rx;
+
+		// ----- now playing -----
+		Theme.text(g, font, "NOW PLAYING", lx, top, Theme.TEXT_FAINT);
+		if (!cfg.musicOn) {
+			String off = "Music is off for you";
+			Theme.text(g, font, off, lx + lw - font.width(off), top, Theme.AMBER);
+		} else if (m.listeners() > 0) {
+			String ls = m.listeners() + (m.listeners() == 1 ? " listener" : " listeners");
+			Theme.text(g, font, ls, lx + lw - font.width(ls), top, Theme.TEXT_FAINT);
+		}
+		int cy = top + 12, ch = 74;
+		Theme.card(g, lx, cy, lw, ch, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+		dev.minigames.music.MusicState.Track now = m.now();
+		boolean live = now != null && m.position() >= 0 && cfg.musicOn;
+		drawMusicArt(g, lx + 10, cy + 10, 40, live);
+		int tx = lx + 60, tw = lw - 70;
+		if (now == null) {
+			Theme.text(g, font, "Nothing playing", tx, cy + 14, Theme.TEXT);
+			for (int i = 0; i < 2; i++) {
+				String line = i == 0 ? "Request a song below and it" : "starts for everyone right away.";
+				Theme.text(g, font, Theme.fit(font, line, tw), tx, cy + 28 + i * 11, Theme.TEXT_FAINT);
+			}
+		} else {
+			Theme.text(g, font, Theme.fit(font, now.title(), tw), tx, cy + 11, Theme.TEXT);
+			if (!now.artist().isEmpty()) Theme.text(g, font, Theme.fit(font, now.artist(), tw), tx, cy + 23, Theme.TEXT_DIM);
+			Theme.text(g, font, Theme.fit(font, "Requested by " + now.by(), tw), tx, cy + 35, Theme.TEXT_FAINT);
+			if (font.width(now.title()) > tw && isHovered(tx, cy + 9, tw, 12)) hoverHint = now.title();
+			// progress
+			long pos = Math.max(0, m.position()) / 1000;
+			long dur = Math.max(1, now.dur());
+			int bx = lx + 10, bw = lw - 20, by = cy + 56;
+			Theme.roundRect(g, bx, by, bw, 3, 1, Theme.TRACK);
+			Theme.roundRect(g, bx, by, Math.round(bw * Math.min(1f, pos / (float) dur)), 3, 1, Theme.ACCENT);
+			String a = m.position() < 0 ? "Starting..." : dev.minigames.music.MusicState.time(Math.min(pos, dur));
+			String b = dev.minigames.music.MusicState.time(dur);
+			Theme.text(g, font, a, bx, by + 6, Theme.TEXT_FAINT);
+			Theme.text(g, font, b, bx + bw - font.width(b), by + 6, Theme.TEXT_FAINT);
+		}
+
+		// ----- skip, on/off and volume -----
+		int ry = cy + ch + 6;
+		boolean admin = MinigamesClient.state().admin().isAdmin();
+		String skipLabel;
+		if (now == null) skipLabel = "Skip";
+		else if (now.mine() || admin) skipLabel = "Skip";
+		else skipLabel = (m.voted() ? "Unvote " : "Vote skip ") + m.votes() + "/" + m.need();
+		int sw = font.width(skipLabel) + 16;
+		button(g, "music:skip", skipLabel, lx, ry, sw, 16, m.voted() ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, now != null, m::skip);
+		if (now != null && isHovered(lx, ry, sw, 16)) {
+			hoverHint = now.mine() ? "It's your song: skips straight away" : admin ? "Admins skip straight away" : "Half the listeners voting skips the song";
+		}
+		String onLabel = cfg.musicOn ? "Music on" : "Music off";
+		int ow = font.width(onLabel) + 16;
+		button(g, "music:on", onLabel, lx + sw + 4, ry, ow, 16, cfg.musicOn ? UiScreen.Style.SUCCESS : UiScreen.Style.GHOST, true, () -> {
+			cfg.musicOn = !cfg.musicOn;
+			cfg.save();
+			MinigamesClient.state().music().onSettingChanged();
+		});
+		int vx = lx + sw + 4 + ow + 10;
+		String vol = cfg.musicVolume + "%";
+		int vw = lx + lw - vx - font.width(vol) - 8;
+		if (vw >= 30) {
+			slider(g, "music:vol", vx + 3, ry + 5, vw - 6, cfg.musicVolume / 100f, null, cfg.musicOn,
+					v -> cfg.musicVolume = (int) Math.round(v * 100), cfg::save);
+			Theme.text(g, font, vol, lx + lw - font.width(vol), ry + 4, Theme.TEXT_DIM);
+		}
+
+		// ----- request box -----
+		int qy = ry + 28;
+		Theme.text(g, font, "REQUEST A SONG", lx, qy, Theme.TEXT_FAINT);
+		qy += 12;
+		int btnW = font.width("Request") + 16;
+		int boxW = lw - btnW - 4;
+		boolean focused = musicBox.isFocused();
+		float hv = hoverAnim("music:box", isHovered(lx, qy, boxW, 20) || focused);
+		Theme.card(g, lx, qy, boxW, 20, 6, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv * 0.6f),
+				focused ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv));
+		musicBox.setX(lx + 7);
+		musicBox.setY(qy + 6);
+		musicBox.setWidth(boxW - 12);
+		musicBox.setTextColor(Theme.TEXT);
+		musicBox.visible = musicBox.active = true;
+		clickable(lx, qy, boxW, 20, this::focusMusicBox);
+		boolean canAsk = !musicDraft.isBlank() && !m.requesting() && (m.mine() < m.limit() || admin);
+		button(g, "music:req", "Request", lx + boxW + 4, qy, btnW, 20, UiScreen.Style.PRIMARY, canAsk, this::submitMusic);
+		qy += 26;
+		String tip = "YouTube, SoundCloud or Spotify links, or just a song name. You can have " + m.limit()
+				+ " songs waiting, up to " + Math.max(1, m.maxSeconds() / 60) + " minutes each.";
+		for (String line : Theme.wrap(font, tip, lw, 3)) {
+			if (qy + 9 > bottom) break;
+			Theme.text(g, font, line, lx, qy, Theme.TEXT_FAINT);
+			qy += 11;
+		}
+
+		// ----- the queue -----
+		List<dev.minigames.music.MusicState.Track> queue = m.queue();
+		Theme.text(g, font, "UP NEXT" + (queue.isEmpty() ? "" : "  ·  " + queue.size()), rx, top, Theme.TEXT_FAINT);
+		int listTop = top + 12, rowH = 30;
+		if (queue.isEmpty()) {
+			Theme.textCentered(g, font, "The queue is empty", rx + rw / 2, listTop + 30, Theme.TEXT_FAINT);
+			return;
+		}
+		int contentH = queue.size() * (rowH + 4);
+		float maxScroll = Math.max(0, contentH - (bottom - listTop));
+		musicScrollTarget = Math.max(0, Math.min(maxScroll, musicScrollTarget));
+		musicScroll = Theme.approach(musicScroll, musicScrollTarget, dt, 20f);
+		g.enableScissor(rx - 2, listTop, rx + rw + 2, bottom);
+		int y = listTop - Math.round(musicScroll);
+		for (int i = 0; i < queue.size(); i++, y += rowH + 4) {
+			if (y + rowH < listTop || y > bottom) continue;
+			drawQueueRow(g, queue.get(i), i + 1, rx, y, rw, rowH, admin, listTop, bottom);
+		}
+		g.disableScissor();
+	}
+
+	private void drawQueueRow(Gfx g, dev.minigames.music.MusicState.Track t, int n, int x, int y, int w, int h, boolean admin, int clipTop, int clipBottom) {
+		boolean mine = t.mine();
+		boolean hov = isHovered(x, Math.max(y, clipTop), w, Math.min(y + h, clipBottom) - Math.max(y, clipTop));
+		float hv = hoverAnim("music:row:" + t.id(), hov);
+		Theme.card(g, x, y, w, h, 6, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), mine ? Theme.alpha(Theme.ACCENT, 0.7f) : Theme.SURFACE_EDGE);
+		String num = String.valueOf(n);
+		Theme.textCentered(g, font, num, x + 10, y + 11, Theme.TEXT_FAINT);
+		boolean removable = (mine || admin) && y >= clipTop && y + h <= clipBottom;
+		int right = x + w - 6 - (removable ? 14 : 0);
+		String side;
+		int sideColor;
+		switch (t.state()) {
+			case "finding" -> { side = "Finding"; sideColor = Theme.AMBER; }
+			case "resolved", "downloading" -> { side = "Loading"; sideColor = Theme.AMBER; }
+			default -> { side = t.dur() > 0 ? dev.minigames.music.MusicState.time(t.dur()) : ""; sideColor = Theme.TEXT_DIM; }
+		}
+		int sideW = font.width(side);
+		Theme.text(g, font, side, right - sideW, y + 5, sideColor);
+		int tx = x + 20, tw = right - sideW - 6 - tx;
+		Theme.text(g, font, Theme.fit(font, t.title(), tw), tx, y + 5, Theme.TEXT);
+		String sub = (t.artist().isEmpty() ? "" : t.artist() + "  ·  ") + (mine ? "you" : t.by());
+		Theme.text(g, font, Theme.fit(font, sub, right - tx), tx, y + 17, Theme.TEXT_FAINT);
+		if (hov && font.width(t.title()) > tw) hoverHint = t.label();
+		if (removable) {
+			int bx = x + w - 18, by = y + (h - 12) / 2;
+			float bh = hoverAnim("music:x:" + t.id(), isHovered(bx, by, 12, 12));
+			Theme.roundRect(g, bx, by, 12, 12, 6, Theme.alpha(Theme.RED, 0.15f + 0.5f * bh));
+			Theme.textCentered(g, font, "x", bx + 6, by + 2, Theme.lerp(Theme.TEXT_DIM, 0xFFFFFFFF, bh));
+			clickable(bx, by, 12, 12, () -> MinigamesClient.state().music().remove(t));
+			if (isHovered(bx, by, 12, 12)) hoverHint = mine ? "Take back your request" : "Remove (admin)";
+		}
+	}
+
+	/** A small album square: a note, or bouncing bars while a song plays. */
+	private void drawMusicArt(Gfx g, int x, int y, int s, boolean live) {
+		Theme.card(g, x, y, s, s, 8, Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f), Theme.ACCENT);
+		Theme.beginBatch();
+		if (live) {
+			int bars = 4, bw = Math.max(3, s / 9), gap = Math.max(2, s / 14);
+			int total = bars * bw + (bars - 1) * gap;
+			int bx = x + (s - total) / 2, base = y + s - s / 4;
+			double t = MinigamesClient.now() / 1000.0;
+			for (int i = 0; i < bars; i++) {
+				float v = 0.35f + 0.65f * (float) Math.abs(Math.sin(t * (2.3 + i * 0.7) + i * 1.3));
+				int bh = Math.max(3, Math.round((s / 2f) * v));
+				Theme.roundRect(g, bx + i * (bw + gap), base - bh, bw, bh, 1, 0xFFFFFFFF);
+			}
+		} else {
+			// a quaver: two heads joined by a beam
+			int u = Math.max(1, s / 12);
+			int hx1 = x + s / 2 - 4 * u, hx2 = x + s / 2 + 3 * u, hy = y + s - s / 3;
+			Theme.dot(g, hx1, hy, 2 * u, 0xFFFFFFFF);
+			Theme.dot(g, hx2, hy - u, 2 * u, 0xFFFFFFFF);
+			Theme.roundRect(g, hx1 + u, y + s / 4 + u, u, hy - (y + s / 4 + u), 0, 0xFFFFFFFF);
+			Theme.roundRect(g, hx2 + u, y + s / 4, u, hy - u - (y + s / 4), 0, 0xFFFFFFFF);
+			Theme.roundRect(g, hx1 + u, y + s / 4, hx2 - hx1 + u, 2 * u, 0, 0xFFFFFFFF);
+		}
+		Theme.endBatch(g);
+	}
+
+	/** Settings: the MUSIC section (on/off, volume and the pop-up). */
+	private int drawMusicSettings(Gfx g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0 + 6;
+		Theme.text(g, font, "MUSIC", x, y, Theme.TEXT_FAINT);
+		y += 14;
+		y += drawToggle(g, "music:play", "Play shared music", "Songs players request in the Music tab play for everyone. Off: you hear nothing.",
+				cfg.musicOn, x, y, w, 1, true, () -> {
+					cfg.musicOn = !cfg.musicOn;
+					MinigamesClient.state().music().onSettingChanged();
+				});
+		y += sliderRow(g, "musicvol", "Music volume", cfg.musicVolume == 0 ? "Muted" : cfg.musicVolume + "%", cfg.musicVolume / 100f, null, x, y, w,
+				v -> cfg.musicVolume = (int) Math.round(v * 100), cfg::save);
+		y += compactToggle(g, "music:popup", "\"Now playing\" pop-up", "A pop-up with the song's name when a new song starts.", cfg.musicPopups, x, y, w,
+				cfg.musicOn, () -> cfg.musicPopups = !cfg.musicPopups);
+		return y - y0;
 	}
 }

@@ -30,8 +30,11 @@
 // wagers), delete chat, announce, fix leaderboards, switch games off and send harmless pranks (James Mode,
 // a fake pop-up, a sound) that switch themselves off. Every admin action is kept in moderation.json.
 //
+// Music: one shared radio queue (music_request / music_skip / ...), see "shared music" below. The relay
+// also answers plain HTTP GET /music/<id>.ogg on the same port for the audio itself.
+//
 // Protocol: one JSON object per line over plain TCP.
-// No dependencies: needs only Node.js 18 or newer.
+// No dependencies: needs only Node.js 18 or newer (the music player fetches yt-dlp and ffmpeg itself).
 
 'use strict';
 
@@ -2163,6 +2166,7 @@ function handle(client, msg) {
     log(`+ ${client.name} (${client.socket.remoteAddress}) - ${players.size} online`);
     send(client, { t: 'welcome', name: client.name, ver: PROTOCOL_VERSION, gifs: !!KLIPY_KEY });
     send(client, { t: 'chat_history', messages: chatLog });
+    send(client, musicView());
     deliverPendingStaff(client);
     broadcastOnline();
     return;
@@ -2256,6 +2260,14 @@ function handle(client, msg) {
 
     case 'ping':
       send(client, { t: 'pong' });
+      break;
+
+    case 'music_state':
+    case 'music_request':
+    case 'music_skip':
+    case 'music_remove':
+    case 'music_listen':
+      handleMusic(client, msg);
       break;
 
     case 'list':
@@ -3167,6 +3179,509 @@ function handle(client, msg) {
   }
 }
 
+// ---------- shared music ----------
+// One radio station for everyone online. Players request a song by link (YouTube, SoundCloud and most
+// sites yt-dlp knows) or by name (searched on YouTube, then SoundCloud). Spotify links are read for the
+// title and artist, then the same song is found on YouTube or SoundCloud (Spotify's own audio is locked).
+// The relay downloads each song once with yt-dlp, turns it into Ogg Vorbis with ffmpeg, and serves the
+// file over plain HTTP on this same port (GET /music/<id>.ogg). Everyone gets the same start time, so the
+// mods play in step. yt-dlp and ffmpeg are downloaded into ./bin on first start if they aren't found.
+// Messages: music_state, music_request {q}, music_skip, music_remove {id}, music_listen {on} -> 'music'.
+
+const { spawn } = require('child_process');
+const https = require('https');
+const zlib = require('zlib');
+
+const MUSIC_ON = (process.env.MUSIC ?? (fileConfig.music === false ? 'off' : 'on')) !== 'off';
+const MUSIC_DIR = process.env.MUSIC_DIR || fileConfig.musicDir || path.join(__dirname, 'music-cache');
+const BIN_DIR = path.join(__dirname, 'bin');
+const MUSIC_MAX_SECONDS = parseInt(process.env.MUSIC_MAX_SECONDS || fileConfig.musicMaxSeconds || '600', 10);
+const MUSIC_PER_PLAYER = parseInt(process.env.MUSIC_PER_PLAYER || fileConfig.musicPerPlayer || '3', 10);
+const MUSIC_QUEUE_MAX = 30;
+const MUSIC_COOLDOWN_MS = parseInt(process.env.MUSIC_COOLDOWN_MS || '8000', 10);
+const MUSIC_LEAD_MS = 2500;           // a new song starts this long after it's announced, so mods can buffer
+const MUSIC_PREFETCH = 2;             // songs downloaded ahead of time
+const MUSIC_SKIP_SHARE = 0.5;         // half the listeners voting skips a song
+const MUSIC_HTTP_MAX = 64;            // audio downloads at once
+const MUSIC_RESOLVE_MS = 45_000;
+const MUSIC_DOWNLOAD_MS = 5 * 60_000;
+const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux';
+const FFMPEG_URL = 'https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-linux-x64.gz';
+
+const music = {
+  ready: false,
+  status: MUSIC_ON ? 'Setting up the music player' : 'Music is switched off on this relay',
+  ytdlp: null,
+  ffmpeg: null,
+  now: null,        // the song playing: track + startedAt
+  queue: [],        // tracks waiting: {id, q, title, artist, dur, by, src, state, file, err}
+  votes: new Set(), // lower-case names voting to skip the song playing
+  timer: null,
+  http: 0,
+};
+
+function trackView(t) {
+  return { id: t.id, title: t.title, artist: t.artist, dur: t.dur, by: t.by, src: t.src, state: t.state };
+}
+
+function musicListeners() {
+  let n = 0;
+  for (const c of players.values()) if (c.musicOn !== false) n++;
+  return n;
+}
+
+function musicSkipNeed() {
+  return Math.max(1, Math.ceil(musicListeners() * MUSIC_SKIP_SHARE));
+}
+
+function musicView() {
+  const out = {
+    t: 'music', ok: music.ready, status: music.status, queue: music.queue.map(trackView),
+    votes: music.votes.size, need: musicSkipNeed(), limit: MUSIC_PER_PLAYER, maxSeconds: MUSIC_MAX_SECONDS,
+    listeners: musicListeners(),
+  };
+  if (music.now) out.now = Object.assign(trackView(music.now), { pos: Date.now() - music.now.startedAt });
+  return out;
+}
+
+function musicBroadcast() {
+  const v = musicView();
+  for (const c of players.values()) send(c, v);
+}
+
+function musicNotice(name, text) {
+  const c = findPlayer(name);
+  if (c) send(c, { t: 'error', msg: text });
+}
+
+// ----- tools -----
+
+function runTool(cmd, args, timeoutMs, input) {
+  return new Promise((resolve, reject) => {
+    let out = '', err = '';
+    let p;
+    try {
+      p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      return reject(e);
+    }
+    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.stdout.on('data', d => { if (out.length < 8 * 1024 * 1024) out += d; });
+    p.stderr.on('data', d => { if (err.length < 64 * 1024) err += d; });
+    p.on('error', e => { clearTimeout(timer); reject(e); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) resolve(out);
+      else reject(new Error(lastLine(err) || `${path.basename(cmd)} exited with ${code}`));
+    });
+    if (input) p.stdin.end(input); else p.stdin.end();
+  });
+}
+
+function lastLine(text) {
+  const lines = String(text).split('\n').map(s => s.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1].replace(/^ERROR:\s*/, '').slice(0, 200) : '';
+}
+
+async function toolWorks(cmd, args) {
+  try { await runTool(cmd, args, 20_000); return true; } catch (_) { return false; }
+}
+
+function download(url, dest, gunzip, hops = 0) {
+  return new Promise((resolve, reject) => {
+    if (hops > 5) return reject(new Error('too many redirects'));
+    https.get(url, { headers: { 'user-agent': 'minigames-relay' } }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(download(new URL(res.headers.location, url).toString(), dest, gunzip, hops + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`download answered ${res.statusCode}`)); }
+      const tmp = dest + '.part';
+      const file = fs.createWriteStream(tmp, { mode: 0o755 });
+      const src = gunzip ? res.pipe(zlib.createGunzip()) : res;
+      src.on('error', reject);
+      src.pipe(file);
+      file.on('error', reject);
+      file.on('finish', () => {
+        try { fs.renameSync(tmp, dest); fs.chmodSync(dest, 0o755); resolve(); } catch (e) { reject(e); }
+      });
+    }).on('error', reject);
+  });
+}
+
+/** Finds a tool: the configured path, then ./bin, then the PATH; downloads it into ./bin if none works. */
+async function findTool(name, configured, versionArgs, url, gunzip) {
+  const local = path.join(BIN_DIR, name);
+  for (const c of [configured, local, name].filter(Boolean)) {
+    if (await toolWorks(c, versionArgs)) return c;
+  }
+  if (process.platform !== 'linux' || process.env.MUSIC_AUTO_INSTALL === 'off') return null;
+  log(`music: downloading ${name}`);
+  fs.mkdirSync(BIN_DIR, { recursive: true });
+  await download(url, local, gunzip);
+  return (await toolWorks(local, versionArgs)) ? local : null;
+}
+
+async function musicSetup() {
+  if (!MUSIC_ON) return;
+  try {
+    fs.mkdirSync(MUSIC_DIR, { recursive: true });
+    for (const f of fs.readdirSync(MUSIC_DIR)) fs.rmSync(path.join(MUSIC_DIR, f), { force: true });
+    music.ytdlp = await findTool('yt-dlp', process.env.YTDLP_PATH || fileConfig.ytdlpPath, ['--version'], YTDLP_URL, false);
+    if (!music.ytdlp) throw new Error("yt-dlp isn't installed and couldn't be downloaded");
+    music.ffmpeg = await findTool('ffmpeg', process.env.FFMPEG_PATH || fileConfig.ffmpegPath, ['-version'], FFMPEG_URL, true);
+    if (!music.ffmpeg) throw new Error("ffmpeg isn't installed and couldn't be downloaded");
+    music.ready = true;
+    music.status = 'ready';
+    log(`music: ready (yt-dlp ${music.ytdlp}, ffmpeg ${music.ffmpeg})`);
+    musicUpdateTool();
+    setInterval(musicUpdateTool, 24 * 3600_000).unref();
+  } catch (e) {
+    music.status = `The music player couldn't start: ${e.message}`;
+    log(`music: ${music.status}`);
+  }
+  musicBroadcast();
+}
+
+/** YouTube changes often, so the downloaded yt-dlp keeps itself up to date (once a day). */
+function musicUpdateTool() {
+  if (!music.ytdlp || path.dirname(music.ytdlp) !== BIN_DIR) return;
+  runTool(music.ytdlp, ['-U'], 120_000).then(out => log(`music: ${lastLine(out)}`)).catch(e => log(`music: yt-dlp update failed: ${e.message}`));
+}
+
+function ytdlpBase() {
+  // YouTube needs a JavaScript runtime now; this relay's own Node.js does the job
+  return ['--no-warnings', '--no-playlist', '--js-runtimes', `node:${process.execPath}`];
+}
+
+// ----- finding a song -----
+
+const SPOTIFY_RE = /^(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{10,40})/i;
+
+function htmlDecode(s) {
+  return String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+/** Title and artist of a Spotify track, read from its public page (no Spotify audio is used). */
+async function spotifyInfo(id) {
+  const page = `https://open.spotify.com/track/${id}`;
+  let title = '', artist = '';
+  try {
+    const res = await fetch(page, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; minigames-relay)', 'accept-language': 'en' } });
+    if (res.ok) {
+      const html = (await res.text()).slice(0, 600_000);
+      const meta = name => {
+        const m = html.match(new RegExp(`<meta[^>]+(?:property|name)="${name}"[^>]+content="([^"]*)"`, 'i'));
+        return m ? htmlDecode(m[1]).trim() : '';
+      };
+      title = meta('og:title');
+      // "Artist · Album · Song · 2019"
+      const desc = meta('og:description');
+      if (desc.includes('·')) artist = desc.split('·')[0].trim();
+      const tm = html.match(/<title>([^<]*)<\/title>/i);
+      const tt = tm ? htmlDecode(tm[1]) : '';
+      // "Song - song and lyrics by Artist | Spotify"
+      const by = tt.match(/^(.*?) - song(?: and lyrics)? by (.*?) \| Spotify/i);
+      if (by) { title = title || by[1].trim(); artist = artist || by[2].trim(); }
+    }
+  } catch (_) { /* fall back to oEmbed */ }
+  if (!title) {
+    const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(page)}`, { signal: AbortSignal.timeout(8000) });
+    if (res.ok) {
+      const body = await res.json();
+      title = String(body.title || '').trim();
+    }
+  }
+  if (!title) throw new Error("Couldn't read that Spotify link");
+  return { title, artist };
+}
+
+function isUrl(q) {
+  try {
+    const u = new URL(q);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch (_) {
+    return false;
+  }
+}
+
+async function ytdlpInfo(target) {
+  const out = await runTool(music.ytdlp, [...ytdlpBase(), '-J', '--playlist-items', '1', '--', target], MUSIC_RESOLVE_MS);
+  let info = JSON.parse(out);
+  if (info && info._type === 'playlist') info = Array.isArray(info.entries) ? info.entries.find(Boolean) : null;
+  if (!info) throw new Error('Nothing found');
+  return info;
+}
+
+/** Turns a request into a playable song: {title, artist, dur, src}. */
+async function musicResolve(q) {
+  let search = null, hintTitle = '', hintArtist = '';
+  const sp = q.match(SPOTIFY_RE);
+  if (sp) {
+    const s = await spotifyInfo(sp[1]);
+    hintTitle = s.title;
+    hintArtist = s.artist;
+    search = s.artist ? `${s.artist} - ${s.title}` : s.title;
+  } else if (!isUrl(q)) {
+    search = q;
+  }
+  let info = null, lastErr = null;
+  const targets = search ? [`ytsearch1:${search}`, `scsearch1:${search}`] : [q];
+  for (const target of targets) {
+    try {
+      info = await ytdlpInfo(target);
+      break;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!info) throw lastErr || new Error('Nothing found');
+  if (info.is_live || info.live_status === 'is_live') throw new Error("Live streams can't be played");
+  const dur = Math.round(Number(info.duration) || 0);
+  if (dur > MUSIC_MAX_SECONDS) throw new Error(`That song is longer than ${Math.round(MUSIC_MAX_SECONDS / 60)} minutes`);
+  const src = typeof info.webpage_url === 'string' ? info.webpage_url : (typeof info.url === 'string' ? info.url : q);
+  if (!isUrl(src)) throw new Error('Nothing playable found');
+  return {
+    title: cleanChat(String(info.track || hintTitle || info.title || 'Unknown song')).slice(0, 100),
+    artist: cleanChat(String(info.artist || info.creator || hintArtist || info.uploader || info.channel || '')).replace(/ - Topic$/, '').slice(0, 60),
+    dur,
+    src,
+  };
+}
+
+// ----- downloading -----
+
+/** Seconds of audio in an Ogg file: the last page's granule position at 44.1 kHz. */
+function oggSeconds(file) {
+  try {
+    const size = fs.statSync(file).size;
+    const len = Math.min(size, 128 * 1024);
+    const buf = Buffer.alloc(len);
+    const fd = fs.openSync(file, 'r');
+    fs.readSync(fd, buf, 0, len, size - len);
+    fs.closeSync(fd);
+    const at = buf.lastIndexOf('OggS');
+    if (at < 0 || at + 14 > len) return 0;
+    return Number(buf.readBigInt64LE(at + 6)) / 44100;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function musicDownload(t) {
+  t.state = 'downloading';
+  const tmp = path.join(MUSIC_DIR, `${t.id}.part.ogg`);
+  const file = path.join(MUSIC_DIR, `${t.id}.ogg`);
+  const dl = spawn(music.ytdlp, [...ytdlpBase(), '-f', 'bestaudio/best', '-o', '-', '--', t.src], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const ff = spawn(music.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'pipe:0', '-vn', '-map_metadata', '-1', '-ac', '2', '-ar', '44100',
+    '-c:a', 'libvorbis', '-q:a', '3', '-t', String(MUSIC_MAX_SECONDS + 5), '-f', 'ogg', tmp], { stdio: ['pipe', 'ignore', 'pipe'] });
+  t.procs = [dl, ff];
+  let err = '';
+  dl.stderr.on('data', d => { if (err.length < 32_000) err += d; });
+  ff.stderr.on('data', d => { if (err.length < 32_000) err += d; });
+  dl.stdout.pipe(ff.stdin);
+  ff.stdin.on('error', () => {});
+  dl.on('error', () => {});
+  ff.on('error', () => {});
+  const timer = setTimeout(() => { dl.kill('SIGKILL'); ff.kill('SIGKILL'); }, MUSIC_DOWNLOAD_MS);
+  ff.on('close', code => {
+    clearTimeout(timer);
+    t.procs = null;
+    if (t.dropped) { fs.rmSync(tmp, { force: true }); return; }
+    const secs = code === 0 ? oggSeconds(tmp) : 0;
+    if (secs < 1) {
+      fs.rmSync(tmp, { force: true });
+      t.state = 'failed';
+      log(`music: download failed for ${t.src}: ${lastLine(err)}`);
+      musicNotice(t.by, `Couldn't download "${t.title}"${lastLine(err) ? ': ' + lastLine(err).slice(0, 120) : ''}`);
+      music.queue = music.queue.filter(x => x !== t);
+    } else {
+      fs.renameSync(tmp, file);
+      t.file = file;
+      t.dur = Math.round(secs);
+      t.ms = Math.round(secs * 1000);
+      t.state = 'ready';
+    }
+    musicPump();
+    musicBroadcast();
+  });
+}
+
+function musicDrop(t) {
+  t.dropped = true;
+  if (t.procs) for (const p of t.procs) p.kill('SIGKILL');
+  if (t.file) {
+    const f = t.file;
+    // late downloads of a song that just ended still finish
+    setTimeout(() => fs.rmSync(f, { force: true }), 60_000).unref();
+  }
+}
+
+// ----- playing -----
+
+function musicPump() {
+  if (!music.ready) return;
+  // download the next few songs
+  let busy = 0;
+  for (const t of music.queue.slice(0, MUSIC_PREFETCH)) {
+    if (t.state === 'downloading') busy++;
+  }
+  for (const t of music.queue.slice(0, MUSIC_PREFETCH)) {
+    if (t.state === 'resolved' && busy < MUSIC_PREFETCH) { musicDownload(t); busy++; }
+  }
+  if (!music.now && music.queue.length && music.queue[0].state === 'ready') musicStart(music.queue.shift());
+}
+
+function musicStart(t) {
+  music.now = t;
+  music.votes.clear();
+  t.startedAt = Date.now() + MUSIC_LEAD_MS;
+  clearTimeout(music.timer);
+  music.timer = setTimeout(musicNext, MUSIC_LEAD_MS + t.ms + 1000);
+  log(`music: playing "${t.title}" for ${t.by}`);
+  musicPump();
+}
+
+function musicNext() {
+  clearTimeout(music.timer);
+  music.timer = null;
+  if (music.now) musicDrop(music.now);
+  music.now = null;
+  music.votes.clear();
+  musicPump();
+  musicBroadcast();
+}
+
+function musicSkipCheck() {
+  if (music.now && music.votes.size >= musicSkipNeed()) {
+    log(`music: "${music.now.title}" skipped by vote`);
+    musicNext();
+    return true;
+  }
+  return false;
+}
+
+function musicRequest(client, msg) {
+  if (!MUSIC_ON) return fail(client, 'Music is switched off on this relay');
+  if (!music.ready) return fail(client, music.status);
+  const q = cleanChat(msg.q).slice(0, 300);
+  if (!q) return;
+  if (q.startsWith('-')) return fail(client, 'Type a song name or paste a link');
+  if (activeMark('mutes', client.name)) return fail(client, "You're muted, so you can't request songs right now");
+  const now = Date.now();
+  if (client.musicAt && now - client.musicAt < MUSIC_COOLDOWN_MS) return fail(client, 'Wait a few seconds before requesting another song');
+  const mine = music.queue.filter(t => t.by.toLowerCase() === client.name.toLowerCase()).length;
+  if (mine >= MUSIC_PER_PLAYER && !client.role) return fail(client, `You already have ${MUSIC_PER_PLAYER} songs waiting`);
+  if (music.queue.length >= MUSIC_QUEUE_MAX) return fail(client, 'The queue is full, try again in a bit');
+  client.musicAt = now;
+  const t = { id: crypto.randomBytes(12).toString('hex'), q, title: q.length > 60 ? q.slice(0, 57) + '...' : q, artist: '', dur: 0, by: client.name, src: '', state: 'finding' };
+  music.queue.push(t);
+  musicBroadcast();
+  musicResolve(q).then(r => {
+    if (t.dropped) return;
+    Object.assign(t, r, { state: 'resolved' });
+    log(`music: ${client.name} requested "${t.title}" (${t.src})`);
+  }).catch(e => {
+    if (t.dropped) return;
+    music.queue = music.queue.filter(x => x !== t);
+    musicNotice(t.by, `Couldn't find "${t.title}": ${String(e.message || e).slice(0, 120)}`);
+  }).finally(() => {
+    musicPump();
+    musicBroadcast();
+  });
+}
+
+function handleMusic(client, msg) {
+  switch (msg.t) {
+    case 'music_state':
+      send(client, musicView());
+      break;
+    case 'music_request':
+      musicRequest(client, msg);
+      break;
+    case 'music_skip': {
+      if (!music.now) break;
+      // whoever asked for the song, and admins, skip straight away
+      if (client.role || music.now.by.toLowerCase() === client.name.toLowerCase()) {
+        musicNext();
+        break;
+      }
+      const me = client.name.toLowerCase();
+      if (music.votes.has(me)) music.votes.delete(me); else music.votes.add(me);
+      if (!musicSkipCheck()) musicBroadcast();
+      break;
+    }
+    case 'music_remove': {
+      const t = music.queue.find(x => x.id === msg.id);
+      if (!t) break;
+      if (!client.role && t.by.toLowerCase() !== client.name.toLowerCase()) return fail(client, 'You can only remove your own requests');
+      music.queue = music.queue.filter(x => x !== t);
+      musicDrop(t);
+      musicPump();
+      musicBroadcast();
+      break;
+    }
+    case 'music_listen': {
+      const on = msg.on !== false;
+      if (client.musicOn === on) break;
+      client.musicOn = on;
+      if (!on) music.votes.delete(client.name.toLowerCase());
+      if (!musicSkipCheck()) musicBroadcast();
+      break;
+    }
+  }
+}
+
+/** A player left: their skip vote goes, and fewer votes may now be enough. */
+function musicLeft(client) {
+  if (!client.name) return;
+  music.votes.delete(client.name.toLowerCase());
+  if (!musicSkipCheck() && (music.now || music.queue.length)) musicBroadcast();
+}
+
+// ----- serving the audio -----
+
+const MUSIC_PATH_RE = /^\/music\/([0-9a-f]{24})\.ogg(?:\?.*)?$/;
+
+/** Plain HTTP on the relay's port: GET /music/<id>.ogg for the song playing or one coming up. */
+function musicHttp(client) {
+  const socket = client.socket;
+  client.http = true;
+  clearTimeout(client.helloTimer);
+  const end = client.buf.indexOf('\r\n\r\n');
+  if (end < 0) {
+    if (client.buf.length > 8192) socket.destroy();
+    return;
+  }
+  const head = client.buf.slice(0, end).split('\r\n');
+  client.buf = '';
+  const [method, target] = head[0].split(' ');
+  const reply = (code, text) => {
+    socket.end(`HTTP/1.1 ${code} ${text}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`);
+  };
+  const m = typeof target === 'string' ? target.match(MUSIC_PATH_RE) : null;
+  if (method !== 'GET' || !m) return reply(404, 'Not found');
+  const t = [music.now, ...music.queue].find(x => x && x.id === m[1] && x.state === 'ready' && x.file);
+  if (!t || !fs.existsSync(t.file)) return reply(404, 'Not found');
+  if (music.http >= MUSIC_HTTP_MAX) return reply(503, 'Busy');
+  const size = fs.statSync(t.file).size;
+  let start = 0;
+  const range = head.find(h => /^range:/i.test(h));
+  const rm = range ? range.match(/bytes=(\d+)-/i) : null;
+  if (rm) start = Math.min(size, parseInt(rm[1], 10));
+  music.http++;
+  socket.setTimeout(60_000);
+  socket.write(`HTTP/1.1 ${start ? '206 Partial Content' : '200 OK'}\r\nContent-Type: audio/ogg\r\nContent-Length: ${size - start}\r\n`
+    + (start ? `Content-Range: bytes ${start}-${size - 1}/${size}\r\n` : '') + 'Accept-Ranges: bytes\r\nConnection: close\r\n\r\n');
+  const stream = fs.createReadStream(t.file, { start });
+  let done = false;
+  const finish = () => { if (!done) { done = true; music.http--; } };
+  stream.on('error', () => { finish(); socket.destroy(); });
+  stream.on('end', finish);
+  socket.on('close', () => { finish(); stream.destroy(); });
+  stream.pipe(socket);
+}
+
 function fail(client, text, fatal = false) {
   send(client, { t: 'error', msg: text, fatal });
   if (fatal) client.socket.end();
@@ -3183,6 +3698,7 @@ function cleanup(client) {
   }
   dropInvitesFor(client);
   rouletteLeave(client);
+  musicLeft(client);
   for (const id of [...client.watching]) stopSpectating(client, id);
   for (const id of [...client.sessions]) {
     const s = sessions.get(id);
@@ -3205,6 +3721,8 @@ const server = net.createServer(socket => {
 
   socket.on('data', chunk => {
     client.buf += chunk;
+    // plain HTTP for the music player's audio files (GET /music/<id>.ogg)
+    if (client.http || (!client.name && client.buf.startsWith('GET '))) return musicHttp(client);
     if (client.buf.length > MAX_LINE * 4) return socket.destroy();
     let nl;
     while ((nl = client.buf.indexOf('\n')) >= 0) {
@@ -3251,6 +3769,7 @@ loadBoards();
 loadChat();
 loadCasino();
 loadModeration();
+musicSetup();
 // write pending high scores before the panel stops the relay
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {

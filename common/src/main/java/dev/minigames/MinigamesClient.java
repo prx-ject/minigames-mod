@@ -46,6 +46,7 @@ public final class MinigamesClient {
 
 	public static void onStopping() {
 		JamesTime.onQuit();
+		dev.minigames.music.MusicPlayer.stop();
 		CONNECTION.stop();
 	}
 

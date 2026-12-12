@@ -83,6 +83,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final Scratch scratch = new Scratch();
 	private final HiLo hilo = new HiLo();
 	private final Wheel wheel = new Wheel();
+	private final dev.minigames.music.MusicState music = new dev.minigames.music.MusicState();
 	private final Trio trio = new Trio();
 	private final Shop shop = new Shop();
 	private final Profiles profiles = new Profiles();
@@ -188,6 +189,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public HiLo hilo() {
 		return hilo;
+	}
+
+	public dev.minigames.music.MusicState music() {
+		return music;
 	}
 
 	public Wheel wheel() {
@@ -448,6 +453,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		trio.onConnected();
 		roulette.onConnected();
 		admin.onConnected();
+		music.onConnected();
 	}
 
 	@Override
@@ -470,6 +476,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		slots.onDisconnected();
 		roulette.onDisconnected();
 		chat.onDisconnected();
+		music.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
 		}
@@ -712,6 +719,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "hilo" -> hilo.onHilo(msg);
 			case "wheel" -> wheel.onWheel(msg);
 			case "wheel_info" -> wheel.onInfo(msg);
+			case "music" -> music.onMusic(msg);
 			case "trio" -> trio.onTrio(msg);
 			case "shop" -> shop.onShop(msg);
 			case "profile" -> profiles.onProfile(msg);
