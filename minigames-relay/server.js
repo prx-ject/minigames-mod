@@ -3651,6 +3651,7 @@ const MUSIC_PATH_RE = /^\/music\/([0-9a-f]{24})\.ogg(?:\?.*)?$/;
 /** Plain HTTP on the relay's port: GET /music/<id>.ogg for the song playing or one coming up. */
 function musicHttp(client) {
   const socket = client.socket;
+  if (client.httpDone) return; // one request per connection
   client.http = true;
   clearTimeout(client.helloTimer);
   const end = client.buf.indexOf('\r\n\r\n');
@@ -3660,6 +3661,7 @@ function musicHttp(client) {
   }
   const head = client.buf.slice(0, end).split('\r\n');
   client.buf = '';
+  client.httpDone = true;
   const [method, target] = head[0].split(' ');
   const reply = (code, text) => {
     socket.end(`HTTP/1.1 ${code} ${text}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`);
