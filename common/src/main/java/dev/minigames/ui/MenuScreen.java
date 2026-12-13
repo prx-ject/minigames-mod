@@ -234,11 +234,31 @@ public final class MenuScreen extends UiScreen {
 
 	/** The hidden way into the admin panel: only there once the relay has accepted this player's admin key. */
 	private void adminPill(Gfx g, int right, int tabsRight) {
-		if (!MinigamesClient.state().admin().isAdmin()) return;
-		int w = font.width("Admin") + 12;
-		if (right - w < tabsRight + 4) return; // no room: /mgadmin still opens it
-		button(g, "admin", "Admin", right - w, py + 12, w, 16, UiScreen.Style.GHOST, true,
-				() -> dev.minigames.mc.Mc.setScreen(new AdminScreen()));
+		if (MinigamesClient.state().admin().isAdmin()) {
+			int w = font.width("Admin") + 12;
+			if (right - w >= tabsRight + 4) { // no room: /mgadmin still opens it
+				button(g, "admin", "Admin", right - w, py + 12, w, 16, UiScreen.Style.GHOST, true,
+						() -> dev.minigames.mc.Mc.setScreen(new AdminScreen()));
+				right -= w + 4;
+			}
+		}
+		schematicsPill(g, right, tabsRight);
+	}
+
+	/** Shared Litematica schematics: there when Litematica is installed or someone has shared one with us. */
+	private void schematicsPill(Gfx g, int right, int tabsRight) {
+		int n = MinigamesClient.state().schem().offers().size();
+		if (!dev.minigames.schem.LitematicaBridge.available() && n == 0) return;
+		String label = n > 0 ? "Schematics " + n : "Schematics";
+		int w = font.width(label) + 12;
+		if (right - w < tabsRight + 4) {
+			label = n > 0 ? "Sch " + n : "Sch";
+			w = font.width(label) + 12;
+			if (right - w < tabsRight + 4) return; // no room: /gtschematics still opens it
+		}
+		button(g, "schematics", label, right - w, py + 12, w, 16, n > 0 ? UiScreen.Style.PRIMARY : UiScreen.Style.GHOST, true,
+				() -> dev.minigames.mc.Mc.setScreen(new SchematicsScreen()));
+		if (isHovered(right - w, py + 12, w, 16)) hoverHint = n > 0 ? n + " shared with you" : "Share Litematica schematics";
 	}
 
 	private void drawStatus(Gfx g) {

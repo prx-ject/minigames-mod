@@ -42,6 +42,13 @@ public final class Entry implements ClientModInitializer {
 									ItemShare.showCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "message"));
 									return 1;
 								}))));
+		// "/gtschematics": opens the shared schematics screen (only does anything useful with Litematica)
+		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+				net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("gtschematics")
+						.executes(ctx -> {
+							dev.minigames.MinigamesClient.runLater(0, () -> Mc.setScreen(new dev.minigames.ui.SchematicsScreen()));
+							return 1;
+						})));
 		// "/mgadmin [login KEY | logout]": only there once this computer has an admin key (the first sign-in is typed in the Chat tab)
 		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
 			if (!adminKnown()) return; // hidden from everyone who isn't an admin
