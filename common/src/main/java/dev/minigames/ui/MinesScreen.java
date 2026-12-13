@@ -172,9 +172,7 @@ public final class MinesScreen extends UiScreen {
 	private void drawSide(Gfx g, int x, int y, int w, int bottom) {
 		Mines m = mines();
 		int chips = preview ? 1000 : wallet().chips();
-		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
-		Theme.textScaled(g, font, String.valueOf(chips), x, y + 11, 1.5f, Theme.AMBER);
-		y += 32;
+		y += chipsHeader(g, x, y, chips);
 
 		switch (m.state()) {
 			case PLAYING -> {

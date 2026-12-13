@@ -73,6 +73,12 @@ public final class GifHud {
 		Font font = mc.font;
 		int w = gw + 12, h = gh + 24;
 		int x = 8 - Math.round((1 - shown) * (w + 8)), y = 8;
+		if (cfg.experimentalUi && NoticeHud.stackRight() > 0) {
+			// with the other pop-ups: under the notices, sliding in from the right
+			int right = NoticeHud.stackRight();
+			x = right - w + Math.round((1 - shown) * (w + 8));
+			y = Math.min(NoticeHud.stackY(), Math.max(8, g.guiHeight() - 110 - h));
+		}
 		Theme.shadow(g, x, y, w, h, 8, shown);
 		Theme.card(g, x, y, w, h, 8, Theme.PANEL, Theme.PANEL_EDGE);
 		Theme.dot(g, x + 10, y + 10, 3, ChatState.nameColor(it.from()));

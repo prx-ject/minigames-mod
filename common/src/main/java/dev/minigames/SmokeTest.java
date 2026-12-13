@@ -165,6 +165,31 @@ public final class SmokeTest {
 		shot("menu-music");
 		step(() -> menu.showTab(6));
 		shot("menu-settings");
+		// the experimental layout: every view, then each Settings section
+		step(() -> {
+			MinigamesClient.config().experimentalUi = true;
+			MenuScreen.previewOnline = true;
+			Mc.setScreen(menu = new MenuScreen());
+			menu.showTab(0);
+		});
+		shot("exp-play");
+		String[] expViews = {"casino", "watch", "scores", "chat", "music", "settings"};
+		for (int i = 0; i < expViews.length; i++) {
+			int tab = i + 1;
+			step(() -> menu.showTab(tab));
+			shot("exp-" + expViews[i]);
+		}
+		for (int i = 1; i < 6; i++) {
+			int sec = i;
+			step(() -> MenuScreen.previewSection(sec));
+			shot("exp-settings-" + sec);
+		}
+		step(() -> {
+			MenuScreen.previewSection(0);
+			MenuScreen.previewOnline = false;
+			menu.showTab(0);
+		});
+		shot("exp-play-offline");
 		game(Games.TIC_TAC_TOE, "tictactoe");
 		step(() -> {
 			// how a wagered round looks: the pot above the board

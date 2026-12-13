@@ -15,9 +15,19 @@ public final class NoticeHud {
 	private NoticeHud() {
 	}
 
+	/** Where this frame's notices ended (the next free spot under them) and their right edge, for GIF pop-ups. */
+	private static int stackY = 8, stackRight = -1;
+
+	static int stackY() {
+		return stackY;
+	}
+
+	static int stackRight() {
+		return stackRight;
+	}
+
 	public static void render(Gfx g) {
 		List<MinigamesState.Notice> notices = MinigamesClient.state().notices();
-		if (notices.isEmpty()) return;
 		Minecraft mc = Minecraft.getInstance();
 		Font font = mc.font;
 		int screenW = g.guiWidth();
@@ -32,6 +42,9 @@ public final class NoticeHud {
 			y = 8;
 			right = Overlay.pinLeft() - 6;
 		}
+		stackY = y;
+		stackRight = right;
+		if (notices.isEmpty()) return;
 		int maxW = Math.min(200, right - 8);
 		if (maxW < 80) return;
 		for (int i = notices.size() - 1; i >= 0; i--) {
@@ -58,6 +71,7 @@ public final class NoticeHud {
 			float left = 1 - Theme.clamp(age / (float) LIFETIME);
 			Theme.roundRect(g, x + 8, y + h - 3, Math.round((w - 16) * left), 1, 0, Theme.alpha(n.accent(), 0.6f));
 			y += Math.round((h + 6) * shown);
+			stackY = y;
 		}
 	}
 }

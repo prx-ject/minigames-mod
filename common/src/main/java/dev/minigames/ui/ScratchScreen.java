@@ -248,9 +248,7 @@ public final class ScratchScreen extends UiScreen {
 		Scratch sc = scratch();
 		int chips = preview ? 1000 : wallet().chips();
 		int shown = Math.max(0, chips - sc.hiddenPayout());
-		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
-		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
-		y += 32;
+		y += chipsHeader(g, x, y, shown);
 
 		boolean inPlay = sc.inPlay();
 		Theme.text(g, font, "TICKET", x, y, Theme.TEXT_FAINT);

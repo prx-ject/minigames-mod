@@ -110,6 +110,12 @@ public final class MinigamesConfig {
 	public int cornerRadius = 12;
 	/** Size of the Minigames menu panel, 90..125 %. */
 	public int menuScale = 100;
+	/**
+	 * The experimental layout: four top tabs (Play, Casino, Chat, Music) with Settings behind a gear, Watch and
+	 * Scores inside Play, the casino split into tables and quick games, a music bar on every tab, settings in
+	 * sections, chips beside Back on casino games and GIFs in the pop-up corner. Off: the original layout.
+	 */
+	public boolean experimentalUi = false;
 	/** Chat: a pop-up and a sound when a message arrives while the Chat tab isn't open. */
 	public boolean chatNotifications = true;
 	/** Chat: GIFs animate (off shows their first frame). */

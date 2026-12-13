@@ -39,8 +39,12 @@ public final class ShopScreen extends UiScreen {
 		if (!preview && casinoOffline(g, "The chip shop", px, py, pw, ph)) return;
 		Shop sh = shop();
 		int chips = preview ? 1000 : MinigamesClient.state().wallet().chips();
-		String c = chips + " chips";
-		Theme.text(g, font, c, px + pw - 16 - 50 - 10 - font.width(c), py + 17, Theme.AMBER);
+		if (MinigamesClient.config().experimentalUi) {
+			chipsPill(g, px + pw - 16 - 50 - 6, py + 12, chips);
+		} else {
+			String c = chips + " chips";
+			Theme.text(g, font, c, px + pw - 16 - 50 - 10 - font.width(c), py + 17, Theme.AMBER);
+		}
 
 		// the tabs
 		int x = px + 16, y = py + 44, w = pw - 32, h = 16;

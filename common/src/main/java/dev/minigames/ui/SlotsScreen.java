@@ -290,8 +290,7 @@ public final class SlotsScreen extends UiScreen {
 		long now = MinigamesClient.now();
 		int chips = preview ? 1000 : wallet().chips();
 		int shown = Math.max(0, chips - (s != null && !settled(s, now) ? s.payout() : 0));
-		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
-		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
+		chipsHeader(g, x, y, shown); // the jackpot shares this row, so it keeps its height
 		String jl = "JACKPOT";
 		Theme.text(g, font, jl, x + w - font.width(jl), y, Theme.TEXT_FAINT);
 		String jv = sl.jackpot() >= 0 ? String.valueOf(sl.jackpot()) : "...";

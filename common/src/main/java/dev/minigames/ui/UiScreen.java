@@ -461,11 +461,30 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		return 11 + r * 2 + 10;
 	}
 
-	/** "YOUR CHIPS" and the amount, big. Returns the height it took. */
+	/**
+	 * "YOUR CHIPS" and the amount, big. Returns the height it took. In the experimental layout the chips go in a
+	 * pill beside this frame's Back button instead (the same spot on every casino game), and this takes no room.
+	 */
 	protected int chipsHeader(Gfx g, int x, int y, int shown) {
+		if (dev.minigames.MinigamesClient.config().experimentalUi && backX >= 0) {
+			chipsPill(g, backX - 6, backY, shown);
+			return 0;
+		}
 		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
 		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
 		return 32;
+	}
+
+	/** A coin and the chip count in a small pill, 16 tall, ending at right. */
+	protected void chipsPill(Gfx g, int right, int y, int shown) {
+		String n = String.valueOf(shown);
+		int w = font.width(n) + 24, x = right - w;
+		Theme.card(g, x, y, w, 16, 8, Theme.SURFACE, Theme.lerp(Theme.SURFACE_EDGE, 0xFFC9971F, 0.6f));
+		Theme.beginBatch();
+		Theme.dot(g, x + 9, y + 8, 4, 0xFFC9971F);
+		Theme.dot(g, x + 9, y + 8, 2, 0xFFFFCF5C);
+		Theme.endBatch(g);
+		Theme.text(g, font, n, x + 17, y + 4, Theme.AMBER);
 	}
 
 	/** The standard casino screen frame: panel, title, subtitle and Back. Returns {px, py, pw, ph}. */
@@ -533,7 +552,14 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		}
 	}
 
+	/** Where this screen's Back button was last drawn (-1: none yet), for {@link #chipsHeader}. */
+	private int backX = -1, backY;
+
 	protected void button(Gfx g, String key, String label, int x, int y, int w, int h, Style style, boolean enabled, Runnable action) {
+		if (key.equals("back")) {
+			backX = x;
+			backY = y;
+		}
 		boolean hovered = enabled && isHovered(x, y, w, h);
 		float hv = hoverAnim(key, hovered);
 		int fill, edge, textColor;

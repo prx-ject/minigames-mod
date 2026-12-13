@@ -69,8 +69,12 @@ public final class MenuScreen extends UiScreen {
 	private float settingsScroll, settingsScrollTarget;
 	private int settingsClipTop = Integer.MIN_VALUE, settingsClipBottom = Integer.MAX_VALUE;
 
-	// panel layout, computed in init()
-	private int px, py, pw, ph;
+	// panel layout, computed in init(); in the experimental layout ph stops above the music bar and fullPh is the whole panel
+	private int px, py, pw, ph, fullPh;
+	/** Height of the experimental layout's music bar along the bottom of the panel. */
+	private static final int MUSIC_BAR = 22;
+	/** Height of the experimental Play tab's Games | Watch | Scores row. */
+	private static final int SUBNAV = 20;
 	/** The Play tab's friends list, placed by the Play tab each frame. */
 	private int sideX, sideY, sideW, sideH;
 	/** The Casino tab. */
@@ -93,7 +97,7 @@ public final class MenuScreen extends UiScreen {
 	public MenuScreen() {
 		super(TITLE);
 		settings = !MinigamesClient.config().isConfigured();
-		tabAnim = settings ? SETTINGS_TAB : 0;
+		tabAnim = settings ? Math.max(0, tabPos(SETTINGS_TAB)) : 0;
 	}
 
 	/** The menu opened on the Chat tab (the "Open Minigames chat" key). */
@@ -101,7 +105,7 @@ public final class MenuScreen extends UiScreen {
 		MenuScreen s = new MenuScreen();
 		if (!s.settings) {
 			s.chatTab = true;
-			s.tabAnim = CHAT_TAB;
+			s.tabAnim = tabPos(CHAT_TAB);
 		}
 		return s;
 	}
@@ -118,6 +122,8 @@ public final class MenuScreen extends UiScreen {
 		ph = Math.min(310, (int) (height / s) - 24);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
+		fullPh = ph;
+		if (exp()) ph -= MUSIC_BAR;
 
 		hexBox = new EditBox(font, 0, 0, 50, 12, Component.literal("Hex color"));
 		hexBox.setMaxLength(7);
@@ -183,22 +189,39 @@ public final class MenuScreen extends UiScreen {
 
 	@Override
 	protected void drawContents(Gfx g) {
-		panel(px, py, pw, ph);
+		panel(px, py, pw, fullPh);
 		// text boxes follow a theme switch at once
 		hexBox.setTextColor(Theme.TEXT);
-		Theme.panel(g, px, py, pw, ph, 12);
+		Theme.panel(g, px, py, pw, fullPh, 12);
 
 		// header
 		Theme.textScaled(g, font, TITLE, px + 18, py + 14, 1.5f, Theme.TEXT);
 		drawStatus(g);
 		g.fill(px + 1, py + 40, px + pw - 1, py + 41, Theme.PANEL_EDGE);
 
+		boolean exp = exp();
+		// the experimental music bar, on every tab but Music (which has the full player)
+		if (exp && (settings || !musicTab)) drawMusicBar(g, px + 1, py + ph, pw - 2, fullPh - ph);
 		if (settings) {
-			drawSettings(g);
+			if (exp) {
+				drawSettingsSections(g);
+				drawHoverHint(g);
+			} else {
+				drawSettings(g);
+			}
 			return;
 		}
 		RelayConnection.Status status = previewOnline ? RelayConnection.Status.ONLINE : MinigamesClient.connection().status();
 		if (musicBox != null) musicBox.visible = musicBox.active = false; // drawMusic shows it
+		boolean playFamily = exp && !chatTab && !musicTab && !casinoTab;
+		int savedPy = py, savedPh = ph;
+		if (exp && musicTab) ph = fullPh; // no music bar under the player itself
+		if (playFamily) {
+			// Games | Watch | Scores, then the body under it
+			drawPlaySubnav(g, status);
+			py += SUBNAV;
+			ph -= SUBNAV;
+		}
 		if (chatTab) {
 			chatPanel.draw(g);
 		} else if (musicTab) {
@@ -214,6 +237,8 @@ public final class MenuScreen extends UiScreen {
 		} else {
 			drawPlayTab(g, status);
 		}
+		py = savedPy;
+		ph = savedPh;
 
 		String err = MinigamesClient.state().recentError();
 		if (!err.isEmpty()) {
@@ -223,6 +248,10 @@ public final class MenuScreen extends UiScreen {
 			Theme.textCentered(g, font, err, px + pw / 2, ey + 5, Theme.errorText());
 		}
 
+		drawHoverHint(g);
+	}
+
+	private void drawHoverHint(Gfx g) {
 		if (hoverHint != null) {
 			int w = font.width(hoverHint) + 12;
 			int hx = Math.min(mouseX + 8, width - w - 4), hy = mouseY - 18;
@@ -233,7 +262,7 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	/** The hidden way into the admin panel: only there once the relay has accepted this player's admin key. */
-	private void adminPill(Gfx g, int right, int tabsRight) {
+	private int adminPill(Gfx g, int right, int tabsRight) {
 		if (MinigamesClient.state().admin().isAdmin()) {
 			int w = font.width("Admin") + 12;
 			if (right - w >= tabsRight + 4) { // no room: /mgadmin still opens it
@@ -242,28 +271,34 @@ public final class MenuScreen extends UiScreen {
 				right -= w + 4;
 			}
 		}
+		return right;
 	}
 
 	/**
 	 * Shared Litematica schematics: a small button at the right of the FRIENDS header on the Play tab, there when
 	 * Litematica is installed or someone has shared one with us. (The header bar is full of tabs, so it lives here.)
 	 */
-	private void drawSchematicsButton(Gfx g, int left, int y, int right) {
+	private int drawSchematicsButton(Gfx g, int left, int y, int right, int h) {
 		int n = MinigamesClient.state().schem().offers().size();
-		if (!dev.minigames.schem.LitematicaBridge.available() && n == 0) return;
+		if (!dev.minigames.schem.LitematicaBridge.available() && n == 0) return right;
 		String label = n > 0 ? "Schematics " + n : "Schematics";
 		int w = font.width(label) + 10;
 		if (right - w < left) {
 			label = n > 0 ? "Sch " + n : "Sch";
 			w = font.width(label) + 10;
-			if (right - w < left) return; // no room: /gtschematics still opens it
+			if (right - w < left) return right; // no room: /gtschematics still opens it
 		}
-		button(g, "schematics", label, right - w, y, w, 12, n > 0 ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true,
+		button(g, "schematics", label, right - w, y, w, h, n > 0 ? UiScreen.Style.PRIMARY : h > 12 ? UiScreen.Style.GHOST : UiScreen.Style.SECONDARY, true,
 				() -> dev.minigames.mc.Mc.setScreen(new SchematicsScreen()));
-		if (isHovered(right - w, y, w, 12)) hoverHint = n > 0 ? n + " shared with you" : "Share Litematica schematics";
+		if (isHovered(right - w, y, w, h)) hoverHint = n > 0 ? n + " shared with you" : "Share Litematica schematics";
+		return right - w - 4;
 	}
 
 	private void drawStatus(Gfx g) {
+		if (exp()) {
+			drawHeaderExp(g);
+			return;
+		}
 		RelayConnection.Status status = MinigamesClient.connection().status();
 		String label;
 		int color;
@@ -319,6 +354,74 @@ public final class MenuScreen extends UiScreen {
 		Theme.text(g, font, label, sx + 17, py + 16, Theme.TEXT_DIM);
 	}
 
+	/**
+	 * The experimental header: four tabs, then (from the right) the Settings gear, a status dot (hover for the
+	 * details), Schematics and Admin.
+	 */
+	private void drawHeaderExp(Gfx g) {
+		int tabsX = px + 18 + Math.round(font.width(TITLE) * 1.5f) + 8;
+		int tabsRight = tabsX + drawTabs(g, tabsX, py + 12);
+		int right = px + pw - 12;
+
+		// the gear: opens Settings, or goes back to where you were
+		int gx = right - 16, gy = py + 12;
+		button(g, "gear", "", gx, gy, 16, 16, settings ? UiScreen.Style.PRIMARY : UiScreen.Style.GHOST, true,
+				() -> openTab(settings ? 0 : SETTINGS_TAB));
+		drawGear(g, gx + 8, gy + 8, settings ? Theme.ON_ACCENT : Theme.TEXT_DIM);
+		if (isHovered(gx, gy, 16, 16)) hoverHint = settings ? "Close settings" : "Settings";
+		right = gx - 4;
+
+		// connection: just a dot
+		RelayConnection.Status status = MinigamesClient.connection().status();
+		String label;
+		int color;
+		switch (status) {
+			case ONLINE -> {
+				int n = MinigamesClient.state().online().size();
+				label = "Online" + (n > 0 ? "  ·  " + n + (n == 1 ? " friend" : " friends") : "");
+				color = Theme.GREEN;
+			}
+			case CONNECTING -> {
+				label = "Connecting";
+				color = Theme.AMBER;
+			}
+			case OFFLINE -> {
+				label = "Offline";
+				color = Theme.RED;
+			}
+			default -> {
+				label = "Not set up";
+				color = Theme.TEXT_FAINT;
+			}
+		}
+		int sx = right - 16;
+		if (sx >= tabsRight + 4) {
+			Theme.card(g, sx, gy, 16, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+			float pulse = status == RelayConnection.Status.CONNECTING ? 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 180.0) : 1f;
+			Theme.dot(g, sx + 8, gy + 8, 3, Theme.lerp(Theme.SURFACE, color, 0.35f + 0.65f * pulse));
+			if (isHovered(sx, gy, 16, 16)) hoverHint = label;
+			right = sx - 4;
+		}
+		right = drawSchematicsButton(g, tabsRight + 4, gy, right, 16);
+		adminPill(g, right, tabsRight);
+	}
+
+	/** A small cog: a ring with eight teeth. */
+	private static void drawGear(Gfx g, int cx, int cy, int color) {
+		Theme.beginBatch();
+		Theme.dot(g, cx, cy, 4, color);
+		Theme.roundRect(g, cx - 1, cy - 6, 2, 2, 0, color);
+		Theme.roundRect(g, cx - 1, cy + 4, 2, 2, 0, color);
+		Theme.roundRect(g, cx - 6, cy - 1, 2, 2, 0, color);
+		Theme.roundRect(g, cx + 4, cy - 1, 2, 2, 0, color);
+		Theme.roundRect(g, cx - 5, cy - 5, 2, 2, 0, color);
+		Theme.roundRect(g, cx + 3, cy - 5, 2, 2, 0, color);
+		Theme.roundRect(g, cx - 5, cy + 3, 2, 2, 0, color);
+		Theme.roundRect(g, cx + 3, cy + 3, 2, 2, 0, color);
+		Theme.endBatch(g);
+		Theme.dot(g, cx, cy, 2, Theme.PANEL);
+	}
+
 	// ----- online view -----
 
 	private void drawPlayers(Gfx g) {
@@ -327,7 +430,7 @@ public final class MenuScreen extends UiScreen {
 		int cw = sideW;
 		int ch = sideH;
 		Theme.text(g, font, "FRIENDS", cx, cy, Theme.TEXT_FAINT);
-		drawSchematicsButton(g, cx + font.width("FRIENDS") + 6, cy - 2, cx + cw);
+		if (!exp()) drawSchematicsButton(g, cx + font.width("FRIENDS") + 6, cy - 2, cx + cw, 12); // the experimental header has room for it
 
 		List<MinigamesState.Player> players = state.online();
 		picked.removeIf(n -> players.stream().noneMatch(p -> p.name().equalsIgnoreCase(n)));
@@ -640,6 +743,48 @@ public final class MenuScreen extends UiScreen {
 				|| g == Games.HILO || g == Games.WHEEL || g == Games.TRIO;
 	}
 
+	/** The Play tab's category chips (All, Board, Cards...), from x as far as fits before right. */
+	private void drawFilterChips(Gfx g, int x, int y, int right) {
+		int cx = x;
+		for (int i = 0; i < FILTERS.length; i++) {
+			int fw = font.width(FILTERS[i]) + 12;
+			if (cx + fw > right) break;
+			boolean on = playFilter == i;
+			float hv = hoverAnim("filter:" + i, isHovered(cx, y, fw, 14));
+			int fill = on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f) : Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv);
+			int edge = on ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
+			Theme.bevel(g, cx, y, fw, 14, 3, fill, edge);
+			Theme.textCentered(g, font, FILTERS[i], cx + fw / 2, y + 3, on ? Theme.TEXT : Theme.TEXT_DIM);
+			final int f = i;
+			clickable(cx, y, fw, 14, () -> playFilter = f);
+			cx += fw + 4;
+		}
+	}
+
+	/** Experimental Play tab: "Games | Watch | Scores" across the top, with the category chips beside it on Games. */
+	private void drawPlaySubnav(Gfx g, RelayConnection.Status status) {
+		String[] labels = {"Games", "Watch", "Scores"};
+		int[] views = {0, 2, 3};
+		int cur = watch ? 1 : scoreboard ? 2 : 0;
+		int x = px + 16, y = py + 47, h = 14;
+		int total = 0;
+		int[] w = new int[labels.length];
+		for (int i = 0; i < labels.length; i++) total += w[i] = font.width(labels[i]) + 14;
+		Theme.card(g, x, y, total + 4, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
+		int sx = x + 2;
+		for (int i = 0; i < labels.length; i++) {
+			boolean on = cur == i;
+			float hv = hoverAnim("subnav:" + i, isHovered(sx, y, w[i], h));
+			if (on) Theme.roundRect(g, sx, y + 2, w[i], h - 4, (h - 4) / 2, Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv));
+			else if (hv > 0.01f) Theme.roundRect(g, sx, y + 2, w[i], h - 4, (h - 4) / 2, Theme.alpha(Theme.SURFACE_HOVER, hv));
+			Theme.textCentered(g, font, labels[i], sx + w[i] / 2, y + 3, on ? Theme.ON_ACCENT : Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv));
+			final int view = views[i];
+			clickable(sx, y, w[i], h, () -> openTab(view));
+			sx += w[i];
+		}
+		if (cur == 0) drawFilterChips(g, x + total + 14, y, px + pw - 16);
+	}
+
 	/** The Play tab: categories, recently played and the game grid on the left; invites and friends on the right. */
 	private void drawPlayTab(Gfx g, RelayConnection.Status status) {
 		MinigamesState state = MinigamesClient.state();
@@ -652,21 +797,10 @@ public final class MenuScreen extends UiScreen {
 
 		// ----- left: the games -----
 		int y = top;
-		int cx = lx;
-		for (int i = 0; i < FILTERS.length; i++) {
-			int fw = font.width(FILTERS[i]) + 12;
-			if (cx + fw > lx + lw) break;
-			boolean on = playFilter == i;
-			float hv = hoverAnim("filter:" + i, isHovered(cx, y, fw, 14));
-			int fill = on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f) : Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv);
-			int edge = on ? Theme.ACCENT : Theme.lerp(Theme.SURFACE_EDGE, Theme.EDGE_HOVER, hv);
-			Theme.bevel(g, cx, y, fw, 14, 3, fill, edge);
-			Theme.textCentered(g, font, FILTERS[i], cx + fw / 2, y + 3, on ? Theme.TEXT : Theme.TEXT_DIM);
-			final int f = i;
-			clickable(cx, y, fw, 14, () -> playFilter = f);
-			cx += fw + 4;
+		if (!exp()) { // the experimental layout has them in the row above
+			drawFilterChips(g, lx, y, lx + lw);
+			y += 20;
 		}
-		y += 20;
 
 		List<MiniGame> games = new ArrayList<>();
 		for (MiniGame game : Games.all()) {
@@ -944,59 +1078,12 @@ public final class MenuScreen extends UiScreen {
 		int y = top + bh + 8;
 		int cw = (lw - gap * (cols - 1)) / cols;
 		int chh = Math.max(26, Math.min(62, (bottom - y - gap * (rowsN - 1)) / rowsN));
-		// card layouts, tallest first; each one keeps its lines from touching:
-		// full: icon, name, who plays, a blurb, then the buttons across the bottom
-		// mid: icon, name and blurb beside it, then the buttons across the bottom
-		// small: a little icon and the name on top, the buttons across the bottom
-		// tight: just the name on top and short buttons under it
-		boolean full = chh >= 56, mid = !full && chh >= 44, small = !full && !mid && chh >= 37, tight = chh < 37;
-		for (int i = 0; i < CASINO.length; i++) {
-			MiniGame game = CASINO[i];
-			int x = lx + (i % cols) * (cw + gap), cy = y + (i / cols) * (chh + gap);
-			float hv = hoverAnim("casino:" + game.id(), isHovered(x, cy, cw, chh));
-			Theme.card(g, x, cy, cw, chh, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.5f * hv));
-			int ip = full || mid ? 5 : 4;
-			int icon = tight ? 0 : full ? 22 : mid ? 18 : 14;
-			if (!tight) {
-				Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
-				drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, full ? 9 : mid ? 7 : 6, false);
-			}
-			int tx = tight ? x + 5 : x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
-			String name = font.width(game.name()) > tw ? casinoShortName(game) : game.name();
-			int nameY = full || mid ? cy + 6 : small ? cy + ip + icon / 2 - 4 : cy + 4;
-			Theme.text(g, font, Theme.fit(font, name, tw), tx, nameY, Theme.TEXT);
-			int bh2 = tight ? 12 : 14;
-			int by = cy + chh - bh2 - (tight ? 2 : 4), bx = x + 4, bw = cw - 8;
-			if (full) {
-				Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
-				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
-			} else if (mid) {
-				Theme.text(g, font, Theme.fit(font, casinoBlurb(game), tw), tx, cy + 17, game == Games.SLOTS ? gold : Theme.TEXT_FAINT);
-			}
-			if (game == Games.BLACKJACK || game == Games.HOLDEM || game == Games.COINFLIP) {
-				// played with friends: pick them in the Play tab
-				boolean solo = game != Games.HOLDEM;
-				int soloW = font.width("Solo") + 10;
-				int fw = !solo ? bw : (bw - 4) / 2 >= font.width("Friends") + 10 ? (bw - 4) / 2 : bw - soloW - 3;
-				int sw = !solo ? 0 : bw - fw - 3;
-				button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, bh2, UiScreen.Style.PRIMARY, true, () -> {
-					selectedGame = game;
-					playFilter = 0;
-					openTab(0);
-				});
-				if (game == Games.BLACKJACK) {
-					button(g, "casinosolo", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
-				} else if (game == Games.COINFLIP) {
-					button(g, "casinosolo:coinflip", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> {
-						MinigamesClient.config().notePlayed(game.id());
-						dev.minigames.mc.Mc.setScreen(new CoinflipHouseScreen());
-					});
-				}
-			} else {
-				button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, bh2, UiScreen.Style.PRIMARY, true, () -> {
-					MinigamesClient.config().notePlayed(game.id());
-					dev.minigames.mc.Mc.setScreen(game.screens().apply(null));
-				});
+		if (exp()) {
+			drawCasinoSections(g, lx, top + bh + 8, lw, bottom, gap);
+		} else {
+			for (int i = 0; i < CASINO.length; i++) {
+				int x = lx + (i % cols) * (cw + gap), cy = y + (i / cols) * (chh + gap);
+				drawCasinoCard(g, CASINO[i], x, cy, cw, chh);
 			}
 		}
 
@@ -1033,6 +1120,84 @@ public final class MenuScreen extends UiScreen {
 			String you = "#" + b.youRank() + "  ·  " + b.youScore();
 			Theme.text(g, font, "You", rx + 2, ty + 5, Theme.TEXT_DIM);
 			Theme.text(g, font, you, rx + rw - 2 - font.width(you), ty + 5, Theme.TEXT_DIM);
+		}
+	}
+
+	/** The experimental Casino: TABLES (cards with room for a blurb) over QUICK GAMES (smaller cards). */
+	private static final MiniGame[] CASINO_TABLES = {Games.BLACKJACK, Games.HOLDEM, Games.ROULETTE, Games.TRIO};
+	private static final MiniGame[] CASINO_QUICK = {Games.COINFLIP, Games.SLOTS, Games.PLINKO, Games.MINES, Games.SCRATCH, Games.HILO, Games.WHEEL};
+
+	private void drawCasinoSections(Gfx g, int x, int y, int w, int bottom, int gap) {
+		int tCols = (w - gap * 3) / 4 >= 66 ? 4 : 2, tRows = CASINO_TABLES.length / tCols;
+		int qCols = Math.max(3, Math.min(4, (w + gap) / (70 + gap))), qRows = (CASINO_QUICK.length + qCols - 1) / qCols;
+		int avail = bottom - y - 12 - 8 - 12 - gap * (tRows - 1) - gap * (qRows - 1);
+		// the quick games get just enough for their buttons, the tables the rest (up to a full card)
+		int qh = Math.max(26, Math.min(44, avail / 2 / qRows));
+		int th = Math.max(26, Math.min(62, (avail - qh * qRows) / tRows));
+		Theme.text(g, font, "TABLES", x, y, Theme.TEXT_FAINT);
+		y += 12;
+		int tw = (w - gap * (tCols - 1)) / tCols;
+		for (int i = 0; i < CASINO_TABLES.length; i++) {
+			drawCasinoCard(g, CASINO_TABLES[i], x + (i % tCols) * (tw + gap), y + (i / tCols) * (th + gap), tw, th);
+		}
+		y += tRows * (th + gap) - gap + 8;
+		Theme.text(g, font, "QUICK GAMES", x, y, Theme.TEXT_FAINT);
+		y += 12;
+		int qw = (w - gap * (qCols - 1)) / qCols;
+		for (int i = 0; i < CASINO_QUICK.length; i++) {
+			drawCasinoCard(g, CASINO_QUICK[i], x + (i % qCols) * (qw + gap), y + (i / qCols) * (qh + gap), qw, qh);
+		}
+	}
+
+	/** One casino game card; its layout (full, mid, small or tight) comes from how tall it is. */
+	private void drawCasinoCard(Gfx g, MiniGame game, int x, int cy, int cw, int chh) {
+		final int gold = 0xFFFFD770;
+		MinigamesState state = MinigamesClient.state();
+		boolean full = chh >= 56, mid = !full && chh >= 44, small = !full && !mid && chh >= 37, tight = chh < 37;
+		float hv = hoverAnim("casino:" + game.id(), isHovered(x, cy, cw, chh));
+		Theme.card(g, x, cy, cw, chh, 4, Theme.lerp(Theme.SURFACE, Theme.SURFACE_HOVER, hv), Theme.lerp(Theme.SURFACE_EDGE, game.accent(), 0.25f + 0.5f * hv));
+		int ip = full || mid ? 5 : 4;
+		int icon = tight ? 0 : full ? 22 : mid ? 18 : 14;
+		if (!tight) {
+			Theme.slot(g, x + ip, cy + ip, icon, icon, Theme.lerp(Theme.PANEL, game.accent(), 0.25f), Theme.SURFACE_EDGE);
+			drawGameIcon(g, game, x + ip + icon / 2, cy + ip + icon / 2, full ? 9 : mid ? 7 : 6, false);
+		}
+		int tx = tight ? x + 5 : x + ip + icon + (small ? 4 : 6), tw = x + cw - ip - tx;
+		String name = font.width(game.name()) > tw ? casinoShortName(game) : game.name();
+		int nameY = full || mid ? cy + 6 : small ? cy + ip + icon / 2 - 4 : cy + 4;
+		Theme.text(g, font, Theme.fit(font, name, tw), tx, nameY, Theme.TEXT);
+		int bh2 = tight ? 12 : 14;
+		int by = cy + chh - bh2 - (tight ? 2 : 4), bx = x + 4, bw = cw - 8;
+		if (full) {
+			Theme.text(g, font, Theme.fit(font, casinoPlayers(game), tw), tx, cy + 17, Theme.TEXT_FAINT);
+			Theme.text(g, font, Theme.fit(font, casinoBlurb(game), cw - 10), x + 5, by - 11, game == Games.SLOTS ? gold : Theme.TEXT_DIM);
+		} else if (mid) {
+			Theme.text(g, font, Theme.fit(font, casinoBlurb(game), tw), tx, cy + 17, game == Games.SLOTS ? gold : Theme.TEXT_FAINT);
+		}
+		if (game == Games.BLACKJACK || game == Games.HOLDEM || game == Games.COINFLIP) {
+			// played with friends: pick them in the Play tab
+			boolean solo = game != Games.HOLDEM;
+			int soloW = font.width("Solo") + 10;
+			int fw = !solo ? bw : (bw - 4) / 2 >= font.width("Friends") + 10 ? (bw - 4) / 2 : bw - soloW - 3;
+			int sw = !solo ? 0 : bw - fw - 3;
+			button(g, "casinofriends:" + game.id(), "Friends", bx + bw - fw, by, fw, bh2, UiScreen.Style.PRIMARY, true, () -> {
+				selectedGame = game;
+				playFilter = 0;
+				openTab(0);
+			});
+			if (game == Games.BLACKJACK) {
+				button(g, "casinosolo", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> state.startVsAi(Games.BLACKJACK, aiLevel));
+			} else if (game == Games.COINFLIP) {
+				button(g, "casinosolo:coinflip", "Solo", bx, by, sw, bh2, UiScreen.Style.SECONDARY, true, () -> {
+					MinigamesClient.config().notePlayed(game.id());
+					dev.minigames.mc.Mc.setScreen(new CoinflipHouseScreen());
+				});
+			}
+		} else {
+			button(g, "casinoplay:" + game.id(), "Play", bx, by, bw, bh2, UiScreen.Style.PRIMARY, true, () -> {
+				MinigamesClient.config().notePlayed(game.id());
+				dev.minigames.mc.Mc.setScreen(game.screens().apply(null));
+			});
 		}
 	}
 
@@ -1324,22 +1489,46 @@ public final class MenuScreen extends UiScreen {
 		return settings ? SETTINGS_TAB : chatTab ? CHAT_TAB : musicTab ? MUSIC_TAB : scoreboard ? 3 : watch ? 2 : casinoTab ? 1 : 0;
 	}
 
+	/** The experimental layout's top tabs, and which of the seven views each one opens. */
+	private static final String[] EXP_TABS = {"Play", "Casino", "Chat", "Music"};
+	private static final int[] EXP_TAB_IDS = {0, 1, CHAT_TAB, MUSIC_TAB};
+
+	private static boolean exp() {
+		return MinigamesClient.config().experimentalUi;
+	}
+
+	/** Where a view sits in the top tab bar (-1: Settings in the experimental layout, which has the gear instead). */
+	private static int tabPos(int tab) {
+		if (!exp()) return tab;
+		return switch (tab) {
+			case 1 -> 1;
+			case CHAT_TAB -> 2;
+			case MUSIC_TAB -> 3;
+			case SETTINGS_TAB -> -1;
+			default -> 0; // Play, Watch and Scores all live in Play
+		};
+	}
+
 	private int drawTabs(Gfx g, int x, int y) {
+		boolean exp = exp();
+		String[] TABS = exp ? EXP_TABS : MenuScreen.TABS;
 		int h = 16;
 		int[] w = new int[TABS.length], sx = new int[TABS.length];
 		int total = 4;
 		// tighten the tabs when the panel is narrow: leave room for a short status pill on the right
 		int textSum = 0;
 		for (String s : TABS) textSum += font.width(s);
-		int room = px + pw - 6 - 30 - x; // at least a dot-only status pill on the right
+		// at least a dot-only status pill on the right (and the gear, Admin and Schematics in the experimental layout)
+		int room = px + pw - 6 - (exp ? 150 : 30) - x;
 		int pad = Math.max(6, Math.min(16, (room - 4 - textSum) / TABS.length));
 		for (int i = 0; i < TABS.length; i++) {
 			w[i] = font.width(TABS[i]) + pad;
 			sx[i] = x + 2 + (total - 4);
 			total += w[i];
 		}
-		int open = currentTab();
-		tabAnim = Theme.approach(tabAnim, open, dt, 16f);
+		int open = tabPos(currentTab());
+		tabAnim = Math.max(0, Math.min(TABS.length - 1, tabAnim));
+		if (open >= 0) tabAnim = Theme.approach(tabAnim, open, dt, 16f);
 
 		Theme.card(g, x, y, total, h, h / 2, Theme.SURFACE, Theme.SURFACE_EDGE);
 		float[] hv = new float[TABS.length];
@@ -1355,18 +1544,21 @@ public final class MenuScreen extends UiScreen {
 		float t = tabAnim - a;
 		float pillX = sx[a] + (sx[b] - sx[a]) * t;
 		float pillW = w[a] + (w[b] - w[a]) * t;
-		int pillColor = Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv[open]);
-		Theme.roundRect(g, Math.round(pillX), y + 2, Math.round(pillW), h - 4, (h - 4) / 2, pillColor);
+		if (open >= 0) {
+			int pillColor = Theme.lerp(Theme.ACCENT, Theme.ACCENT_HOVER, hv[open]);
+			Theme.roundRect(g, Math.round(pillX), y + 2, Math.round(pillW), h - 4, (h - 4) / 2, pillColor);
+		}
 
 		for (int i = 0; i < TABS.length; i++) {
-			float near = Theme.clamp(1 - Math.abs(tabAnim - i));
+			float near = open < 0 ? 0 : Theme.clamp(1 - Math.abs(tabAnim - i));
 			int c = Theme.lerp(Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv[i]), Theme.ON_ACCENT, near);
 			Theme.textCentered(g, font, TABS[i], sx[i] + w[i] / 2, y + 4, c);
-			final int tab = i;
+			final int tab = exp ? EXP_TAB_IDS[i] : i;
 			clickable(sx[i], y, w[i], h, () -> openTab(tab));
 		}
 		// unread chat messages: a small badge on the Chat tab
 		int unread = MinigamesClient.state().chat().unread();
+		int CHAT_TAB = tabPos(MenuScreen.CHAT_TAB);
 		if (unread > 0 && open != CHAT_TAB) {
 			String n = unread > 99 ? "99+" : String.valueOf(unread);
 			int bw = Math.max(9, font.width(n) + 5);
@@ -1383,14 +1575,14 @@ public final class MenuScreen extends UiScreen {
 	public void openDm(String name) {
 		casinoTab = watch = scoreboard = musicTab = false;
 		chatTab = true;
-		tabAnim = CHAT_TAB;
+		tabAnim = tabPos(CHAT_TAB);
 		pendingDm = name;
 	}
 
 	/** Opens a tab right away (0 Play, 1 Casino, 2 Watch, 3 Scores, 4 Chat, 5 Music, 6 Settings). Used by the screenshot check. */
 	public void showTab(int tab) {
 		openTab(tab);
-		tabAnim = tab;
+		if (tabPos(tab) >= 0) tabAnim = tabPos(tab);
 	}
 
 	private void openTab(int tab) {
@@ -1604,35 +1796,8 @@ public final class MenuScreen extends UiScreen {
 
 		// updates
 		int uy = py + 66;
-		uy += drawToggle(g, "updates", "Check for updates at launch", "Looks for new versions on GitHub and asks before installing one.",
-				cfg.checkUpdates, fx, uy, fw, 1, true, () -> cfg.checkUpdates = !cfg.checkUpdates);
-		String st = "v" + Updater.currentVersion() + " (" + dev.minigames.mc.Mc.BUILD + "): " + Updater.status();
-		// one button: Restart now once downloaded, Update while one is available, otherwise Check now
-		Updater.Phase phase = Updater.phase();
-		String bl;
-		UiScreen.Style bs;
-		Runnable act;
-		if (phase == Updater.Phase.READY) {
-			bl = Updater.canRelaunch() ? "Restart now" : "Close to update";
-			bs = UiScreen.Style.SUCCESS;
-			act = Updater::restartNow;
-		} else if (phase != Updater.Phase.NONE) {
-			bl = "Update";
-			bs = UiScreen.Style.PRIMARY;
-			act = () -> dev.minigames.mc.Mc.setScreen(new UpdatePromptScreen(this));
-		} else {
-			bl = "Check now";
-			bs = UiScreen.Style.SECONDARY;
-			act = Updater::checkNow;
-		}
-		int cbw = font.width(bl) + 12;
-		Theme.text(g, font, Theme.fit(font, st, fw - cbw - 6), fx, uy + 3, Theme.TEXT_FAINT);
-		if (font.width(st) > fw - cbw - 6 && isHovered(fx, uy, fw - cbw - 6, 14)) hoverHint = st;
-		button(g, "checknow", bl, fx + fw - cbw, uy, cbw, 14, bs, true, act);
-		if (phase == Updater.Phase.READY && isHovered(fx + fw - cbw, uy, cbw, 14)) {
-			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
-		}
-		uy += 20;
+		uy += drawUpdatesBlock(g, cfg, fx, uy, fw);
+		uy += drawExperimentalToggle(g, cfg, fx, uy, fw);
 		// the James Modes go here when they fit, otherwise at the top of the right column
 		boolean jamesLeft = uy + 66 <= py + ph - 8;
 		if (jamesLeft) drawJamesToggles(g, cfg, fx, uy, fw);
@@ -1652,50 +1817,8 @@ public final class MenuScreen extends UiScreen {
 		g.enableScissor(rx - 6, top - 4, rx + rw + 6, bottom);
 		int y = top - Math.round(settingsScroll);
 		if (!jamesLeft) y += drawJamesToggles(g, cfg, rx, y, rw);
-		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
-				cfg.moveWhilePlaying, rx, y, rw, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
-		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
-				cfg.attackOutside, rx, y, rw, 1, true, () -> cfg.attackOutside = !cfg.attackOutside);
-		y += drawToggle(g, "clear", "See the world clearly", "A lighter backdrop behind game screens.",
-				cfg.clearBackdrop, rx, y, rw, 1, true, () -> cfg.clearBackdrop = !cfg.clearBackdrop);
-		y += drawToggle(g, "pin", "Pin the game over the world", "Esc leaves a small live view; " + MinigamesClient.focusKeyName() + " opens it.",
-				cfg.pinnedOverlay, rx, y, rw, 1, true, () -> cfg.pinnedOverlay = !cfg.pinnedOverlay);
-		y += drawToggle(g, "automin", "Minimize after my move", "Off: the board stays open until you press " + MinigamesClient.focusKeyName() + " or Esc.",
-				cfg.autoMinimize, rx, y, rw, 1, cfg.pinnedOverlay, () -> cfg.autoMinimize = !cfg.autoMinimize);
-		// where and how big the pinned view is
-		int half = (rw - 4) / 2;
-		String corner = Overlay.CORNERS[Math.floorMod(cfg.pinCorner, Overlay.CORNERS.length)];
-		String size = Overlay.SIZES[Math.floorMod(cfg.pinSize, Overlay.SIZES.length)];
-		boolean pinRowShown = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
-		button(g, "pincorner", Theme.fit(font, corner, half - 10), rx, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
-			cfg.pinCorner = Math.floorMod(cfg.pinCorner + 1, Overlay.CORNERS.length);
-			cfg.save();
-		});
-		button(g, "pinsize", Theme.fit(font, size, half - 10), rx + rw - half, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
-			cfg.pinSize = Math.floorMod(cfg.pinSize + 1, Overlay.SIZES.length);
-			cfg.save();
-		});
-		y += 22;
-		if (dev.minigames.TweakerooCompat.PRESENT) {
-			y += drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
-					cfg.tweakerooCompat, rx, y, rw, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
-		}
-
-		y += 6;
-		Theme.text(g, font, "CHAT", rx, y, Theme.TEXT_FAINT);
-		y += 14;
-		y += drawToggle(g, "chatmc", "Mirror Gamblin Time chat into Minecraft chat",
-				"Gamblin Time messages also show in Minecraft's chat as [GT] Name: text, so both chats show together.",
-				cfg.mirrorChat, rx, y, rw, 1, true, () -> cfg.mirrorChat = !cfg.mirrorChat);
-		y += drawToggle(g, "chatstart", "Minecraft chat starts in Gamblin Time",
-				"The Server | Gamblin Time switch in Minecraft's chat (T) starts on Gamblin Time. Click it or press Tab to switch.",
-				cfg.chatStartMinigames, rx, y, rw, 1, true, () -> cfg.chatStartMinigames = !cfg.chatStartMinigames);
-		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
-				cfg.chatNotifications, rx, y, rw, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
-		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
-				cfg.playGifs, rx, y, rw, 1, true, () -> cfg.playGifs = !cfg.playGifs);
-		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Gamblin Time chat play for a few seconds in the top left, so you don't need the menu open.",
-				cfg.gifsOnScreen, rx, y, rw, 1, true, () -> cfg.gifsOnScreen = !cfg.gifsOnScreen);
+		y += drawGameOptions(g, cfg, rx, y, rw);
+		y += drawChatOptions(g, cfg, rx, y, rw);
 		y += drawSounds(g, cfg, rx, y, rw);
 		y += drawMusicSettings(g, cfg, rx, y, rw);
 		y += drawThemes(g, cfg, rx, y, rw);
@@ -1718,7 +1841,179 @@ public final class MenuScreen extends UiScreen {
 		}
 	}
 
+	/** "Check for updates" and the version line with its Check now / Update / Restart button. Returns the height. */
+	private int drawUpdatesBlock(Gfx g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0;
+		y += drawToggle(g, "updates", "Check for updates at launch", "Looks for new versions on GitHub and asks before installing one.",
+				cfg.checkUpdates, x, y, w, 1, true, () -> cfg.checkUpdates = !cfg.checkUpdates);
+		String st = "v" + Updater.currentVersion() + " (" + dev.minigames.mc.Mc.BUILD + "): " + Updater.status();
+		// one button: Restart now once downloaded, Update while one is available, otherwise Check now
+		Updater.Phase phase = Updater.phase();
+		String bl;
+		UiScreen.Style bs;
+		Runnable act;
+		if (phase == Updater.Phase.READY) {
+			bl = Updater.canRelaunch() ? "Restart now" : "Close to update";
+			bs = UiScreen.Style.SUCCESS;
+			act = Updater::restartNow;
+		} else if (phase != Updater.Phase.NONE) {
+			bl = "Update";
+			bs = UiScreen.Style.PRIMARY;
+			act = () -> dev.minigames.mc.Mc.setScreen(new UpdatePromptScreen(this));
+		} else {
+			bl = "Check now";
+			bs = UiScreen.Style.SECONDARY;
+			act = Updater::checkNow;
+		}
+		int cbw = font.width(bl) + 12;
+		Theme.text(g, font, Theme.fit(font, st, w - cbw - 6), x, y + 3, Theme.TEXT_FAINT);
+		if (font.width(st) > w - cbw - 6 && isHovered(x, y, w - cbw - 6, 14)) hoverHint = st;
+		button(g, "checknow", bl, x + w - cbw, y, cbw, 14, bs, true, act);
+		if (phase == Updater.Phase.READY && isHovered(x + w - cbw, y, cbw, 14)) {
+			hoverHint = "Minecraft will close. Open it again from your launcher to finish.";
+		}
+		return y + 20 - y0;
+	}
+
+	/** The switch between the original layout and the experimental one. Returns the height. */
+	private int drawExperimentalToggle(Gfx g, MinigamesConfig cfg, int x, int y, int w) {
+		return drawToggle(g, "expui", "Experimental UI", "A tidier menu: fewer tabs, a music bar, sections in Settings. Switch back any time.",
+				cfg.experimentalUi, x, y, w, 1, true, () -> {
+					cfg.experimentalUi = !cfg.experimentalUi;
+					tabAnim = Math.max(0, tabPos(currentTab()));
+					MinigamesClient.runLater(0, () -> resize(width, height)); // lay the menu out again
+				});
+	}
+
 	/** One on/off row: title, a short description and an animated switch. Returns the row's height. */
+	/** The "while a game is open" switches and the pinned view's corner and size. Returns the height. */
+	private int drawGameOptions(Gfx g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0;
+		y += drawToggle(g, "move", "Move while playing", "Walk, jump, sneak and sprint with a game open. Some anti-cheats flag this.",
+				cfg.moveWhilePlaying, x, y, w, 1, true, () -> cfg.moveWhilePlaying = !cfg.moveWhilePlaying);
+		y += drawToggle(g, "attack", "Attack and use outside the board", "Left-click outside the panel to swing or mine, right-click to use your item.",
+				cfg.attackOutside, x, y, w, 1, true, () -> cfg.attackOutside = !cfg.attackOutside);
+		y += drawToggle(g, "clear", "See the world clearly", "A lighter backdrop behind game screens.",
+				cfg.clearBackdrop, x, y, w, 1, true, () -> cfg.clearBackdrop = !cfg.clearBackdrop);
+		y += drawToggle(g, "pin", "Pin the game over the world", "Esc leaves a small live view; " + MinigamesClient.focusKeyName() + " opens it.",
+				cfg.pinnedOverlay, x, y, w, 1, true, () -> cfg.pinnedOverlay = !cfg.pinnedOverlay);
+		y += drawToggle(g, "automin", "Minimize after my move", "Off: the board stays open until you press " + MinigamesClient.focusKeyName() + " or Esc.",
+				cfg.autoMinimize, x, y, w, 1, cfg.pinnedOverlay, () -> cfg.autoMinimize = !cfg.autoMinimize);
+		// where and how big the pinned view is
+		int half = (w - 4) / 2;
+		String corner = Overlay.CORNERS[Math.floorMod(cfg.pinCorner, Overlay.CORNERS.length)];
+		String size = Overlay.SIZES[Math.floorMod(cfg.pinSize, Overlay.SIZES.length)];
+		boolean pinRowShown = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
+		button(g, "pincorner", Theme.fit(font, corner, half - 10), x, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
+			cfg.pinCorner = Math.floorMod(cfg.pinCorner + 1, Overlay.CORNERS.length);
+			cfg.save();
+		});
+		button(g, "pinsize", Theme.fit(font, size, half - 10), x + w - half, y, half, 16, UiScreen.Style.SECONDARY, cfg.pinnedOverlay && pinRowShown, () -> {
+			cfg.pinSize = Math.floorMod(cfg.pinSize + 1, Overlay.SIZES.length);
+			cfg.save();
+		});
+		y += 22;
+		if (dev.minigames.TweakerooCompat.PRESENT) {
+			y += drawToggle(g, "tweakeroo", "Tweakeroo while playing", "Periodic and hold attack/use keep running with a game open.",
+					cfg.tweakerooCompat, x, y, w, 1, true, () -> cfg.tweakerooCompat = !cfg.tweakerooCompat);
+		}
+
+		return y - y0;
+	}
+
+	/** The CHAT switches, with their heading. Returns the height. */
+	private int drawChatOptions(Gfx g, MinigamesConfig cfg, int x, int y0, int w) {
+		int y = y0;
+		y += 6;
+		Theme.text(g, font, "CHAT", x, y, Theme.TEXT_FAINT);
+		y += 14;
+		y += drawToggle(g, "chatmc", "Mirror Gamblin Time chat into Minecraft chat",
+				"Gamblin Time messages also show in Minecraft's chat as [GT] Name: text, so both chats show together.",
+				cfg.mirrorChat, x, y, w, 1, true, () -> cfg.mirrorChat = !cfg.mirrorChat);
+		y += drawToggle(g, "chatstart", "Minecraft chat starts in Gamblin Time",
+				"The Server | Gamblin Time switch in Minecraft's chat (T) starts on Gamblin Time. Click it or press Tab to switch.",
+				cfg.chatStartMinigames, x, y, w, 1, true, () -> cfg.chatStartMinigames = !cfg.chatStartMinigames);
+		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
+				cfg.chatNotifications, x, y, w, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
+		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",
+				cfg.playGifs, x, y, w, 1, true, () -> cfg.playGifs = !cfg.playGifs);
+		y += drawToggle(g, "gifhud", "GIFs on screen", "GIFs sent to Gamblin Time chat play for a few seconds " + (cfg.experimentalUi ? "with the other pop-ups" : "in the top left") + ", so you don't need the menu open.",
+				cfg.gifsOnScreen, x, y, w, 1, true, () -> cfg.gifsOnScreen = !cfg.gifsOnScreen);
+		return y - y0;
+	}
+
+	/** Experimental Settings: the sections on the left, the open one on the right (it scrolls). */
+	private static final String[] SECTIONS = {"General", "Games", "Chat", "Sounds", "Music", "Look"};
+	private static int settingsSection;
+
+	/** Screenshot check only: open a Settings section of the experimental layout. */
+	public static void previewSection(int section) {
+		settingsSection = section;
+	}
+
+	private void drawSettingsSections(Gfx g) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		int nx = px + 14, nw = 76, ny = py + 50;
+		for (int i = 0; i < SECTIONS.length; i++) {
+			int iy = ny + i * 20;
+			boolean on = settingsSection == i;
+			float hv = hoverAnim("section:" + i, isHovered(nx, iy, nw, 17));
+			int fill = on ? Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f) : Theme.alpha(Theme.SURFACE_HOVER, hv);
+			if (on || hv > 0.01f) Theme.roundRect(g, nx, iy, nw, 17, 5, fill);
+			if (on) Theme.roundRect(g, nx + 3, iy + 4, 2, 9, 1, Theme.ACCENT);
+			Theme.text(g, font, SECTIONS[i], nx + 10, iy + 5, on ? Theme.TEXT : Theme.lerp(Theme.TEXT_DIM, Theme.TEXT, hv));
+			final int sec = i;
+			clickable(nx, iy, nw, 17, () -> {
+				if (settingsSection != sec) settingsScroll = settingsScrollTarget = 0;
+				settingsSection = sec;
+			});
+		}
+		int dx = nx + nw + 8;
+		g.fill(dx, py + 50, dx + 1, py + ph - 10, Theme.PANEL_EDGE);
+
+		int x = dx + 12, w = px + pw - 18 - x;
+		int top = py + 50, bottom = py + ph - 8;
+		settingsClipTop = top - 4;
+		settingsClipBottom = bottom;
+		hexShown = false;
+		g.enableScissor(x - 6, top - 4, x + w + 6, bottom);
+		int y = top - Math.round(settingsScroll);
+		switch (settingsSection) {
+			case 1 -> {
+				Theme.text(g, font, "WHILE A GAME IS OPEN", x, y + 2, Theme.TEXT_FAINT);
+				y += 16;
+				y += drawGameOptions(g, cfg, x, y, w);
+			}
+			case 2 -> y += drawChatOptions(g, cfg, x, y - 6, w) - 6;
+			case 3 -> y += drawSounds(g, cfg, x, y - 6, w) - 6;
+			case 4 -> y += drawMusicSettings(g, cfg, x, y - 6, w) - 6;
+			case 5 -> y += drawThemes(g, cfg, x, y - 6, w) - 6;
+			default -> {
+				Theme.text(g, font, "GENERAL", x, y + 2, Theme.TEXT_FAINT);
+				y += 16;
+				y += drawUpdatesBlock(g, cfg, x, y, w);
+				y += drawExperimentalToggle(g, cfg, x, y, w);
+				y += drawJamesToggles(g, cfg, x, y, w);
+			}
+		}
+		g.disableScissor();
+		clipSliders(settingsClipTop, settingsClipBottom);
+		placeHexBox();
+		settingsClipTop = Integer.MIN_VALUE;
+		settingsClipBottom = Integer.MAX_VALUE;
+
+		int contentH = y + Math.round(settingsScroll) - top;
+		float maxScroll = Math.max(0, contentH - (bottom - top));
+		settingsScrollTarget = Math.max(0, Math.min(maxScroll, settingsScrollTarget));
+		settingsScroll = Theme.approach(settingsScroll, settingsScrollTarget, dt, 20f);
+		if (maxScroll > 0) {
+			int viewH = bottom - top;
+			int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) contentH)));
+			int thumbY = top + Math.round((viewH - thumbH) * (settingsScroll / maxScroll));
+			Theme.roundRect(g, px + pw - 9, thumbY, 2, thumbH, 1, Theme.SURFACE_EDGE);
+		}
+	}
+
 	/** The two James Modes, which are either/or: turning one on turns the other off. Returns their height. */
 	private int drawJamesToggles(Gfx g, MinigamesConfig cfg, int x, int y, int w) {
 		// an admin prank shows as on, and switching it off ends the prank
@@ -2284,6 +2579,71 @@ public final class MenuScreen extends UiScreen {
 	}
 
 	/** A small album square: a note, or bouncing bars while a song plays. */
+	/**
+	 * The experimental layout's music bar along the bottom of the panel: what's playing with a thin progress line,
+	 * then skip (or vote), music on/off and the volume. Nothing playing offers the Music tab.
+	 */
+	private void drawMusicBar(Gfx g, int x, int y, int w, int h) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		dev.minigames.music.MusicState m = MinigamesClient.state().music();
+		g.fill(x, y, x + w, y + 1, Theme.PANEL_EDGE);
+		int cy = y + 1 + (h - 1) / 2;
+		boolean online = MinigamesClient.connection().status() == RelayConnection.Status.ONLINE;
+		dev.minigames.music.MusicState.Track now = online && m.known() ? m.now() : null;
+		boolean live = now != null && m.position() >= 0 && cfg.musicOn;
+		int ax = x + 13;
+		drawMusicArt(g, ax, cy - 7, 14, live);
+		int tx = ax + 20;
+		int right = x + w - 12;
+		if (!online || !m.known() || !m.ok()) {
+			String why = !online ? "Music plays when you're online" : !m.known() ? "This relay doesn't have the music player yet" : "Music is starting up";
+			Theme.text(g, font, Theme.fit(font, why, right - tx), tx, cy - 4, Theme.TEXT_FAINT);
+			return;
+		}
+		// right side, from the edge in: volume, music on/off, skip
+		String vol = cfg.musicVolume + "%";
+		int volTextW = font.width("100%");
+		Theme.text(g, font, vol, right - font.width(vol), cy - 4, Theme.TEXT_DIM);
+		int sw = 44;
+		int sx = right - volTextW - 6 - sw;
+		slider(g, "bar:vol", sx, cy - 1, sw, cfg.musicVolume / 100f, null, cfg.musicOn,
+				v -> cfg.musicVolume = (int) Math.round(v * 100), cfg::save);
+		right = sx - 10;
+		String onLabel = cfg.musicOn ? "On" : "Off";
+		int ow = font.width("Off") + 12;
+		button(g, "bar:on", onLabel, right - ow, cy - 7, ow, 14, cfg.musicOn ? UiScreen.Style.SUCCESS : UiScreen.Style.GHOST, true, () -> {
+			cfg.musicOn = !cfg.musicOn;
+			cfg.save();
+			m.onSettingChanged();
+		});
+		if (isHovered(right - ow, cy - 7, ow, 14)) hoverHint = cfg.musicOn ? "Turn the music off for you" : "Turn the music on";
+		right -= ow + 4;
+		if (now == null) {
+			int rw = font.width("Request a song") + 12;
+			button(g, "bar:request", "Request a song", right - rw, cy - 7, rw, 14, UiScreen.Style.SECONDARY, true, () -> openTab(MUSIC_TAB));
+			right -= rw + 8;
+			Theme.text(g, font, Theme.fit(font, "Nothing playing", right - tx), tx, cy - 4, Theme.TEXT_DIM);
+			return;
+		}
+		boolean admin = MinigamesClient.state().admin().isAdmin();
+		String skip = now.mine() || admin ? "Skip" : (m.voted() ? "Unvote " : "Skip ") + m.votes() + "/" + m.need();
+		int kw = font.width(skip) + 12;
+		button(g, "bar:skip", skip, right - kw, cy - 7, kw, 14, m.voted() ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true, m::skip);
+		if (isHovered(right - kw, cy - 7, kw, 14)) {
+			hoverHint = now.mine() ? "It's your song: skips straight away" : admin ? "Admins skip straight away" : "Half the listeners voting skips the song";
+		}
+		right -= kw + 8;
+		int tw = right - tx;
+		String title = now.title() + (now.artist().isEmpty() ? "" : "  ·  " + now.artist());
+		Theme.text(g, font, Theme.fit(font, title, tw), tx, cy - 6, Theme.TEXT);
+		if (font.width(title) > tw && isHovered(tx, cy - 7, tw, 10)) hoverHint = title + "  (requested by " + now.by() + ")";
+		else if (isHovered(tx, cy - 7, tw, 12)) hoverHint = "Requested by " + now.by();
+		long pos = Math.max(0, m.position()) / 1000;
+		long dur = Math.max(1, now.dur());
+		Theme.roundRect(g, tx, cy + 5, tw, 1, 0, Theme.TRACK);
+		Theme.roundRect(g, tx, cy + 5, Math.round(tw * Math.min(1f, pos / (float) dur)), 1, 0, Theme.ACCENT);
+	}
+
 	private void drawMusicArt(Gfx g, int x, int y, int s, boolean live) {
 		Theme.card(g, x, y, s, s, 8, Theme.lerp(Theme.SURFACE, Theme.ACCENT, 0.35f), Theme.ACCENT);
 		Theme.beginBatch();

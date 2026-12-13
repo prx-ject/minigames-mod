@@ -118,9 +118,7 @@ public final class CoinflipHouseScreen extends UiScreen {
 		Coinflip c = coinflip();
 		int chips = preview ? 1000 : wallet().chips();
 		int shown = Math.max(0, chips - c.spinningPayout());
-		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
-		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
-		y += 32;
+		y += chipsHeader(g, x, y, shown);
 
 		pendingBet = Math.max(0, Math.min(pendingBet, chips));
 		Theme.text(g, font, "BET", x, y, Theme.TEXT_FAINT);

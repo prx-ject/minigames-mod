@@ -343,9 +343,7 @@ public final class RouletteScreen extends UiScreen {
 		int chips = preview ? 1000 : wallet().chips();
 		// during the spin, hold back the payout until the strip stops
 		int shown = Math.max(0, chips - (r.phase() == Roulette.Phase.SPIN && !landed(r) ? myPayout(r) : 0));
-		Theme.text(g, font, "YOUR CHIPS", x, y, Theme.TEXT_FAINT);
-		Theme.textScaled(g, font, String.valueOf(shown), x, y + 11, 1.5f, Theme.AMBER);
-		y += 32;
+		y += chipsHeader(g, x, y, shown);
 
 		Theme.text(g, font, "CHIP", x, y, Theme.TEXT_FAINT);
 		int mine = r.myTotal();
