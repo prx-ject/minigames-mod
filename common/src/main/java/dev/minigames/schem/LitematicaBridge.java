@@ -85,7 +85,7 @@ public final class LitematicaBridge {
 				if (!(file instanceof Path path)) continue; // an in-memory schematic: no file to share
 				Object origin = getOrigin.invoke(p);
 				Object hash = getHash.invoke(p);
-				out.add(new Placement(p, String.valueOf(getName.invoke(p)), path, hash == null ? "" : hash.toString(),
+				out.add(new Placement(p, displayName(String.valueOf(getName.invoke(p)), path), path, hash == null ? "" : hash.toString(),
 						(int) posX.invoke(origin), (int) posY.invoke(origin), (int) posZ.invoke(origin)));
 			}
 		} catch (ReflectiveOperationException | RuntimeException e) {
@@ -104,6 +104,7 @@ public final class LitematicaBridge {
 			copy.remove("schematic");      // a path on this computer
 			copy.remove("material_list");  // this player's own progress
 			copy.remove("selected_region");
+			copy.addProperty("name", p.name()); // "Unnamed" becomes the file's name
 			return copy;
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			broke(e);
@@ -154,7 +155,8 @@ public final class LitematicaBridge {
 	static JsonObject clean(JsonObject in, String fallbackName) {
 		JsonObject out = new JsonObject();
 		String name = str(in, "name");
-		out.addProperty("name", name.isEmpty() ? fallbackName : name.length() > 64 ? name.substring(0, 64) : name);
+		if (unnamed(name)) name = fallbackName;
+		out.addProperty("name", name.length() > 64 ? name.substring(0, 64) : name);
 		JsonArray origin = new JsonArray();
 		JsonArray o = in.has("origin") && in.get("origin").isJsonArray() ? in.getAsJsonArray("origin") : new JsonArray();
 		for (int i = 0; i < 3; i++) origin.add(o.size() > i && o.get(i).isJsonPrimitive() ? clampCoord(o.get(i).getAsDouble()) : 0);
@@ -179,6 +181,20 @@ public final class LitematicaBridge {
 		}
 		out.add("placements", regions);
 		return out;
+	}
+
+	/**
+	 * The name to show for a placement: Litematica's own, unless the schematic was saved without one (blank or
+	 * "Unnamed"), then the file's name without .litematic.
+	 */
+	static String displayName(String name, Path file) {
+		if (!unnamed(name)) return name;
+		String stem = file.getFileName().toString().replaceAll("(?i)\\.litematic$", "");
+		return stem.isBlank() ? "Unnamed" : stem;
+	}
+
+	private static boolean unnamed(String name) {
+		return name == null || name.isBlank() || name.trim().equalsIgnoreCase("unnamed") || name.equals("null");
 	}
 
 	private static int clampCoord(double v) {
