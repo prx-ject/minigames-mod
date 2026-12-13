@@ -45,6 +45,21 @@ public final class Mc {
 		Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(line);
 	}
 
+	/** Which world this is, for telling apart shared schematics: the server address, or "singleplayer". */
+	public static String worldLabel() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return "";
+		net.minecraft.client.multiplayer.ServerData server = mc.getCurrentServer();
+		if (server != null && server.ip != null && !server.ip.isBlank()) return server.ip.trim().toLowerCase(Locale.ROOT);
+		return "singleplayer";
+	}
+
+	/** The dimension the player is in, like "minecraft:overworld" ("" outside a world). */
+	public static String dimension() {
+		Minecraft mc = Minecraft.getInstance();
+		return mc.level == null ? "" : mc.level.dimension().identifier().toString();
+	}
+
 	public static String userName() {
 		return Minecraft.getInstance().getUser().getName();
 	}

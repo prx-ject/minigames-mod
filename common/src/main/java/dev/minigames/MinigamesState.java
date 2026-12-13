@@ -86,6 +86,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final dev.minigames.music.MusicState music = new dev.minigames.music.MusicState();
 	private final Trio trio = new Trio();
 	private final Shop shop = new Shop();
+	private final dev.minigames.schem.SchemShare schem = new dev.minigames.schem.SchemShare();
 	private final Profiles profiles = new Profiles();
 	private final Admin admin = new Admin();
 	private final Slots slots = new Slots();
@@ -205,6 +206,11 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public Shop shop() {
 		return shop;
+	}
+
+	/** Litematica schematics shared through the relay. */
+	public dev.minigames.schem.SchemShare schem() {
+		return schem;
 	}
 
 	/** My Mines game (run by the relay). */
@@ -477,6 +483,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 		roulette.onDisconnected();
 		chat.onDisconnected();
 		music.onDisconnected();
+		schem.onDisconnected();
 		for (GameSession s : sessions.values()) {
 			if (!s.isEnded() && (s.kind() == GameSession.Kind.PLAY || s.spectating())) s.markEnded("Lost connection to the relay");
 		}
@@ -686,6 +693,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 				lastServerError = str(msg, "msg");
 				lastServerErrorAt = MinigamesClient.now();
 				mines.onError();
+				schem.onError();
 				plinko.onError();
 				coinflip.onError();
 				scratch.onError();
@@ -722,6 +730,9 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "music" -> music.onMusic(msg);
 			case "trio" -> trio.onTrio(msg);
 			case "shop" -> shop.onShop(msg);
+			case "schem_upload" -> schem.onUpload(msg);
+			case "schem_sent" -> schem.onSent(msg);
+			case "schem_offer" -> schem.onOffer(msg);
 			case "profile" -> profiles.onProfile(msg);
 			case "admin", "admin_key", "staff_key", "admin_state", "admin_log", "admin_log_add", "admin_done" -> admin.onMessage(t, msg);
 			case "announce" -> Admin.onAnnounce(msg);

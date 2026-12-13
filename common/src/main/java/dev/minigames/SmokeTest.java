@@ -277,6 +277,17 @@ public final class SmokeTest {
 		STEPS.add(() -> ++wheelWait[0] > 120); // let it land
 		shot("wheel-landed");
 		step(() -> {
+			dev.minigames.ui.SchematicsScreen.preview = true;
+			dev.minigames.ui.SchematicsScreen.PREVIEW_PLACEMENTS.add(new String[] {"Iron farm", "120", "64", "-340"});
+			dev.minigames.ui.SchematicsScreen.PREVIEW_PLACEMENTS.add(new String[] {"Base v3", "-40", "70", "12"});
+			MinigamesClient.state().schem().addOfferForPreview(json("{\"t\":\"schem_offer\",\"id\":\"0123456789abcdef01234567\",\"from\":\"Bob\","
+					+ "\"name\":\"Sugarcane farm.litematic\",\"size\":48211,\"sha\":\"\",\"placement\":{\"origin\":[200,63,-80]},"
+					+ "\"dim\":\"\",\"world\":\"\",\"at\":0}"));
+			MinigamesClient.state().schem().showStatus("Shared Iron farm.litematic with 2 players", false);
+			Mc.setScreen(new dev.minigames.ui.SchematicsScreen());
+		});
+		shot("schematics");
+		step(() -> {
 			dev.minigames.ui.WheelScreen.preview = false;
 			dev.minigames.ui.ShopScreen.preview = true;
 			Mc.setScreen(new dev.minigames.ui.ShopScreen());

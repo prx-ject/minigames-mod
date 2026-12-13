@@ -2141,6 +2141,189 @@ function adminAct(client, msg) {
   }
 }
 
+
+// ---------- shared schematics (Litematica) ----------
+// A player shares a Litematica placement: schem_share {name, size, sha, placement, dim, world, to} gets an
+// upload token back, the mod PUTs the file (base64) to /schem/<token> on this port, and the relay offers it
+// to each player in `to` (now, or when they next join, for SCHEM_OFFER_MS). They download it with
+// GET /schem/<id>.litematic and their own mod places it. Files are kept for SCHEM_KEEP_MS.
+const SCHEM_MAX = parseInt(process.env.SCHEM_MAX || String(10 * 1024 * 1024), 10);
+const SCHEM_DIR = process.env.SCHEM_DIR || fileConfig.schemDir || path.join(__dirname, 'schem-cache');
+const SCHEM_KEEP_MS = 7 * 24 * 60 * 60_000;
+const SCHEM_OFFER_MS = 24 * 60 * 60_000;
+const SCHEM_STORE_MAX = 300 * 1024 * 1024; // oldest files go first past this
+const SCHEM_COOLDOWN_MS = parseInt(process.env.SCHEM_COOLDOWN_MS || '10000', 10);
+const SCHEM_UPLOAD_MS = 5 * 60_000;         // an upload token is good for this long
+const SCHEM_MAX_TARGETS = 30;
+const SCHEM_ID_RE = /^[0-9a-f]{24}$/;
+/** token -> {id, from, name, size, sha, placement, dim, world, to: [names], at} */
+const schemUploads = new Map();
+/** name (lower case) -> [offer msgs] */
+const schemOffers = new Map();
+/** name (lower case) -> when they last shared */
+const schemLast = new Map();
+
+function schemFile(id) {
+  return path.join(SCHEM_DIR, id + '.litematic');
+}
+
+/** A file name that's safe on every system: letters, digits, space, - _ . ( ), ending in .litematic. */
+function schemName(raw) {
+  let n = String(raw || '').replace(/\.litematic$/i, '').replace(/[^A-Za-z0-9 _\-.()]/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 48);
+  if (!n) n = 'schematic';
+  return n + '.litematic';
+}
+
+/** Offers still waiting for this player (old ones dropped). */
+function schemOffersFor(name) {
+  const key = name.toLowerCase();
+  const list = (schemOffers.get(key) || []).filter(o => Date.now() - o.at < SCHEM_OFFER_MS && fs.existsSync(schemFile(o.id)));
+  if (list.length) schemOffers.set(key, list); else schemOffers.delete(key);
+  return list;
+}
+
+function schemDeliverPending(client) {
+  for (const o of schemOffersFor(client.name)) send(client, o);
+}
+
+/** Files older than SCHEM_KEEP_MS go, then the oldest until the folder is under SCHEM_STORE_MAX. */
+function schemCleanup() {
+  try {
+    if (!fs.existsSync(SCHEM_DIR)) return;
+    const files = fs.readdirSync(SCHEM_DIR).filter(f => /^[0-9a-f]{24}\.litematic$/.test(f))
+      .map(f => { const st = fs.statSync(path.join(SCHEM_DIR, f)); return { f, at: st.mtimeMs, size: st.size }; })
+      .sort((a, b) => a.at - b.at);
+    let total = files.reduce((t, x) => t + x.size, 0);
+    for (const x of files) {
+      if (Date.now() - x.at < SCHEM_KEEP_MS && total <= SCHEM_STORE_MAX) continue;
+      fs.unlinkSync(path.join(SCHEM_DIR, x.f));
+      total -= x.size;
+    }
+  } catch (e) {
+    log(`Schematic cleanup failed: ${e.message}`);
+  }
+  for (const [t, u] of schemUploads) if (Date.now() - u.at > SCHEM_UPLOAD_MS) schemUploads.delete(t);
+}
+setInterval(schemCleanup, 60 * 60_000).unref();
+schemCleanup();
+
+/** schem_share: checks it and hands back an upload token. */
+function schemShare(client, msg) {
+  const key = client.name.toLowerCase();
+  if (!Number.isInteger(msg.size) || msg.size <= 0) return fail(client, 'That schematic is empty');
+  if (msg.size > SCHEM_MAX) return fail(client, `Schematics can be up to ${Math.floor(SCHEM_MAX / 1024 / 1024)} MB`);
+  if (typeof msg.sha !== 'string' || !/^[0-9a-f]{64}$/.test(msg.sha)) return fail(client, 'Bad schematic');
+  if (!msg.placement || typeof msg.placement !== 'object' || Array.isArray(msg.placement)) return fail(client, 'Bad placement');
+  const placementText = JSON.stringify(msg.placement);
+  if (placementText.length > 12_000) return fail(client, 'That placement is too big to share');
+  let to;
+  if (msg.to === 'all') {
+    to = [...players.values()].filter(c => c !== client && c.name).map(c => c.name);
+    if (!to.length) return fail(client, 'Nobody else is online');
+  } else if (Array.isArray(msg.to)) {
+    to = [...new Set(msg.to.filter(n => typeof n === 'string' && NAME_RE.test(n) && n.toLowerCase() !== key))].slice(0, SCHEM_MAX_TARGETS);
+    if (!to.length) return fail(client, 'Pick who to share it with');
+  } else {
+    return fail(client, 'Pick who to share it with');
+  }
+  const last = schemLast.get(key) || 0;
+  if (Date.now() - last < SCHEM_COOLDOWN_MS) return fail(client, 'Wait a few seconds before sharing again');
+  schemLast.set(key, Date.now());
+  const token = crypto.randomBytes(12).toString('hex');
+  schemUploads.set(token, {
+    id: crypto.randomBytes(12).toString('hex'), from: client.name, name: schemName(msg.name), size: msg.size, sha: msg.sha,
+    placement: JSON.parse(placementText),
+    dim: typeof msg.dim === 'string' ? msg.dim.slice(0, 80) : '', world: typeof msg.world === 'string' ? msg.world.slice(0, 120) : '',
+    to, at: Date.now(), seq: Number.isInteger(msg.seq) ? msg.seq : 0,
+  });
+  send(client, { t: 'schem_upload', seq: Number.isInteger(msg.seq) ? msg.seq : 0, token, max: SCHEM_MAX });
+}
+
+/** The upload arrived whole: store it and offer it to everyone it's for. Returns an error text or null. */
+function schemStore(u, base64) {
+  let buf;
+  try {
+    buf = Buffer.from(base64.replace(/\s+/g, ''), 'base64');
+  } catch (_) {
+    return 'Bad data';
+  }
+  if (buf.length !== u.size) return 'Size does not match';
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== u.sha) return 'Checksum does not match';
+  try {
+    fs.mkdirSync(SCHEM_DIR, { recursive: true });
+    fs.writeFileSync(schemFile(u.id), buf);
+  } catch (e) {
+    log(`Could not save a schematic: ${e.message}`);
+    return 'The relay could not save it';
+  }
+  const offer = { t: 'schem_offer', id: u.id, from: u.from, name: u.name, size: u.size, sha: u.sha, placement: u.placement, dim: u.dim, world: u.world, at: Date.now() };
+  let online = 0;
+  for (const n of u.to) {
+    const k = n.toLowerCase();
+    const list = schemOffersFor(n).filter(o => !(o.from === u.from && o.name === u.name && JSON.stringify(o.placement) === JSON.stringify(u.placement)));
+    list.push(offer);
+    schemOffers.set(k, list.slice(-20));
+    const c = findPlayer(n);
+    if (c) {
+      send(c, offer);
+      online++;
+    }
+  }
+  const sender = findPlayer(u.from);
+  if (sender) send(sender, { t: 'schem_sent', seq: u.seq, id: u.id, name: u.name, to: u.to, online });
+  log(`${u.from} shared ${u.name} (${u.size} bytes) with ${u.to.length} player(s)`);
+  return null;
+}
+
+const SCHEM_GET_RE = /^\/schem\/([0-9a-f]{24})\.litematic(?:\?.*)?$/;
+const SCHEM_PUT_RE = /^\/schem\/([0-9a-f]{24})(?:\?.*)?$/;
+
+/** HTTP for schematics: GET /schem/<id>.litematic, PUT /schem/<token> (body: the file in base64). */
+function schemHttp(client, method, target, head, reply, rest) {
+  const socket = client.socket;
+  if (method === 'GET') {
+    const m = target.match(SCHEM_GET_RE);
+    if (!m || !fs.existsSync(schemFile(m[1]))) return reply(404, 'Not found');
+    const size = fs.statSync(schemFile(m[1])).size;
+    socket.setTimeout(60_000);
+    socket.write(`HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${size}\r\nConnection: close\r\n\r\n`);
+    const stream = fs.createReadStream(schemFile(m[1]));
+    stream.on('error', () => socket.destroy());
+    socket.on('close', () => stream.destroy());
+    stream.pipe(socket);
+    return;
+  }
+  const m = target.match(SCHEM_PUT_RE);
+  const u = m ? schemUploads.get(m[1]) : null;
+  if (!u || Date.now() - u.at > SCHEM_UPLOAD_MS) return reply(404, 'Upload not found');
+  const lenHead = head.find(h => /^content-length:/i.test(h));
+  const len = lenHead ? parseInt(lenHead.split(':')[1], 10) : NaN;
+  if (!Number.isInteger(len) || len <= 0 || len > Math.ceil(SCHEM_MAX * 4 / 3) + 64) return reply(413, 'Too big');
+  schemUploads.delete(m[1]);
+  socket.setTimeout(120_000);
+  client.httpBody = { need: len, data: rest || '', done: body => {
+    const err = schemStore(u, body);
+    reply(err ? 400 : 200, err || 'OK');
+  } };
+  client.buf = '';
+  schemBody(client);
+}
+
+/** Collects a PUT body; base64 is plain ASCII, so string length = bytes. */
+function schemBody(client) {
+  const b = client.httpBody;
+  if (!b) return;
+  if (client.buf) {
+    b.data += client.buf;
+    client.buf = '';
+  }
+  if (b.data.length > b.need) return client.socket.destroy();
+  if (b.data.length === b.need) {
+    client.httpBody = null;
+    b.done(b.data);
+  }
+}
+
 // ---------- message handling ----------
 function handle(client, msg) {
   if (!client.name) {
@@ -2168,6 +2351,7 @@ function handle(client, msg) {
     send(client, { t: 'chat_history', messages: chatLog });
     send(client, musicView());
     deliverPendingStaff(client);
+    schemDeliverPending(client);
     broadcastOnline();
     return;
   }
@@ -2196,6 +2380,19 @@ function handle(client, msg) {
     case 'admin_state':
       if (client.role) send(client, adminState(client));
       break;
+
+    case 'schem_share':
+      schemShare(client, msg);
+      break;
+
+    case 'schem_done': {
+      // the player loaded or dismissed an offer: stop offering it
+      if (typeof msg.id !== 'string' || !SCHEM_ID_RE.test(msg.id)) return;
+      const key = client.name.toLowerCase();
+      const list = (schemOffers.get(key) || []).filter(o => o.id !== msg.id);
+      if (list.length) schemOffers.set(key, list); else schemOffers.delete(key);
+      break;
+    }
 
     case 'admin_log':
       if (client.role) send(client, { t: 'admin_log', entries: moderation.log.slice(-200) });
@@ -3660,12 +3857,16 @@ function musicHttp(client) {
     return;
   }
   const head = client.buf.slice(0, end).split('\r\n');
+  const rest = client.buf.slice(end + 4);
   client.buf = '';
   client.httpDone = true;
   const [method, target] = head[0].split(' ');
   const reply = (code, text) => {
     socket.end(`HTTP/1.1 ${code} ${text}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`);
   };
+  if (typeof target === 'string' && target.startsWith('/schem/') && (method === 'GET' || method === 'PUT')) {
+    return schemHttp(client, method, target, head, reply, rest);
+  }
   const m = typeof target === 'string' ? target.match(MUSIC_PATH_RE) : null;
   if (method !== 'GET' || !m) return reply(404, 'Not found');
   const t = [music.now, ...music.queue].find(x => x && x.id === m[1] && x.state === 'ready' && x.file);
@@ -3728,8 +3929,9 @@ const server = net.createServer(socket => {
 
   socket.on('data', chunk => {
     client.buf += chunk;
-    // plain HTTP for the music player's audio files (GET /music/<id>.ogg)
-    if (client.http || (!client.name && client.buf.startsWith('GET '))) return musicHttp(client);
+    // plain HTTP: the music player's audio (GET /music/<id>.ogg) and shared schematics (/schem/...)
+    if (client.httpBody) return schemBody(client);
+    if (client.http || (!client.name && (client.buf.startsWith('GET ') || client.buf.startsWith('PUT ')))) return musicHttp(client);
     if (client.buf.length > MAX_LINE * 4) return socket.destroy();
     let nl;
     while ((nl = client.buf.indexOf('\n')) >= 0) {
