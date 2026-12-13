@@ -27,6 +27,8 @@ public final class SchematicsScreen extends UiScreen {
 	private static String selected = "";
 	private static boolean everyone = true;
 	private static final Set<String> picked = new LinkedHashSet<>();
+	/** First name shown in the SHARE WITH chips (they page when there are more than fit). */
+	private static int chipStart;
 
 	public SchematicsScreen() {
 		super("Schematics");
@@ -104,12 +106,23 @@ public final class SchematicsScreen extends UiScreen {
 		picked.retainAll(others);
 		int cx = x, cy = fy, ch = 14;
 		cx += chip(g, "everyone", "Everyone online", everyone, cx, cy, () -> everyone = true) + 4;
-		for (String n : others) {
+		// two rows of names; when they don't all fit, the last spot pages through the rest
+		if (chipStart >= others.size()) chipStart = 0;
+		int pageW = Math.max(font.width("+999 more"), font.width("Start over")) + 12;
+		int row = 0, i = chipStart;
+		for (; i < others.size(); i++) {
+			String n = others.get(i);
 			int cw = font.width(n) + 12;
-			if (cx + cw > x + w) {
+			boolean last = i == others.size() - 1;
+			// on the second row, keep room for the paging chip unless this name ends the list on the first page
+			int room = x + w - (row == 1 && !(last && chipStart == 0) ? pageW + 4 : 0);
+			if (cx + cw > room) {
+				if (row == 1) break;
+				row = 1;
 				cx = x;
 				cy += ch + 3;
-				if (cy + ch > fy + 30) break;
+				room = x + w - (!(last && chipStart == 0) ? pageW + 4 : 0);
+				if (cx + cw > room) break;
 			}
 			boolean on = !everyone && picked.contains(n);
 			cx += chip(g, "p:" + n, n, on, cx, cy, () -> {
@@ -120,6 +133,20 @@ public final class SchematicsScreen extends UiScreen {
 				if (!picked.remove(n)) picked.add(n);
 				if (picked.isEmpty()) everyone = true;
 			}) + 4;
+		}
+		int left = others.size() - i;
+		if (left > 0 || chipStart > 0) {
+			if (row == 0 && cx + pageW > x + w) {
+				cx = x;
+				cy += ch + 3;
+			}
+			final int next = left > 0 ? i : 0;
+			chip(g, "page", left > 0 ? "+" + left + " more" : "Start over", false, cx, cy, () -> chipStart = next);
+		}
+		if (!everyone && !picked.isEmpty()) {
+			// picks on other pages still count: say how many are picked in all
+			String np = picked.size() + " picked";
+			Theme.text(g, font, np, x + w - font.width(np), fy - 12, Theme.TEXT_DIM);
 		}
 		fy += 30;
 
