@@ -287,6 +287,7 @@ public final class SmokeTest {
 			Mc.setScreen(new dev.minigames.ui.SchematicsScreen());
 		});
 		shot("schematics");
+		step(SmokeTest::litematicaCheck);
 		step(() -> {
 			dev.minigames.ui.WheelScreen.preview = false;
 			dev.minigames.ui.ShopScreen.preview = true;
@@ -433,6 +434,77 @@ public final class SmokeTest {
 			MinigamesClient.LOGGER.info("Minigames smoke test: done");
 			Mc.quit();
 		});
+	}
+
+	/** With Litematica installed (the CI Litematica job): writes a tiny schematic, places it and reads it back. */
+	private static void litematicaCheck() {
+		dev.minigames.ui.SchematicsScreen.preview = false;
+		if (!dev.minigames.schem.LitematicaBridge.available()) {
+			MinigamesClient.LOGGER.info("Minigames smoke test: litematica not here, skipping the schematic check");
+			return;
+		}
+		try {
+			java.nio.file.Path dir = dev.minigames.schem.LitematicaBridge.schematicsDir().resolve("shared").resolve("SmokeTest");
+			java.nio.file.Files.createDirectories(dir);
+			java.nio.file.Path file = dir.resolve("smoke.litematic");
+			net.minecraft.nbt.CompoundTag root = new net.minecraft.nbt.CompoundTag();
+			root.putInt("Version", 7);
+			root.putInt("MinecraftDataVersion", net.minecraft.SharedConstants.getCurrentVersion().dataVersion().version());
+			net.minecraft.nbt.CompoundTag meta = new net.minecraft.nbt.CompoundTag();
+			meta.putString("Name", "Smoke");
+			meta.putString("Author", "SmokeTest");
+			meta.putString("Description", "");
+			meta.putInt("RegionCount", 1);
+			meta.putInt("TotalBlocks", 2);
+			meta.putInt("TotalVolume", 2);
+			meta.put("EnclosingSize", pos(2, 1, 1));
+			meta.putLong("TimeCreated", 0L);
+			meta.putLong("TimeModified", 0L);
+			root.put("Metadata", meta);
+			net.minecraft.nbt.CompoundTag region = new net.minecraft.nbt.CompoundTag();
+			region.put("Position", pos(0, 0, 0));
+			region.put("Size", pos(2, 1, 1));
+			net.minecraft.nbt.ListTag palette = new net.minecraft.nbt.ListTag();
+			net.minecraft.nbt.CompoundTag air = new net.minecraft.nbt.CompoundTag();
+			air.putString("Name", "minecraft:air");
+			net.minecraft.nbt.CompoundTag stone = new net.minecraft.nbt.CompoundTag();
+			stone.putString("Name", "minecraft:stone");
+			palette.add(air);
+			palette.add(stone);
+			region.put("BlockStatePalette", palette);
+			region.put("BlockStates", new net.minecraft.nbt.LongArrayTag(new long[] {5L})); // two stone blocks, 2 bits each
+			region.put("TileEntities", new net.minecraft.nbt.ListTag());
+			region.put("Entities", new net.minecraft.nbt.ListTag());
+			region.put("PendingBlockTicks", new net.minecraft.nbt.ListTag());
+			region.put("PendingFluidTicks", new net.minecraft.nbt.ListTag());
+			net.minecraft.nbt.CompoundTag regions = new net.minecraft.nbt.CompoundTag();
+			regions.put("Main", region);
+			root.put("Regions", regions);
+			net.minecraft.nbt.NbtIo.writeCompressed(root, file);
+			com.google.gson.JsonObject placement = json("{\"name\":\"Smoke share\",\"origin\":[10,70,-5],\"rotation\":\"CLOCKWISE_90\","
+					+ "\"mirror\":\"LEFT_RIGHT\",\"hash_code\":\"5a3b4c5d-0000-4000-8000-000000000001\",\"placements\":[]}");
+			String err = dev.minigames.schem.LitematicaBridge.place(file, placement, "smoke");
+			MinigamesClient.LOGGER.info("Minigames smoke test: litematica place -> {}", err == null ? "ok" : err);
+			java.util.List<dev.minigames.schem.LitematicaBridge.Placement> list = dev.minigames.schem.LitematicaBridge.placements();
+			MinigamesClient.LOGGER.info("Minigames smoke test: litematica placements {}", list.size());
+			for (dev.minigames.schem.LitematicaBridge.Placement p : list) {
+				MinigamesClient.LOGGER.info("Minigames smoke test: litematica placement '{}' at {},{},{} hash {} json {}", p.name(), p.x(), p.y(), p.z(), p.hash(),
+						dev.minigames.schem.LitematicaBridge.shareJson(p));
+			}
+			// placing the same share again replaces it rather than adding a second one
+			dev.minigames.schem.LitematicaBridge.place(file, placement, "smoke");
+			MinigamesClient.LOGGER.info("Minigames smoke test: litematica placements after a re-share {}", dev.minigames.schem.LitematicaBridge.placements().size());
+		} catch (Exception | LinkageError e) {
+			MinigamesClient.LOGGER.warn("Minigames smoke test: litematica check failed", e);
+		}
+	}
+
+	private static net.minecraft.nbt.CompoundTag pos(int x, int y, int z) {
+		net.minecraft.nbt.CompoundTag t = new net.minecraft.nbt.CompoundTag();
+		t.putInt("x", x);
+		t.putInt("y", y);
+		t.putInt("z", z);
+		return t;
 	}
 
 	private static com.google.gson.JsonObject json(String text) {
