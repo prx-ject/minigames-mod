@@ -24,6 +24,12 @@ public final class BlackjackScreen extends GameScreenBase {
 
 	public BlackjackScreen(BlackjackSession session) {
 		super(session);
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "bet", "newtable");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_H, "H", "hit");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_S, "S", "stand");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_D, "D", "double");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_P, "P", "split");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 		this.game = session;
 	}
 

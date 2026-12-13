@@ -33,6 +33,7 @@ public final class WheelScreen extends UiScreen {
 
 	public WheelScreen() {
 		super("Prize Wheel");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "free", "paid");
 		wheel().requestInfo();
 		Wheel.Spin s = wheel().current();
 		if (s != null) heardSeq = s.seq();

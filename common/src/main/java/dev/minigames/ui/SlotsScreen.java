@@ -42,6 +42,8 @@ public final class SlotsScreen extends UiScreen {
 
 	public SlotsScreen() {
 		super("Slots");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "spin");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 	}
 
 	@Override
@@ -369,13 +371,4 @@ public final class SlotsScreen extends UiScreen {
 		if (canSpin(wallet().chips())) slots().spin(pendingBet);
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (editingAmount()) return super.keyPressed(event);
-		if (event.key() == InputConstants.KEY_SPACE) {
-			spin();
-			return true;
-		}
-		return super.keyPressed(event);
-	}
 }

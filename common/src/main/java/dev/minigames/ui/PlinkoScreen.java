@@ -42,6 +42,8 @@ public final class PlinkoScreen extends UiScreen {
 
 	public PlinkoScreen() {
 		super("Plinko");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "drop");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 	}
 
 	private static Plinko plinko() {
@@ -299,15 +301,6 @@ public final class PlinkoScreen extends UiScreen {
 		else plinko().dropMany(pendingBet, risk, balls);
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (editingAmount()) return super.keyPressed(event);
-		if (event.key() == InputConstants.KEY_SPACE) {
-			drop();
-			return true;
-		}
-		return super.keyPressed(event);
-	}
 
 	/** The menu tile's icon: a few pegs and a ball. */
 	public static void drawIcon(Gfx g, int cx, int cy, int size) {

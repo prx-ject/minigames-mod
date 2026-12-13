@@ -28,6 +28,9 @@ public final class HoldemScreen extends GameScreenBase {
 
 	public HoldemScreen(HoldemSession session) {
 		super(session);
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_F, "F", "fold");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_C, "C", "call");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_R, "R", "raise");
 		this.game = session;
 	}
 

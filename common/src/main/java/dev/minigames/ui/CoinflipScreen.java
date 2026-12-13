@@ -14,6 +14,8 @@ public final class CoinflipScreen extends GameScreenBase {
 
 	public CoinflipScreen(CoinflipSession session) {
 		super(session);
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_H, "H", "heads");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_T, "T", "tails");
 		this.game = session;
 	}
 

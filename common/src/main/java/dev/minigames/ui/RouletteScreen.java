@@ -45,6 +45,7 @@ public final class RouletteScreen extends UiScreen {
 
 	public RouletteScreen() {
 		super("Roulette");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 	}
 
 	@Override

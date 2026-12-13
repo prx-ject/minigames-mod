@@ -401,6 +401,19 @@ Turn off **Show the Server | Gamblin Time switch** to hide it (Tab still switche
   show once. Turn mirroring off and only the lines you send from Minecraft's chat are shown there.
 - Only you see mirrored lines; nothing is sent to the Minecraft server.
 
+## Keyboard shortcuts
+
+Buttons with a shortcut show its key at their right end (turn that off in **Settings > Show keyboard
+shortcuts**). Shortcuts don't fire while you're typing in a box.
+
+- **Space** does the main thing: Spin (Slots, Prize Wheel), Drop (Plinko), Buy / Reveal all
+  (Scratch-offs), Deal (Hi-Lo, Trio Poker), Start / Cash out / Play again (Mines), Bet (Blackjack),
+  flip the last side again (Coinflip), and Rematch when a match against a friend ends.
+- **X** clears the bet (Roulette: takes back your bets).
+- **Coinflip:** H heads, T tails. **Hi-Lo:** H or Up higher, L or Down lower, S skip, C cash out.
+  **Mines:** C cash out. **Trio Poker:** P play, F fold. **Blackjack:** H hit, S stand, D double,
+  P split. **Hold'em:** F fold, C check or call, R raise.
+
 ## Do Not Disturb
 
 **Settings > CHAT > Do Not Disturb**, `/gtdnd`, or a click on the status pill at the top right of the

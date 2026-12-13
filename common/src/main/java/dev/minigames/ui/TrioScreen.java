@@ -29,6 +29,10 @@ public final class TrioScreen extends UiScreen {
 
 	public TrioScreen() {
 		super("Trio Poker");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "deal", "play");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_P, "P", "play");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_F, "F", "fold");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "trio:clear");
 	}
 
 	private static Trio trio() {

@@ -36,6 +36,9 @@ public final class MinesScreen extends UiScreen {
 
 	public MinesScreen() {
 		super("Mines");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "start", "cash", "again");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_C, "C", "cash");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 	}
 
 	private static Mines mines() {

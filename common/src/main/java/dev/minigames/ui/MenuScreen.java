@@ -1912,6 +1912,8 @@ public final class MenuScreen extends UiScreen {
 				cfg.attackOutside, x, y, w, 1, true, () -> cfg.attackOutside = !cfg.attackOutside);
 		y += drawToggle(g, "clear", "See the world clearly", "A lighter backdrop behind game screens.",
 				cfg.clearBackdrop, x, y, w, 1, true, () -> cfg.clearBackdrop = !cfg.clearBackdrop);
+		y += drawToggle(g, "keyhints", "Show keyboard shortcuts", "Space, H, S and the like on the buttons they press (Space spins, deals or plays again).",
+				cfg.keyHints, x, y, w, 1, true, () -> cfg.keyHints = !cfg.keyHints);
 		y += drawToggle(g, "pin", "Pin the game over the world", "Esc leaves a small live view; " + MinigamesClient.focusKeyName() + " opens it.",
 				cfg.pinnedOverlay, x, y, w, 1, true, () -> cfg.pinnedOverlay = !cfg.pinnedOverlay);
 		y += drawToggle(g, "automin", "Minimize after my move", "Off: the board stays open until you press " + MinigamesClient.focusKeyName() + " or Esc.",

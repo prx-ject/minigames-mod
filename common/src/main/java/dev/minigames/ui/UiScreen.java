@@ -113,6 +113,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		this.mouseY = mouseY;
 		hits.clear();
 		sliders.clear();
+		liveButtons.clear();
 
 		if (ui != 1f) {
 			g.pose().pushMatrix();
@@ -418,6 +419,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 			if (dev.minigames.MinigamesClient.now() - amountSeenAt > 300) cancelAmount();
 			else return onAmountKey(event.key());
 		}
+		if (runBinding(event.key())) return true;
 		return super.keyPressed(event);
 	}
 
@@ -552,6 +554,46 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		}
 	}
 
+	// ----- keyboard shortcuts -----
+
+	/** A key that presses the first of these buttons that's on screen and enabled; name is the hint drawn on it. */
+	private record Binding(int key, String name, String[] buttons) {
+	}
+
+	private final java.util.List<Binding> bindings = new java.util.ArrayList<>();
+	/** Enabled buttons drawn this frame, by key. */
+	private final java.util.Map<String, Runnable> liveButtons = new java.util.HashMap<>();
+
+	/** Makes key press a button (the first of these that's on screen and enabled), and puts its name on the button. */
+	protected void bind(int key, String name, String... buttons) {
+		bindings.add(new Binding(key, name, buttons));
+	}
+
+	private String bindingName(String button) {
+		for (Binding b : bindings) {
+			for (String k : b.buttons()) if (k.equals(button)) return b.name();
+		}
+		return null;
+	}
+
+	/** Runs a bound button for this key. True if one ran. */
+	private boolean runBinding(int key) {
+		if (bindings.isEmpty() || blocksInput()) return false;
+		if (getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.isFocused()) return false; // typing
+		for (Binding b : bindings) {
+			if (b.key() != key) continue;
+			for (String k : b.buttons()) {
+				Runnable r = liveButtons.get(k);
+				if (r != null) {
+					r.run();
+					dev.minigames.Sounds.click();
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	/** Where this screen's Back button was last drawn (-1: none yet), for {@link #chipsHeader}. */
 	private int backX = -1, backY;
 
@@ -603,6 +645,19 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 			allowHit = key.equals("leave") || key.equals("menu") || key.startsWith("spec:");
 			clickable(x, y, w, h, action);
 			allowHit = false;
+			if (!bindings.isEmpty()) {
+				liveButtons.put(key, action);
+				// its shortcut, small at the right end when there's room
+				String tag = bindingName(key);
+				dev.minigames.MinigamesConfig cfg = MinigamesClient.config();
+				if (tag != null && (cfg == null || cfg.keyHints)) {
+					float s = 0.75f;
+					int tw = Math.round(font.width(tag) * s);
+					if (font.width(label) + 2 * (tw + 6) <= w) {
+						Theme.textScaled(g, font, tag, x + w - 5 - tw, y - lift + (h - 6) / 2f, s, Theme.alpha(textColor, 0.6f));
+					}
+				}
+			}
 		}
 	}
 

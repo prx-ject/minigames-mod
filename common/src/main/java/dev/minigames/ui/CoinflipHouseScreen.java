@@ -30,6 +30,9 @@ public final class CoinflipHouseScreen extends UiScreen {
 
 	public CoinflipHouseScreen() {
 		super("Coinflip");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_H, "H", "heads");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_T, "T", "tails");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "clear");
 	}
 
 	private static Coinflip coinflip() {
@@ -167,20 +170,21 @@ public final class CoinflipHouseScreen extends UiScreen {
 		return pendingBet >= 10 && pendingBet <= chips && coinflip().canFlip();
 	}
 
+	/** The side picked last: Space flips it again. */
+	private static int lastSide = CoinflipSession.HEADS;
+
 	private void flip(int side) {
 		int chips = wallet().chips();
+		lastSide = side;
 		if (canFlip(chips)) coinflip().flip(pendingBet, side);
 	}
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (editingAmount()) return super.keyPressed(event);
-		if (event.key() == InputConstants.KEY_H) {
-			flip(CoinflipSession.HEADS);
-			return true;
-		}
-		if (event.key() == InputConstants.KEY_T) {
-			flip(CoinflipSession.TAILS);
+		// H and T press their buttons (bound in the constructor); Space flips the last side again
+		if (event.key() == InputConstants.KEY_SPACE && !(getFocused() instanceof net.minecraft.client.gui.components.EditBox)) {
+			flip(lastSide);
 			return true;
 		}
 		return super.keyPressed(event);

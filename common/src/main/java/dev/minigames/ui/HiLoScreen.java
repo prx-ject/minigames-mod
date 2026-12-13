@@ -29,6 +29,14 @@ public final class HiLoScreen extends UiScreen {
 
 	public HiLoScreen() {
 		super("Hi-Lo");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "cash", "deal");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_H, "H", "hi");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_UP, "Up", "hi");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_L, "L", "lo");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_DOWN, "Down", "lo");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_S, "S", "skip");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_C, "C", "cash");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_X, "X", "hilo:clear");
 		shownCount = hilo().cards().size();
 	}
 
@@ -158,34 +166,6 @@ public final class HiLoScreen extends UiScreen {
 		}
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (editingAmount()) return super.keyPressed(event);
-		HiLo hl = hilo();
-		int k = event.key();
-		if (hl.playing()) {
-			if (k == InputConstants.KEY_H || k == InputConstants.KEY_UP) {
-				hl.guess("hi");
-				return true;
-			}
-			if (k == InputConstants.KEY_L || k == InputConstants.KEY_DOWN) {
-				hl.guess("lo");
-				return true;
-			}
-			if (k == InputConstants.KEY_S) {
-				hl.guess("skip");
-				return true;
-			}
-			if (k == InputConstants.KEY_C || k == InputConstants.KEY_SPACE) {
-				hl.cashOut();
-				return true;
-			}
-		} else if (k == InputConstants.KEY_SPACE) {
-			deal();
-			return true;
-		}
-		return super.keyPressed(event);
-	}
 
 	/** The menu tile's icon: two cards with an up and a down arrow. */
 	public static void drawIcon(Gfx g, int cx, int cy, int size) {

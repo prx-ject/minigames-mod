@@ -55,6 +55,7 @@ public final class ScratchScreen extends UiScreen {
 
 	public ScratchScreen() {
 		super("Scratch-offs");
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "reveal", "buy");
 		Ticket t = scratch().ticket();
 		if (t != null && scratch().done()) doneSeq = t.seq(); // already finished: no sounds on reopening
 	}
@@ -338,16 +339,6 @@ public final class ScratchScreen extends UiScreen {
 		return super.mouseReleased(event);
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (editingAmount()) return super.keyPressed(event);
-		if (event.key() == InputConstants.KEY_SPACE) {
-			if (scratch().inPlay()) scratch().revealAll();
-			else buy();
-			return true;
-		}
-		return super.keyPressed(event);
-	}
 
 	/** The menu tile's icon: a ticket with half its foil scratched off. */
 	public static void drawIcon(Gfx g, int cx, int cy, int size) {

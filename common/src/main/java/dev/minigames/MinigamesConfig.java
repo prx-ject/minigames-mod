@@ -90,6 +90,8 @@ public final class MinigamesConfig {
 	public int chatSwitchX = -1, chatSwitchY = -1;
 	/** Do Not Disturb: no pop-ups, GIF pop-ups, or invite and chat sounds. Invites still wait in the menu. */
 	public boolean doNotDisturb = false;
+	/** Keyboard shortcuts show their key (Space, H, ...) on the buttons they press. */
+	public boolean keyHints = true;
 
 	// ----- sounds -----
 	/** Master volume for every Minigames sound, 0..100. */

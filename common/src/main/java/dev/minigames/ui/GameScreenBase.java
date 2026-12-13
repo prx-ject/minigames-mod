@@ -11,6 +11,7 @@ public abstract class GameScreenBase extends UiScreen {
 
 	protected GameScreenBase(GameSession session) {
 		super(session.game().name());
+		bind(com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, "Space", "rematch");
 		this.session = session;
 	}
 
