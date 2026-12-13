@@ -242,23 +242,25 @@ public final class MenuScreen extends UiScreen {
 				right -= w + 4;
 			}
 		}
-		schematicsPill(g, right, tabsRight);
 	}
 
-	/** Shared Litematica schematics: there when Litematica is installed or someone has shared one with us. */
-	private void schematicsPill(Gfx g, int right, int tabsRight) {
+	/**
+	 * Shared Litematica schematics: a small button at the right of the FRIENDS header on the Play tab, there when
+	 * Litematica is installed or someone has shared one with us. (The header bar is full of tabs, so it lives here.)
+	 */
+	private void drawSchematicsButton(Gfx g, int left, int y, int right) {
 		int n = MinigamesClient.state().schem().offers().size();
 		if (!dev.minigames.schem.LitematicaBridge.available() && n == 0) return;
 		String label = n > 0 ? "Schematics " + n : "Schematics";
-		int w = font.width(label) + 12;
-		if (right - w < tabsRight + 4) {
+		int w = font.width(label) + 10;
+		if (right - w < left) {
 			label = n > 0 ? "Sch " + n : "Sch";
-			w = font.width(label) + 12;
-			if (right - w < tabsRight + 4) return; // no room: /gtschematics still opens it
+			w = font.width(label) + 10;
+			if (right - w < left) return; // no room: /gtschematics still opens it
 		}
-		button(g, "schematics", label, right - w, py + 12, w, 16, n > 0 ? UiScreen.Style.PRIMARY : UiScreen.Style.GHOST, true,
+		button(g, "schematics", label, right - w, y, w, 12, n > 0 ? UiScreen.Style.PRIMARY : UiScreen.Style.SECONDARY, true,
 				() -> dev.minigames.mc.Mc.setScreen(new SchematicsScreen()));
-		if (isHovered(right - w, py + 12, w, 16)) hoverHint = n > 0 ? n + " shared with you" : "Share Litematica schematics";
+		if (isHovered(right - w, y, w, 12)) hoverHint = n > 0 ? n + " shared with you" : "Share Litematica schematics";
 	}
 
 	private void drawStatus(Gfx g) {
@@ -325,6 +327,7 @@ public final class MenuScreen extends UiScreen {
 		int cw = sideW;
 		int ch = sideH;
 		Theme.text(g, font, "FRIENDS", cx, cy, Theme.TEXT_FAINT);
+		drawSchematicsButton(g, cx + font.width("FRIENDS") + 6, cy - 2, cx + cw);
 
 		List<MinigamesState.Player> players = state.online();
 		picked.removeIf(n -> players.stream().noneMatch(p -> p.name().equalsIgnoreCase(n)));

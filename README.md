@@ -436,8 +436,8 @@ browser signed in to a spare YouTube account) next to `server.js` usually fixes 
 
 ## Shared schematics (Litematica)
 
-If you have [Litematica](https://modrinth.com/mod/litematica) installed, a **Schematics** button shows up at
-the top of the menu (or type `/gtschematics`).
+If you have [Litematica](https://modrinth.com/mod/litematica) installed, a **Schematics** button shows up next to
+FRIENDS on the Play tab (or type `/gtschematics`).
 
 - **Share:** pick one of your Litematica placements, choose *Everyone online* or some friends, and hit
   Share. The file goes through the relay (up to 10 MB), so no server mod is needed.

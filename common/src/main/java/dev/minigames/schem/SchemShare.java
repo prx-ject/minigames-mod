@@ -242,7 +242,7 @@ public final class SchemShare {
 			while (offers.size() > 20) offers.remove(offers.size() - 1);
 			String text = o.from() + " shared " + o.name();
 			MinigamesClient.state().notice("Schematic shared with you", text, 0xFF4FD1C5);
-			MinigamesClient.chat(text + (LitematicaBridge.available() ? ": type /gtschematics or open the menu to load it"
+			MinigamesClient.chat(text + (LitematicaBridge.available() ? ": type /gtschematics or press Schematics on the Play tab to load it"
 					: " (install Litematica to load it)"));
 			Sounds.invite();
 		} catch (RuntimeException ignored) {
