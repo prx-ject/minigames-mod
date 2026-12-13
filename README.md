@@ -434,6 +434,22 @@ YouTube sometimes asks servers in data centres to "confirm you're not a bot"; wh
 YouTube requests fail and SoundCloud is still tried for song names. A `cookies.txt` (exported from a
 browser signed in to a spare YouTube account) next to `server.js` usually fixes that.
 
+## Shared schematics (Litematica)
+
+If you have [Litematica](https://modrinth.com/mod/litematica) installed, a **Schematics** button shows up at
+the top of the menu (or type `/gtschematics`).
+
+- **Share:** pick one of your Litematica placements, choose *Everyone online* or some friends, and hit
+  Share. The file goes through the relay (up to 10 MB), so no server mod is needed.
+- **Load:** schematics shared with you show up on the right (and as a pop-up). Load downloads the file into
+  `schematics/shared/<sender>/` and places it exactly where the sender has it, with the same rotation,
+  mirror and sub-regions. Sharing the same placement again replaces it for everyone who loads the update.
+- Coordinates only line up on the same server and world: the card warns you when it was shared somewhere else.
+- Friends who are offline get the share when they next join (for a day). The relay keeps the files for a week
+  in `schem-cache/` next to `server.js`.
+- Without Litematica the mod works as before; if a Litematica update changes what the mod uses, sharing
+  just switches itself off.
+
 ## Item showcase (1.18.0)
 
 Show off an item in the Gamblin Time chat:

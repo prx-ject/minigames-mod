@@ -256,6 +256,10 @@ public final class SchemShare {
 			return;
 		}
 		if (offerStatus(o.id()).startsWith("Downloading")) return;
+		if (!Mc.inWorld()) {
+			offerStatus.put(o.id(), "Join a world first, then load it");
+			return;
+		}
 		String url = baseUrl();
 		Path base = LitematicaBridge.schematicsDir();
 		if (url == null || base == null) {
