@@ -385,6 +385,8 @@ Chat history lives in `chat.json` next to `server.js` on the relay (delete it to
 
 Open Minecraft's own chat (**T**) and a small **Server | Gamblin Time** pill sits just above the left
 end of the input box. Click it, or press **Tab** while the box is empty, to switch where Enter sends.
+Drag the pill to put it anywhere on the screen; **Settings > CHAT > Put the switch back** returns it.
+Turn off **Show the Server | Gamblin Time switch** to hide it (Tab still switches).
 
 - **Server** (the default): everything works exactly as in vanilla.
 - **Gamblin Time**: the box gets a coloured edge, and Enter sends what you typed to the Gamblin Time chat
@@ -398,6 +400,12 @@ end of the input box. Click it, or press **Tab** while the box is empty, to swit
   items as `[Item Name]` (hover it for the tooltip). Your own messages come back from the relay and
   show once. Turn mirroring off and only the lines you send from Minecraft's chat are shown there.
 - Only you see mirrored lines; nothing is sent to the Minecraft server.
+
+## Do Not Disturb
+
+**Settings > CHAT > Do Not Disturb**, `/gtdnd`, or a click on the status pill at the top right of the
+menu. While it's on there are no pop-ups (GIF pop-ups included) and no invite, chat or mention sounds.
+Invites and messages still arrive and wait in the menu, and the status pill gets a coloured edge.
 
 `/mg` commands (in Minecraft's chat in Gamblin Time mode, or in the Chat tab):
 

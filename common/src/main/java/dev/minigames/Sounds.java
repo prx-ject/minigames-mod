@@ -21,6 +21,8 @@ public final class Sounds {
 		MinigamesConfig cfg = MinigamesClient.config();
 		if (cfg == null) return true;
 		if (cfg.soundVolume <= 0) return false;
+		// Do Not Disturb keeps invites and chat quiet (games still make their sounds)
+		if (cfg.doNotDisturb && (kind == Kind.INVITE || kind == Kind.CHAT || kind == Kind.MENTION)) return false;
 		return switch (kind) {
 			case UI_CLICK -> cfg.soundClicks;
 			case YOUR_TURN -> cfg.soundTurn;
@@ -55,6 +57,14 @@ public final class Sounds {
 	/** Something that wants an answer in a game, such as a draw offer. */
 	public static void gameAlert() {
 		play(Kind.YOUR_TURN, SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4F, 0.25F);
+	}
+
+	/** The invite sound even with Do Not Disturb on (staff announcements and such). */
+	public static void alert() {
+		MinigamesConfig cfg = MinigamesClient.config();
+		if (cfg != null && (cfg.soundVolume <= 0 || !cfg.soundInvite)) return;
+		float v = 0.25F * (cfg == null ? 1f : cfg.soundVolume / 100f);
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4F, v));
 	}
 
 	/** An invite arrived, or a match I was invited to has started. */

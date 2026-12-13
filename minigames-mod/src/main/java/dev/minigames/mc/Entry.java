@@ -49,6 +49,18 @@ public final class Entry implements ClientModInitializer {
 							dev.minigames.MinigamesClient.runLater(0, () -> Mc.setScreen(new dev.minigames.ui.SchematicsScreen()));
 							return 1;
 						})));
+		// "/gtdnd": Do Not Disturb on or off
+		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+				net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("gtdnd")
+						.executes(ctx -> {
+							dev.minigames.MinigamesConfig cfg = dev.minigames.MinigamesClient.config();
+							cfg.doNotDisturb = !cfg.doNotDisturb;
+							cfg.save();
+							dev.minigames.MinigamesClient.chat(cfg.doNotDisturb
+									? "Do Not Disturb is on: no pop-ups or invite and chat sounds. /gtdnd turns it off."
+									: "Do Not Disturb is off.");
+							return 1;
+						})));
 		// "/mgadmin [login KEY | logout]": only there once this computer has an admin key (the first sign-in is typed in the Chat tab)
 		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
 			if (!adminKnown()) return; // hidden from everyone who isn't an admin

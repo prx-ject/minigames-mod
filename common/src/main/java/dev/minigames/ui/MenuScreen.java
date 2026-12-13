@@ -337,16 +337,18 @@ public final class MenuScreen extends UiScreen {
 		if (dotOnly) {
 			int sx = gx - 16 - 6;
 			if (sx < tabsRight + 4) return;
-			Theme.card(g, sx, py + 12, 16, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+			Theme.card(g, sx, py + 12, 16, 16, 8, Theme.SURFACE, MinigamesClient.config().doNotDisturb ? Theme.ACCENT : Theme.SURFACE_EDGE);
 			Theme.dot(g, sx + 8, py + 20, 3, color);
-			if (isHovered(sx, py + 12, 16, 16)) hoverHint = label;
+			dndClick(sx, py + 12, 16, 16, label);
 			adminPill(g, sx - 4, tabsRight);
 			return;
 		}
 		int w = font.width(label) + 24;
 		int sx = gx - w - 6;
 		adminPill(g, sx - 4, tabsRight);
-		Theme.card(g, sx, py + 12, w, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+		boolean dnd = MinigamesClient.config().doNotDisturb;
+		Theme.card(g, sx, py + 12, w, 16, 8, Theme.SURFACE, dnd ? Theme.ACCENT : Theme.SURFACE_EDGE);
+		dndClick(sx, py + 12, w, 16, null);
 		float pulse = status == RelayConnection.Status.CONNECTING
 				? 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 180.0)
 				: 1f;
@@ -396,14 +398,29 @@ public final class MenuScreen extends UiScreen {
 		}
 		int sx = right - 16;
 		if (sx >= tabsRight + 4) {
-			Theme.card(g, sx, gy, 16, 16, 8, Theme.SURFACE, Theme.SURFACE_EDGE);
+			boolean dnd = MinigamesClient.config().doNotDisturb;
+			Theme.card(g, sx, gy, 16, 16, 8, Theme.SURFACE, dnd ? Theme.ACCENT : Theme.SURFACE_EDGE);
 			float pulse = status == RelayConnection.Status.CONNECTING ? 0.5f + 0.5f * (float) Math.sin(MinigamesClient.now() / 180.0) : 1f;
 			Theme.dot(g, sx + 8, gy + 8, 3, Theme.lerp(Theme.SURFACE, color, 0.35f + 0.65f * pulse));
-			if (isHovered(sx, gy, 16, 16)) hoverHint = label;
+			dndClick(sx, gy, 16, 16, label);
 			right = sx - 4;
 		}
 		right = drawSchematicsButton(g, tabsRight + 4, gy, right, 16);
 		adminPill(g, right, tabsRight);
+	}
+
+	/** The status pill switches Do Not Disturb; its tooltip says so (after the status text, when given). */
+	private void dndClick(int x, int y, int w, int h, String status) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		clickable(x, y, w, h, () -> {
+			cfg.doNotDisturb = !cfg.doNotDisturb;
+			cfg.save();
+			Sounds.click();
+		});
+		if (isHovered(x, y, w, h)) {
+			String dnd = cfg.doNotDisturb ? "Do Not Disturb is on: click to turn it off" : "Click for Do Not Disturb";
+			hoverHint = status == null ? dnd : status + "  ·  " + dnd;
+		}
 	}
 
 	/** A small cog: a ring with eight teeth. */
@@ -1927,12 +1944,26 @@ public final class MenuScreen extends UiScreen {
 		y += 6;
 		Theme.text(g, font, "CHAT", x, y, Theme.TEXT_FAINT);
 		y += 14;
+		y += drawToggle(g, "dnd", "Do Not Disturb", "No pop-ups, and no invite or chat sounds. Invites and messages still wait here. /gtdnd switches it too.",
+				cfg.doNotDisturb, x, y, w, 1, true, () -> cfg.doNotDisturb = !cfg.doNotDisturb);
 		y += drawToggle(g, "chatmc", "Mirror Gamblin Time chat into Minecraft chat",
 				"Gamblin Time messages also show in Minecraft's chat as [GT] Name: text, so both chats show together.",
 				cfg.mirrorChat, x, y, w, 1, true, () -> cfg.mirrorChat = !cfg.mirrorChat);
 		y += drawToggle(g, "chatstart", "Minecraft chat starts in Gamblin Time",
 				"The Server | Gamblin Time switch in Minecraft's chat (T) starts on Gamblin Time. Click it or press Tab to switch.",
 				cfg.chatStartMinigames, x, y, w, 1, true, () -> cfg.chatStartMinigames = !cfg.chatStartMinigames);
+		y += drawToggle(g, "chatswitch", "Show the Server | Gamblin Time switch",
+				"The switch in Minecraft's chat (T). Drag it to move it. Hidden, Tab still switches.",
+				cfg.chatSwitchShown, x, y, w, 1, true, () -> cfg.chatSwitchShown = !cfg.chatSwitchShown);
+		if (cfg.chatSwitchX >= 0 || cfg.chatSwitchY >= 0) {
+			boolean rowShown = mouseY >= settingsClipTop && mouseY < settingsClipBottom;
+			int bw = font.width("Put the switch back") + 14;
+			button(g, "chatswitchreset", "Put the switch back", x, y, bw, 14, UiScreen.Style.SECONDARY, rowShown, () -> {
+				cfg.chatSwitchX = cfg.chatSwitchY = -1;
+				cfg.save();
+			});
+			y += 20;
+		}
 		y += drawToggle(g, "chatnotify", "Chat notifications", "A pop-up and a sound when a message arrives while the Chat tab isn't open.",
 				cfg.chatNotifications, x, y, w, 1, true, () -> cfg.chatNotifications = !cfg.chatNotifications);
 		y += drawToggle(g, "playgifs", "Play GIFs", "Off: GIFs show their first frame and don't move.",

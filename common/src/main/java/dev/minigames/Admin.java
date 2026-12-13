@@ -346,7 +346,7 @@ public final class Admin {
 	public static void onAnnounce(JsonObject msg) {
 		String text = str(msg, "text");
 		if (text.isEmpty()) return;
-		MinigamesClient.state().notice("Announcement", text, 0xFFFFD770);
+		MinigamesClient.state().noticeAlways("Announcement", text, 0xFFFFD770);
 		MinigamesClient.chat("Announcement from " + str(msg, "from") + ": " + text);
 		Sounds.gameAlert();
 	}
@@ -363,7 +363,7 @@ public final class Admin {
 		if (!from.isEmpty() && !effect.equals("timeout")) {
 			// a prank someone paid for: say who, once it's over
 			MinigamesClient.runLater(effect.equals("sound") ? 1500 : 5500,
-					() -> MinigamesClient.state().notice("Pranked!", from + " paid chips to prank you", 0xFFB388FF));
+					() -> MinigamesClient.state().noticeAlways("Pranked!", from + " paid chips to prank you", 0xFFB388FF));
 		} else if (!from.isEmpty()) {
 			MinigamesClient.chat(from + " paid chips to time you out");
 		}
@@ -374,8 +374,8 @@ public final class Admin {
 			case "james_worse" -> MinigamesConfig.startPrank(true, ms);
 			case "notice" -> {
 				String title = str(msg, "title");
-				MinigamesClient.state().notice(title.isEmpty() ? "Gamblin Time" : title, str(msg, "text"), 0xFFFFD770);
-				Sounds.invite();
+				MinigamesClient.state().noticeAlways(title.isEmpty() ? "Gamblin Time" : title, str(msg, "text"), 0xFFFFD770);
+				Sounds.alert();
 			}
 			case "sound" -> {
 				String id = str(msg, "sound");
@@ -399,7 +399,7 @@ public final class Admin {
 	/** The relay's word on a mute (shown as a notice). */
 	public static void onModeration(JsonObject msg) {
 		String text = str(msg, "text");
-		if (!text.isEmpty()) MinigamesClient.state().notice("Gamblin Time", text, 0xFFFF5C5C);
+		if (!text.isEmpty()) MinigamesClient.state().noticeAlways("Gamblin Time", text, 0xFFFF5C5C);
 	}
 
 	// ----- json helpers -----

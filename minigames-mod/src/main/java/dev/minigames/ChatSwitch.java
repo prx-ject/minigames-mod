@@ -41,6 +41,9 @@ public final class ChatSwitch {
 	private static float anim;
 	private static long lastFrame;
 	private static long sentAt = -100_000;
+	/** A left press on the pill: a release without moving switches, moving drags it to a new spot. */
+	private static boolean pressing, dragging;
+	private static double pressX, pressY, grabX, grabY;
 
 	private ChatSwitch() {
 	}
@@ -76,23 +79,52 @@ public final class ChatSwitch {
 
 	// ----- the pill -----
 
+	/** {x, y, w, h, segW} of the pill, or null when it's hidden in Settings. */
 	private static int[] pillRect(Screen screen) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		if (!cfg.chatSwitchShown) return null;
 		Font font = Minecraft.getInstance().font;
 		int segW = Math.max(font.width(SERVER), font.width(MINIGAMES)) + 10;
 		int w = segW * 2 + 4, h = 13;
-		return new int[] {2, screen.height - 14 - h - 2, w, h, segW};
+		// the spot it was dragged to (x from the left, y from the bottom), kept on screen
+		int x = cfg.chatSwitchX >= 0 ? cfg.chatSwitchX : 2;
+		int y = cfg.chatSwitchY >= 0 ? screen.height - cfg.chatSwitchY - h : screen.height - 14 - h - 2;
+		x = Math.max(0, Math.min(screen.width - w, x));
+		y = Math.max(0, Math.min(screen.height - h, y));
+		return new int[] {x, y, w, h, segW};
+	}
+
+	private static boolean inside(int[] r, double x, double y) {
+		return r != null && x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
 	}
 
 	private static void hook(Screen screen) {
+		pressing = dragging = false;
 		ScreenEvents.afterExtract(screen).register((s, g, mx, my, delta) -> draw(s, g, mx, my));
 		ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
 			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
 			int[] r = pillRect(s);
-			if (event.x() >= r[0] && event.x() < r[0] + r[2] && event.y() >= r[1] && event.y() < r[1] + r[3]) {
-				toggle();
+			if (inside(r, event.x(), event.y())) {
+				pressing = true;
+				dragging = false;
+				pressX = event.x();
+				pressY = event.y();
+				grabX = event.x() - r[0];
+				grabY = event.y() - r[1];
 				return false;
 			}
 			return true;
+		});
+		ScreenMouseEvents.allowMouseRelease(screen).register((s, event) -> {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || !pressing) return true;
+			pressing = false;
+			if (dragging) {
+				dragging = false;
+				MinigamesClient.config().save(); // the new spot
+			} else {
+				toggle();
+			}
+			return false;
 		});
 		ScreenKeyboardEvents.allowKeyPress(screen).register((s, event) -> keyPressed(s, event));
 	}
@@ -105,29 +137,49 @@ public final class ChatSwitch {
 		lastFrame = now;
 		anim = Theme.approach(anim, minigames ? 1 : 0, dt, 20f);
 		int[] r = pillRect(screen);
+		if (r != null && pressing) {
+			// follow the mouse once it has moved a little
+			if (!dragging && (Math.abs(mx - pressX) > 3 || Math.abs(my - pressY) > 3)) dragging = true;
+			if (dragging) {
+				MinigamesConfig cfg = MinigamesClient.config();
+				int nx = (int) Math.round(Math.max(0, Math.min(screen.width - r[2], mx - grabX)));
+				int ny = (int) Math.round(Math.max(0, Math.min(screen.height - r[3], my - grabY)));
+				cfg.chatSwitchX = nx;
+				cfg.chatSwitchY = screen.height - r[3] - ny;
+				r = pillRect(screen);
+			}
+		}
+		if (r == null) {
+			if (minigames) drawInputEdge(g, screen);
+			return;
+		}
 		int x = r[0], y = r[1], w = r[2], h = r[3], segW = r[4];
-		boolean hov = mx >= x && mx < x + w && my >= y && my < y + h;
+		boolean hov = dragging || mx >= x && mx < x + w && my >= y && my < y + h;
 
 		Theme.beginBatch();
 		Theme.card(g, x, y, w, h, h / 2, Theme.PANEL, hov ? Theme.EDGE_HOVER : Theme.SURFACE_EDGE);
 		int knobX = Math.round(x + 2 + segW * anim);
 		int knob = Theme.lerp(Theme.lerp(Theme.SURFACE_HOVER, Theme.TEXT_FAINT, 0.35f), Theme.ACCENT, anim);
 		Theme.roundRect(g, knobX, y + 2, segW, h - 4, (h - 4) / 2, knob);
-		if (minigames) {
-			// a colored edge on the input box so it's obvious where Enter goes
-			int edge = Theme.ACCENT;
-			Theme.roundRect(g, 2, screen.height - 15, screen.width - 4, 1, 0, edge);
-			Theme.roundRect(g, 0, screen.height - 14, 2, 12, 0, edge);
-		}
 		Theme.endBatch(g);
+		if (minigames) drawInputEdge(g, screen);
 		int serverText = Theme.lerp(Theme.TEXT, Theme.TEXT_FAINT, anim);
 		int mgText = Theme.lerp(Theme.TEXT_FAINT, Theme.ON_ACCENT, anim);
 		Theme.textCentered(g, font, SERVER, x + 2 + segW / 2, y + 3, serverText);
 		Theme.textCentered(g, font, MINIGAMES, x + 2 + segW + segW / 2, y + 3, mgText);
-		if (hov) {
-			String tip = "Click or press Tab (empty box) to switch";
-			Theme.text(g, font, tip, x, y - 11, Theme.TEXT_DIM);
+		if (hov && !dragging) {
+			String tip = "Click or press Tab (empty box) to switch  ·  drag to move";
+			int tx = Math.max(2, Math.min(screen.width - font.width(tip) - 2, x));
+			Theme.text(g, font, tip, tx, y >= 12 ? y - 11 : y + h + 3, Theme.TEXT_DIM);
 		}
+	}
+
+	/** A colored edge on the input box so it's obvious that Enter goes to Gamblin Time chat. */
+	private static void drawInputEdge(dev.minigames.mc.Gfx g, Screen screen) {
+		Theme.beginBatch();
+		Theme.roundRect(g, 2, screen.height - 15, screen.width - 4, 1, 0, Theme.ACCENT);
+		Theme.roundRect(g, 0, screen.height - 14, 2, 12, 0, Theme.ACCENT);
+		Theme.endBatch(g);
 	}
 
 	// ----- keys -----

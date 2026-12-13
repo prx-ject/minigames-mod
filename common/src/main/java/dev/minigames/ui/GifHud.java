@@ -48,7 +48,7 @@ public final class GifHud {
 		MinigamesConfig cfg = MinigamesClient.config();
 		Minecraft mc = Minecraft.getInstance();
 		long now = MinigamesClient.now();
-		if (cfg == null || !cfg.gifsOnScreen) {
+		if (cfg == null || !cfg.gifsOnScreen || cfg.doNotDisturb) {
 			QUEUE_.clear();
 			shownAt = 0;
 			return;

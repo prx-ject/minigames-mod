@@ -84,6 +84,12 @@ public final class MinigamesConfig {
 	public boolean musicPopups = true;
 	/** Minecraft's chat screen starts in Minigames mode (Enter sends to the relay) instead of Server mode. */
 	public boolean chatStartMinigames = false;
+	/** The Server | Gamblin Time pill in Minecraft's chat screen is shown (Tab still switches when it's hidden). */
+	public boolean chatSwitchShown = true;
+	/** Where that pill was dragged to: x from the left, y from the bottom of the screen (-1: the default spot). */
+	public int chatSwitchX = -1, chatSwitchY = -1;
+	/** Do Not Disturb: no pop-ups, GIF pop-ups, or invite and chat sounds. Invites still wait in the menu. */
+	public boolean doNotDisturb = false;
 
 	// ----- sounds -----
 	/** Master volume for every Minigames sound, 0..100. */

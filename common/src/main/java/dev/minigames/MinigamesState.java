@@ -827,6 +827,13 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	/** Shows a pop-up notice (call on the client thread). */
 	public void notice(String title, String body, int accent) {
+		MinigamesConfig cfg = MinigamesClient.config();
+		if (cfg != null && cfg.doNotDisturb) return; // invites and messages still wait in the menu
+		notify(title, body, accent);
+	}
+
+	/** A notice that shows even with Do Not Disturb on (staff announcements and such). */
+	public void noticeAlways(String title, String body, int accent) {
 		notify(title, body, accent);
 	}
 
