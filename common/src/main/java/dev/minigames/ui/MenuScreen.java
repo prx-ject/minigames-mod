@@ -1087,8 +1087,12 @@ public final class MenuScreen extends UiScreen {
 		int shopW = font.width("Chip shop") + 14;
 		button(g, "chipshop", "Chip shop", lx + lw - 6 - shopW, top + (bh - 14) / 2, shopW, 14, UiScreen.Style.PRIMARY, true,
 				() -> dev.minigames.mc.Mc.setScreen(new ShopScreen()));
+		// where your chips came from, just left of the shop
+		int histW = font.width("History") + 14;
+		button(g, "chiphistory", "History", lx + lw - 6 - shopW - 4 - histW, top + (bh - 14) / 2, histW, 14, UiScreen.Style.SECONDARY, true,
+				() -> ChipHistoryScreen.open(null));
 		String note = "Hit 0 and you get " + Math.max(1, wallet.refill()) + " back";
-		int noteX = chipsEnd + 16, noteEnd = lx + lw - 6 - shopW - 8;
+		int noteX = chipsEnd + 16, noteEnd = lx + lw - 6 - shopW - 4 - histW - 8;
 		String nf = Theme.fit(font, note, noteEnd - noteX);
 		if (font.width(nf) > 40) Theme.text(g, font, nf, noteEnd - font.width(nf), top + bh / 2 - 4, goldDim);
 

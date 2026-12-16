@@ -330,6 +330,14 @@ public final class SmokeTest {
 			dev.minigames.ui.Cards.useBack("");
 		});
 		step(() -> {
+			dev.minigames.ui.ChipHistoryScreen.preview = true;
+			Mc.setScreen(new dev.minigames.ui.ChipHistoryScreen(null, null));
+		});
+		shot("chip-history");
+		step(() -> Mc.setScreen(new dev.minigames.ui.ChipHistoryScreen("Steve", null)));
+		shot("chip-history-player");
+		step(() -> dev.minigames.ui.ChipHistoryScreen.preview = false);
+		step(() -> {
 			MinigamesClient.state().scratch().clear();
 			dev.minigames.ui.ScratchScreen.preview = false;
 			dev.minigames.ui.SlotsScreen.preview = true;

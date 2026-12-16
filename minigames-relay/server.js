@@ -12,6 +12,7 @@
 //
 // Casino: each player has one chip wallet on the relay (chips / chips_add), shown as the "casino"
 // leaderboard (top 5). Blackjack tables start from each player's wallet; broke players get 100 chips.
+// Chip history ('chip_history' {name?}): every chip change per player with its game, kept in ledger.json.
 // Mines (mines_start / mines_pick / mines_cash / mines_resume) is run here, so the mines stay hidden.
 // Plinko (plinko_drop) too: the relay picks the bounces and pays out straight away.
 // Slots (slots_spin / slots_info): the relay spins, and keeps a shared jackpot in casino.json.
@@ -210,7 +211,10 @@ const SHOP = [
 ];
 const SHOP_BY_ID = new Map(SHOP.map(i => [i.id, i]));
 const SHOP_KINDS = new Set(['color', 'title', 'cardback']);
+const LEDGER_FAST_GAIN = Number(process.env.LEDGER_FAST_GAIN) || 20000;
 const CASINO_FILE = process.env.CASINO_FILE || fileConfig.casinoFile || path.join(__dirname, 'casino.json');
+/** Every chip change per player (the chip history), and lifetime totals per game. */
+const LEDGER_FILE = process.env.LEDGER_FILE || fileConfig.ledgerFile || path.join(__dirname, 'ledger.json');
 const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE || fileConfig.leaderboardFile || path.join(__dirname, 'leaderboard.json');
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const GAME_RE = /^[a-z0-9_]{1,32}$/;
@@ -240,7 +244,8 @@ function loadBoards() {
         if (e && typeof e.name === 'string' && NAME_RE.test(e.name) && Number.isInteger(e.score)) {
           // chips held on a wager when the relay stopped go back to their owner
           const held = game === CHIPS_BOARD && Number.isInteger(e.held) && e.held > 0 ? e.held : 0;
-          m.set(e.name.toLowerCase(), { name: e.name, score: e.score + held, at: Number(e.at) || 0 });
+          const entry = { name: e.name, score: e.score + held, at: Number(e.at) || 0 };
+          m.set(e.name.toLowerCase(), game === CHIPS_BOARD ? trackWallet(entry) : entry);
         }
       }
       boards.set(game, m);
@@ -327,7 +332,7 @@ function wallet(name) {
   const key = name.toLowerCase();
   let e = m.get(key);
   if (!e) {
-    e = { name, score: CHIPS_START, at: Date.now() };
+    e = trackWallet({ name, score: CHIPS_START, at: Date.now() });
     m.set(key, e);
     saveBoardsSoon();
   }
@@ -338,7 +343,7 @@ function wallet(name) {
 /** Tops a broke wallet (can't make the minimum bet) back up. Only call when no chips are on a table. */
 function refillIfBroke(e) {
   if (e.score >= CHIPS_MIN_BET) return false;
-  e.score = CHIPS_REFILL;
+  withLedger('refill', null, () => { e.score = CHIPS_REFILL; });
   e.at = Date.now();
   saveBoardsSoon();
   return true;
@@ -346,6 +351,157 @@ function refillIfBroke(e) {
 
 function chipsMsg(e, refilled, extra) {
   return { t: 'chips', chips: e.score, refilled: !!refilled, refill: CHIPS_REFILL, ...extra };
+}
+
+// ---------- chip history ----------
+// Every wallet entry's score is watched: each change is written down for that player with the game it came
+// from (the message being handled, or a label set around timers), merged per message, so a spin shows as one
+// line with its bet and its win. The last LEDGER_KEEP lines per player are kept, plus lifetime totals per game.
+const LEDGER_KEEP = 300;
+/** name lower case -> [{t, g, bet, win, bal, who?}] oldest first */
+let ledger = {};
+/** name lower case -> {game: {bet, win, n}} */
+let ledgerTotals = {};
+let ledgerCtx = null;
+let ledgerSeq = 0;
+let ledgerSaveTimer = null;
+/** The last line written per player, and the message it belongs to (merging bet and win). */
+const ledgerLast = new Map();
+
+/** The game label for a message type. */
+function ledgerGame(t) {
+  if (t === 'chips_add') return 'blackjack';
+  if (t === 'chips_send') return 'gift';
+  if (t === 'admin_act') return 'staff';
+  if (t === 'chips') return 'refill';
+  if (t === 'accept' || t === 'outcome' || t === 'wager_round' || t.startsWith('group_') || t === 'leave') return 'wager';
+  const g = t.split('_')[0];
+  return /^[a-z]{2,12}$/.test(g) ? g : 'other';
+}
+
+/** Runs fn with chip changes labelled g (who: the player whose action it was). */
+function withLedger(g, who, fn) {
+  const prev = ledgerCtx;
+  ledgerCtx = { g, who: who === undefined ? (prev && prev.who) : who, seq: ++ledgerSeq };
+  try {
+    return fn();
+  } finally {
+    ledgerCtx = prev;
+  }
+}
+
+/** Starts watching a chips-board entry's score. */
+function trackWallet(e) {
+  let v = e.score;
+  Object.defineProperty(e, 'score', {
+    enumerable: true, configurable: true,
+    get() { return v; },
+    set(n) {
+      const d = n - v;
+      v = n;
+      if (d) ledgerNote(e.name, d, n);
+    },
+  });
+  return e;
+}
+
+function ledgerNote(name, d, bal) {
+  const ctx = ledgerCtx || { g: 'other', who: null, seq: ++ledgerSeq };
+  const key = name.toLowerCase();
+  const list = ledger[key] || (ledger[key] = []);
+  const last = ledgerLast.get(key);
+  let line;
+  if (last && last.seq === ctx.seq && list[list.length - 1] === last.line) {
+    line = last.line;
+  } else {
+    line = { t: Date.now(), g: ctx.g, bet: 0, win: 0, bal };
+    if (ctx.who && ctx.who.toLowerCase() !== key) line.who = ctx.who;
+    list.push(line);
+    if (list.length > LEDGER_KEEP) list.splice(0, list.length - LEDGER_KEEP);
+    ledgerLast.set(key, { seq: ctx.seq, line });
+  }
+  if (d < 0) line.bet += -d;
+  else line.win += d;
+  line.bal = bal;
+  const totals = ledgerTotals[key] || (ledgerTotals[key] = {});
+  const tg = totals[line.g] || (totals[line.g] = { bet: 0, win: 0, n: 0 });
+  if (d < 0) tg.bet += -d;
+  else tg.win += d;
+  if (line.bet + line.win === Math.abs(d)) tg.n++; // first change on this line
+  saveLedgerSoon();
+}
+
+function loadLedger() {
+  try {
+    const data = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf8'));
+    if (data.lines && typeof data.lines === 'object') ledger = data.lines;
+    if (data.totals && typeof data.totals === 'object') ledgerTotals = data.totals;
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`Could not read ${LEDGER_FILE}: ${e.message}`);
+  }
+}
+
+function saveLedgerSoon() {
+  if (ledgerSaveTimer) return;
+  ledgerSaveTimer = setTimeout(() => {
+    ledgerSaveTimer = null;
+    try {
+      fs.writeFileSync(LEDGER_FILE + '.tmp', JSON.stringify({ lines: ledger, totals: ledgerTotals }));
+      fs.renameSync(LEDGER_FILE + '.tmp', LEDGER_FILE);
+    } catch (e) {
+      log(`Could not save ${LEDGER_FILE}: ${e.message}`);
+    }
+  }, 5000);
+}
+
+/** Things worth a look in someone's history: fast gains, chips from others, chips from staff. */
+function ledgerFlags(key) {
+  const list = ledger[key] || [];
+  const flags = [];
+  // the biggest gain inside any 10 minutes
+  let best = 0, bestAt = 0, sum = 0, j = 0;
+  for (let i = 0; i < list.length; i++) {
+    sum += list[i].win - list[i].bet;
+    while (list[i].t - list[j].t > 10 * 60_000) {
+      sum -= list[j].win - list[j].bet;
+      j++;
+    }
+    if (sum > best) {
+      best = sum;
+      bestAt = list[i].t;
+    }
+  }
+  if (best >= LEDGER_FAST_GAIN) flags.push({ kind: 'fast', text: `Up ${best} chips within 10 minutes`, at: bestAt });
+  const totals = ledgerTotals[key] || {};
+  const gifts = totals.gift ? totals.gift.win : 0;
+  if (gifts > 0) flags.push({ kind: 'gift', text: `Got ${gifts} chips sent by other players` });
+  const staff = totals.staff ? totals.staff.win - totals.staff.bet : 0;
+  if (staff !== 0) flags.push({ kind: 'staff', text: `Staff ${staff > 0 ? 'gave' : 'took'} ${Math.abs(staff)} chips` });
+  // one game making most of the winnings
+  let net = 0, top = null;
+  for (const [g, t] of Object.entries(totals)) {
+    const n = t.win - t.bet;
+    if (g === 'gift' || g === 'staff' || g === 'refill') continue;
+    if (n > 0) net += n;
+    if (n > 0 && (!top || n > top.n)) top = { g, n };
+  }
+  if (top && top.n >= LEDGER_FAST_GAIN && top.n >= net * 0.6) {
+    flags.push({ kind: 'game', text: `${GAME_NAMES[top.g] || top.g} made ${Math.round(100 * top.n / net)}% of their winnings (+${top.n})` });
+  }
+  return flags;
+}
+
+function chipHistoryMsg(name) {
+  const key = name.toLowerCase();
+  const m = boards.get(CHIPS_BOARD);
+  const e = m && m.get(key);
+  const list = ledger[key] || [];
+  return {
+    t: 'chip_history', name: e ? e.name : name, chips: e ? e.score : null,
+    lines: list.slice(-200).reverse(),
+    totals: ledgerTotals[key] || {},
+    flags: ledgerFlags(key),
+  };
 }
 
 // ---------- mines ----------
@@ -675,6 +831,10 @@ function rouletteIdle() {
 }
 
 function rouletteSpin() {
+  return withLedger('roulette', null, () => rouletteSpinNow());
+}
+
+function rouletteSpinNow() {
   if (!roulette.bets.length) {
     // nobody bet: keep the betting window open while anyone is at the table
     return roulette.seats.size ? rouletteRound() : rouletteIdle();
@@ -760,6 +920,10 @@ function bestHand(cards) {
 }
 
 function holdemNew(session) {
+  return withLedger('holdem', undefined, () => holdemNewNow(session));
+}
+
+function holdemNewNow(session) {
   const seats = session.players.map(p => {
     const e = wallet(p.name);
     const refilled = refillIfBroke(e);
@@ -991,6 +1155,10 @@ function holdemEndHand(session, showdown) {
 
 /** Cashes a seat's stack out to its wallet. */
 function holdemCashOut(s) {
+  return withLedger('holdem', undefined, () => holdemCashOutNow(s));
+}
+
+function holdemCashOutNow(s) {
   if (s.stack <= 0) return;
   const e = wallet(s.name);
   e.score = Math.min(2_000_000_000, e.score + s.stack);
@@ -1147,7 +1315,7 @@ function cantCover(amount, clients) {
 
 function holdStake(name, amount) {
   const e = wallet(name);
-  e.score -= amount;
+  withLedger('wager', undefined, () => { e.score -= amount; });
   e.held = (e.held || 0) + amount;
   e.at = Date.now();
   saveBoardsSoon();
@@ -1158,7 +1326,7 @@ function releaseStake(name, amount, give) {
   const e = wallet(name);
   e.held = Math.max(0, (e.held || 0) - amount);
   if (!e.held) delete e.held;
-  e.score = Math.min(2_000_000_000, e.score + give);
+  withLedger('wager', undefined, () => { e.score = Math.min(2_000_000_000, e.score + give); });
   e.at = Date.now();
   saveBoardsSoon();
   return e;
@@ -2821,7 +2989,7 @@ function handle(client, msg) {
       const most = Math.max(0, from.score - CHIPS_REFILL);
       if (msg.amount > most) return fail(client, most > 0 ? `You can send up to ${most} (you keep ${CHIPS_REFILL})` : `You need over ${CHIPS_REFILL} chips to send any`);
       const to = wallet(target.name);
-      from.score -= msg.amount;
+      withLedger('gift', target.name, () => { from.score -= msg.amount; });
       to.score = Math.min(2_000_000_000, to.score + msg.amount);
       from.at = to.at = Date.now();
       saveBoardsSoon();
@@ -2854,6 +3022,23 @@ function handle(client, msg) {
       send(target, { t: 'prank', effect: msg.effect, seconds: item.seconds || 5, from: client.name });
       send(client, { t: 'prank_bought', to: target.name, effect: msg.effect, price: item.price });
       log(`${client.name} paid ${item.price} to prank ${target.name} (${msg.effect})`);
+      break;
+    }
+
+    case 'chip_history': {
+      // your own chip history; someone else's needs an admin, or a mod allowed to manage chips
+      const who = typeof msg.name === 'string' && NAME_RE.test(msg.name) ? msg.name : client.name;
+      const own = who.toLowerCase() === client.name.toLowerCase();
+      if (!own && client.role !== 'admin' && !(client.perms && client.perms.has('chips'))) return fail(client, "You can only see your own chip history");
+      const out = chipHistoryMsg(who);
+      if (own && !client.role) {
+        // a player's own view: no warning flags, and chips from staff don't say who sent them
+        out.flags = [];
+        out.lines = out.lines.map(l => (l.g === 'staff' ? { ...l, g: 'bonus', who: undefined } : l));
+        out.totals = { ...out.totals };
+        if (out.totals.staff) { out.totals.bonus = out.totals.staff; delete out.totals.staff; }
+      }
+      send(client, out);
       break;
     }
 
@@ -2938,7 +3123,8 @@ function handle(client, msg) {
       }
       saveCasinoSoon();
       const payout = taxed(msg.bet, spin.payout + won);
-      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.score -= msg.bet; // two steps so the chip history shows the bet and the win
+      e.score = Math.min(2_000_000_000, e.score + payout);
       e.at = Date.now();
       saveBoardsSoon();
       send(client, { t: 'slots', bet: msg.bet, stops: spin.stops, grid: spin.grid, lines: spin.lines, payout, jackpotWon: won, jackpot: Math.floor(jackpot) });
@@ -3168,7 +3354,8 @@ function handle(client, msg) {
       if (msg.price > e.score) return fail(client, "You don't have that many chips");
       const ticket = scratchTicket();
       const payout = taxed(msg.price, msg.price * ticket.mult);
-      e.score = Math.min(2_000_000_000, e.score - msg.price + payout);
+      e.score -= msg.price; // two steps so the chip history shows the bet and the win
+      e.score = Math.min(2_000_000_000, e.score + payout);
       e.at = Date.now();
       saveBoardsSoon();
       const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
@@ -3193,7 +3380,8 @@ function handle(client, msg) {
       if (msg.bet > e.score) return fail(client, "You don't have that many chips");
       const result = crypto.randomInt(2) ? 'heads' : 'tails';
       const payout = taxed(msg.bet, result === msg.side ? Math.floor(msg.bet * COINFLIP_PAYOUT / 100) : 0);
-      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.score -= msg.bet; // two steps so the chip history shows the bet and the win
+      e.score = Math.min(2_000_000_000, e.score + payout);
       e.at = Date.now();
       saveBoardsSoon();
       const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
@@ -3213,7 +3401,8 @@ function handle(client, msg) {
       for (let i = 0; i < PLINKO_ROWS; i++) path.push(crypto.randomInt(2));
       const slot = path.reduce((a, b) => a + b, 0);
       const payout = taxed(msg.bet, Math.floor(msg.bet * table[slot] / 10));
-      e.score = Math.min(2_000_000_000, e.score - msg.bet + payout);
+      e.score -= msg.bet; // two steps so the chip history shows the bet and the win
+      e.score = Math.min(2_000_000_000, e.score + payout);
       e.at = Date.now();
       saveBoardsSoon();
       const seq = Number.isInteger(msg.seq) ? msg.seq : 0;
@@ -3947,7 +4136,10 @@ const server = net.createServer(socket => {
       let msg;
       try { msg = JSON.parse(line); } catch (_) { continue; }
       if (msg && typeof msg === 'object') {
-        try { handle(client, msg); } catch (e) { log('handler error', e); }
+        try {
+          if (typeof msg.t === 'string' && client.name) withLedger(ledgerGame(msg.t), client.name, () => handle(client, msg));
+          else handle(client, msg);
+        } catch (e) { log('handler error', e); }
       }
     }
   });
@@ -3977,6 +4169,7 @@ setInterval(() => {
 loadBoards();
 loadChat();
 loadCasino();
+loadLedger();
 loadModeration();
 musicSetup();
 // write pending high scores before the panel stops the relay

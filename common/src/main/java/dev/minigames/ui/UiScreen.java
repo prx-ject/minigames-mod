@@ -490,6 +490,9 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 	}
 
 	/** The standard casino screen frame: panel, title, subtitle and Back. Returns {px, py, pw, ph}. */
+	/** What casinoFrame's Back button does; null goes to the menu. */
+	protected Runnable backAction;
+
 	protected int[] casinoFrame(Gfx g, String title, String subtitle, int maxW, int maxH) {
 		int pw = Math.min(maxW, width - 20), ph = Math.min(maxH, height - 20);
 		int px = (width - pw) / 2, py = (height - ph) / 2;
@@ -498,7 +501,7 @@ public abstract class UiScreen extends dev.minigames.mc.McScreen {
 		Theme.textScaled(g, font, title, px + 16, py + 14, 1.35f, Theme.TEXT);
 		Theme.text(g, font, subtitle, px + 16 + Math.round(font.width(title) * 1.35f) + 10, py + 17, Theme.TEXT_FAINT);
 		button(g, "back", "Back", px + pw - 16 - 50, py + 12, 50, 16, Style.SECONDARY, true,
-				() -> dev.minigames.mc.Mc.setScreen(new MenuScreen()));
+				backAction != null ? backAction : () -> dev.minigames.mc.Mc.setScreen(new MenuScreen()));
 		g.fill(px + 1, py + 34, px + pw - 1, py + 35, Theme.PANEL_EDGE);
 		return new int[] {px, py, pw, ph};
 	}

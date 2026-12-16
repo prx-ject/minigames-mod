@@ -86,6 +86,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 	private final dev.minigames.music.MusicState music = new dev.minigames.music.MusicState();
 	private final Trio trio = new Trio();
 	private final Shop shop = new Shop();
+	private final ChipHistory chipHistory = new ChipHistory();
 	private final dev.minigames.schem.SchemShare schem = new dev.minigames.schem.SchemShare();
 	private final Profiles profiles = new Profiles();
 	private final Admin admin = new Admin();
@@ -206,6 +207,10 @@ public final class MinigamesState implements RelayConnection.Handler {
 
 	public Shop shop() {
 		return shop;
+	}
+
+	public ChipHistory chipHistory() {
+		return chipHistory;
 	}
 
 	/** Litematica schematics shared through the relay. */
@@ -730,6 +735,7 @@ public final class MinigamesState implements RelayConnection.Handler {
 			case "music" -> music.onMusic(msg);
 			case "trio" -> trio.onTrio(msg);
 			case "shop" -> shop.onShop(msg);
+			case "chip_history" -> chipHistory.onHistory(msg);
 			case "schem_upload" -> schem.onUpload(msg);
 			case "schem_sent" -> schem.onSent(msg);
 			case "schem_offer" -> schem.onOffer(msg);

@@ -429,6 +429,13 @@ Invites and messages still arrive and wait in the menu, and the status pill gets
 Built on Fabric's screen events, without a mixin into the chat screen, so chat mods (ChatHeads,
 ClickThrough and others) keep working.
 
+## Chip history
+
+Open the **Casino** tab and press **History** (next to Chip shop) to see where your chips came from: what
+each game has paid you overall, and every bet, win, gift and free top-up, newest first, with your balance
+after each one. The relay keeps the last 300 changes per player in `ledger.json`, starting from the relay
+update that added it.
+
 ## Shared music (Music tab)
 
 One radio station for everyone with the mod. In the **Music** tab, paste a link (YouTube,

@@ -198,6 +198,7 @@ public final class AdminScreen extends UiScreen {
 		String sub = sel.chips() + " chips" + (sel.playing().isEmpty() ? "" : "  ·  playing " + gameNames(sel.playing()));
 		Theme.text(g, font, Theme.fit(font, sub, w), x, top + 14, Theme.TEXT_DIM);
 		button(g, "profile", "Profile", x + w - 50, top, 50, 14, UiScreen.Style.GHOST, true, () -> ProfileScreen.open(name));
+		button(g, "history", "History", x + w - 50 - 4 - 50, top, 50, 14, UiScreen.Style.GHOST, can("chips"), () -> ChipHistoryScreen.open(name));
 		y = top + 28;
 
 		// chips
