@@ -39,7 +39,7 @@ public final class MusicState {
 	/** {@link MinigamesClient#now()} when that was. */
 	private long nowAt;
 	private final List<Track> queue = new ArrayList<>();
-	private int votes, need = 1, limit = 3, listeners, maxSeconds = 600;
+	private int votes, need = 1, limit = 10, listeners, maxSeconds = 600;
 	/** Skip vote sent for the song playing (the relay doesn't say who voted). */
 	private String votedFor = "";
 	private String lastAnnounced = "";
@@ -176,7 +176,7 @@ public final class MusicState {
 		status = str(msg, "status");
 		votes = num(msg, "votes", 0);
 		need = Math.max(1, num(msg, "need", 1));
-		limit = num(msg, "limit", 3);
+		limit = num(msg, "limit", 10);
 		listeners = num(msg, "listeners", 0);
 		maxSeconds = num(msg, "maxSeconds", 600);
 		queue.clear();

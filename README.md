@@ -445,7 +445,7 @@ play in order for everyone online, all at the same point in the song.
 - **Spotify links** work too: Spotify's own audio is locked, so the relay reads the song's title and
   artist from the link and plays the same song from YouTube (or SoundCloud). Now and then that can
   pick a different version, like a live recording.
-- **Limits:** 3 songs waiting per player, 10 minutes per song, one request every few seconds.
+- **Limits:** 10 songs waiting per player (60 in the whole queue; change with `musicPerPlayer` and `musicQueueMax` in the relay's config.json), 10 minutes per song, one request every few seconds.
 - **Skipping:** the person who requested the song (and admins) skip it at once. Anyone else votes;
   half the listeners voting skips it. Players with music off don't count.
 - **Settings > MUSIC:** turn shared music off, set its volume (on top of Minecraft's master volume),

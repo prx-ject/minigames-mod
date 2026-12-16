@@ -3582,8 +3582,8 @@ const MUSIC_ON = (process.env.MUSIC ?? (fileConfig.music === false ? 'off' : 'on
 const MUSIC_DIR = process.env.MUSIC_DIR || fileConfig.musicDir || path.join(__dirname, 'music-cache');
 const BIN_DIR = path.join(__dirname, 'bin');
 const MUSIC_MAX_SECONDS = parseInt(process.env.MUSIC_MAX_SECONDS || fileConfig.musicMaxSeconds || '600', 10);
-const MUSIC_PER_PLAYER = parseInt(process.env.MUSIC_PER_PLAYER || fileConfig.musicPerPlayer || '3', 10);
-const MUSIC_QUEUE_MAX = 30;
+const MUSIC_PER_PLAYER = parseInt(process.env.MUSIC_PER_PLAYER || fileConfig.musicPerPlayer || '10', 10);
+const MUSIC_QUEUE_MAX = parseInt(process.env.MUSIC_QUEUE_MAX || fileConfig.musicQueueMax || '60', 10);
 const MUSIC_COOLDOWN_MS = parseInt(process.env.MUSIC_COOLDOWN_MS || '8000', 10);
 const MUSIC_LEAD_MS = 2500;           // a new song starts this long after it's announced, so mods can buffer
 const MUSIC_PREFETCH = 2;             // songs downloaded ahead of time
